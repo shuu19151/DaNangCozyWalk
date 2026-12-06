@@ -168,10 +168,11 @@ export function HudOverlay({
         </button>
       </div>
 
-      {/* Nearby NPC floating name tags */}
+      {/* Nearby NPC & Companion floating name tags */}
       {!dialogueOpen &&
         hud.nearbyNpcTags.map((tag) => {
           const isPromptTarget = hud.nearbyPrompt?.id === tag.id;
+          const isCompanion = tag.variant === 'companion';
           return (
             <div
               key={tag.id}
@@ -180,7 +181,11 @@ export function HudOverlay({
                 top: `${Math.round(tag.screenY - (isPromptTarget ? 34 : 10))}px`,
                 transform: 'translate(-50%, -100%)',
               }}
-              className="absolute px-2.5 py-0.5 rounded-sm bg-[#0b182e]/88 border border-[#d4af37]/80 text-xs font-semibold text-[#fff3d1] whitespace-nowrap pixel-text-shadow"
+              className={`absolute px-2.5 py-0.5 rounded-sm text-xs font-semibold whitespace-nowrap pixel-text-shadow border ${
+                isCompanion
+                  ? 'bg-[#10261e]/86 border-[#8fc1a2]/85 text-[#d8f2e0]'
+                  : 'bg-[#0b182e]/88 border-[#d4af37]/80 text-[#fff3d1]'
+              }`}
             >
               {tag.name}
             </div>
@@ -202,13 +207,23 @@ export function HudOverlay({
             top: `${Math.round(hud.nearbyPrompt.screenY)}px`,
             transform: 'translate(-50%, -100%)',
           }}
-          className="absolute pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-[#0d1d38]/94 border-2 border-[#f4d36c] shadow-lg cursor-pointer hover:scale-105 transition-transform"
+          className={`absolute pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-sm border-2 shadow-lg cursor-pointer hover:scale-105 transition-transform ${
+            hud.nearbyPrompt.kind === 'companion'
+              ? 'bg-[#10261e]/94 border-[#8fc1a2]'
+              : 'bg-[#0d1d38]/94 border-[#f4d36c]'
+          }`}
         >
-          <span className="inline-flex items-center justify-center w-5 h-5 rounded-[2px] bg-[#e2a43b] text-[#17120a] font-bold text-xs border border-[#fff2c2]">
+          <span
+            className={`inline-flex items-center justify-center w-5 h-5 rounded-[2px] font-bold text-xs border ${
+              hud.nearbyPrompt.kind === 'companion'
+                ? 'bg-[#769982] text-[#0c1d15] border-[#d8f2e0]'
+                : 'bg-[#e2a43b] text-[#17120a] border-[#fff2c2]'
+            }`}
+          >
             E
           </span>
           <span className="text-xs font-semibold text-[#fff3d1] whitespace-nowrap">
-            {hud.nearbyPrompt.kind === 'npc' ? 'Trò chuyện' : 'Đọc bảng'}
+            {hud.nearbyPrompt.kind === 'sign' ? 'Đọc bảng' : 'Trò chuyện'}
           </span>
         </button>
       )}

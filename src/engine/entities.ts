@@ -590,8 +590,10 @@ export class AmbientLifeManager {
       const tex = createSeagullTexture();
       const mat = new THREE.MeshBasicMaterial({
         map: tex,
-        alphaTest: 0.5,
+        color: '#f5f8fc',
+        alphaTest: 0.45,
         side: THREE.DoubleSide,
+        fog: false,
       });
       const sprite = new THREE.Mesh(gullGeo, mat);
 
@@ -751,17 +753,18 @@ export class AmbientLifeManager {
       const flap = Math.floor(elapsed * 6.5 + g.spec.phase) % 4;
       g.texture.offset.set(flap * 0.25, 0.5);
       g.shadow.position.set(x, 0.05, z);
+      g.shadow.visible = z < bounds.shoreZ - 0.3;
 
       this._animalPos.set(x, y, z);
       applyCameraDistanceFade(
         g.sprite,
         g.sprite.material as THREE.MeshBasicMaterial,
         g.shadow.material as THREE.MeshBasicMaterial,
-        0.24,
+        0.18,
         this._animalPos,
         cameraPos,
-        5.5,
-        9.5,
+        9.0,
+        14.5,
       );
     }
 

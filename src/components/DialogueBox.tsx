@@ -13,9 +13,12 @@ export function DialogueBox({ dialogue, onAdvance, onClose }: DialogueBoxProps) 
   const [visibleChars, setVisibleChars] = useState(0);
 
   const portraitUrl = useMemo(() => {
+    const lineUrl = dialogue.linePortraitUrls?.[dialogue.lineIndex];
+    if (lineUrl) return lineUrl;
+    if (dialogue.portraitDataUrl) return dialogue.portraitDataUrl;
     if (!dialogue.spriteRole) return null;
     return createPortraitDataUrl(dialogue.spriteRole);
-  }, [dialogue.spriteRole]);
+  }, [dialogue.linePortraitUrls, dialogue.lineIndex, dialogue.portraitDataUrl, dialogue.spriteRole]);
 
   useEffect(() => {
     setVisibleChars(0);
@@ -54,7 +57,9 @@ export function DialogueBox({ dialogue, onAdvance, onClose }: DialogueBoxProps) 
           {portraitUrl && (
             <div
               style={{ backgroundColor: dialogue.portraitBg ?? '#1c345c' }}
-              className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 rounded-sm border-2 border-[#d4af37] flex items-center justify-center overflow-hidden"
+              className={`w-16 h-16 sm:w-20 sm:h-20 shrink-0 rounded-sm border-2 flex items-center justify-center overflow-hidden ${
+                dialogue.isCompanion ? 'border-[#8fc1a2]' : 'border-[#d4af37]'
+              }`}
             >
               <img
                 src={portraitUrl}
@@ -68,10 +73,16 @@ export function DialogueBox({ dialogue, onAdvance, onClose }: DialogueBoxProps) 
           <div className="flex-1 min-w-0">
             <div className="flex items-baseline justify-between gap-2 mb-1.5">
               <div className="flex items-baseline gap-2 flex-wrap">
-                <span className="text-base sm:text-lg font-bold text-[#f7d87c]">
+                <span
+                  className={`text-base sm:text-lg font-bold ${
+                    dialogue.isCompanion ? 'text-[#c8f0d4]' : 'text-[#f7d87c]'
+                  }`}
+                >
                   {dialogue.speaker}
                 </span>
-                <span className="text-xs text-[#9fc5df]">{dialogue.role}</span>
+                <span className={`text-xs ${dialogue.isCompanion ? 'text-[#9ec5a8]' : 'text-[#9fc5df]'}`}>
+                  {dialogue.role}
+                </span>
               </div>
               <span className="text-xs text-[#cbb886] tabular-nums">
                 {dialogue.lineIndex + 1}/{dialogue.lines.length}

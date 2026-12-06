@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { QualityLevel, RegionBounds } from '../types/game';
-import type { DayCycleSample } from './math';
+import { computeDuskFactor, computeSunriseFactor, type DayCycleSample } from './math';
 
 // ============================================================================
 // Cached Procedural Pixel-Art Textures for Sea, Clouds & Rainbow
@@ -238,6 +238,8 @@ export function createStylizedOceanMaterial(shoreZ: number): THREE.ShaderMateria
       uFogNear: { value: 46 },
       uFogFar: { value: 145 },
       uNightFactor: { value: 0.1 },
+      uDuskFactor: { value: 0.0 },
+      uSunriseFactor: { value: 0.0 },
       uShowCaustics: { value: 0.0 }, // toggled off on Low quality
     },
     vertexShader: `
@@ -278,6 +280,8 @@ export function createStylizedOceanMaterial(shoreZ: number): THREE.ShaderMateria
       uniform float uFogNear;
       uniform float uFogFar;
       uniform float uNightFactor;
+      uniform float uDuskFactor;
+      uniform float uSunriseFactor;
       uniform float uShowCaustics;
 
       varying vec3 vWorldPos;
@@ -321,12 +325,12 @@ export function createStylizedOceanMaterial(shoreZ: number): THREE.ShaderMateria
           ? mix(uShallowColor, uMidColor, smoothstep(0.0, 10.0, distFromShore))
           : mix(uMidColor, uDeepColor, smoothstep(0.28, 1.0, depthMix));
 
-        // 2. Darker organic patches in shallow water (seaweed / submerged rocks)
-        if (distFromShore > 0.6 && distFromShore < 14.0) {
-          float patchNoise = valueNoise(pxCoord * 0.28 + vec2(3.1, 1.7));
-          float shallowMask = smoothstep(0.6, 2.2, distFromShore) * (1.0 - smoothstep(8.0, 14.0, distFromShore));
-          float darkPatch = step(0.62, patchNoise) * shallowMask;
-          col = mix(col, col * vec3(0.68, 0.78, 0.72), darkPatch * 0.42);
+        // 2. Very soft subtle variation in shallow water (no hard-edged dark polygons)
+        if (distFromShore > 0.8 && distFromShore < 13.0) {
+          float patchNoise = valueNoise(pxCoord * 0.22 + vec2(3.1, 1.7));
+          float shallowMask = smoothstep(0.8, 3.0, distFromShore) * (1.0 - smoothstep(7.5, 13.0, distFromShore));
+          float softPatch = smoothstep(0.56, 0.88, patchNoise) * shallowMask;
+          col = mix(col, col * vec3(0.88, 0.93, 0.90), softPatch * 0.45);
         }
 
         // 3. Subtle underwater caustics in shallow water (Medium/High quality only)
@@ -337,10 +341,10 @@ export function createStylizedOceanMaterial(shoreZ: number): THREE.ShaderMateria
           col += mix(vec3(0.14, 0.24, 0.22), vec3(0.06, 0.12, 0.18), uNightFactor) * caustic * 0.55;
         }
 
-        // 4. Soft moving cloud shadows drifting over the sea
-        float cloudShadowNoise = valueNoise(pxCoord * 0.045 + vec2(-uTime * 0.032, -uTime * 0.01));
-        float cloudShade = smoothstep(0.54, 0.76, cloudShadowNoise) * (1.0 - uNightFactor * 0.65);
-        col *= 1.0 - cloudShade * 0.18;
+        // 4. Very soft, slow-moving cloud shadows (at most ~11% darkening, wide blurred edge)
+        float cloudShadowNoise = valueNoise(vWorldPos.xz * 0.028 + vec2(-uTime * 0.012, -uTime * 0.004));
+        float cloudShade = smoothstep(0.42, 0.86, cloudShadowNoise) * (1.0 - uNightFactor * 0.65);
+        col *= 1.0 - cloudShade * 0.11;
 
         // 5. Parallel rows of rolling breaking white-foam waves near shore & mid surf
         float surfZone = smoothstep(0.8, 2.4, distFromShore) * (1.0 - smoothstep(13.0, 21.0, distFromShore));
@@ -349,54 +353,114 @@ export function createStylizedOceanMaterial(shoreZ: number): THREE.ShaderMateria
         float rowMask = 0.65 + 0.35 * sin(pxCoord.x * 0.22 + floor(wavePhase) * 1.7);
         float troughShadow = smoothstep(0.14, 0.0, abs(rowFract - 0.38)) * rowMask * surfZone;
         float crestHighlight = smoothstep(0.11, 0.0, abs(rowFract - 0.52)) * rowMask * surfZone;
-        float breakerLine = smoothstep(0.055, 0.0, abs(rowFract - 0.50)) * rowMask * surfZone;
-        float foamDither = step(0.45, hash21(floor(pxCoord * 3.5) + vec2(floor(uTime * 1.5), 0.0)));
-        float breakerFoam = clamp(breakerLine * (0.78 + foamDither * 0.32), 0.0, 1.0);
-        col = mix(col, col * 0.84, troughShadow * 0.45);
-        col = mix(col, col + vec3(0.12, 0.20, 0.22), crestHighlight * 0.68);
-        col = mix(col, uFoamColor, breakerFoam * 0.86);
+        float breakerLine = smoothstep(0.052, 0.0, abs(rowFract - 0.50)) * rowMask * surfZone;
+        float foamDither = step(0.48, hash21(floor(pxCoord * 3.5) + vec2(floor(uTime * 1.5), 0.0)));
+        float breakerFoam = clamp(breakerLine * (0.72 + foamDither * 0.28), 0.0, 1.0);
+        col = mix(col, col * 0.88, troughShadow * 0.38);
+        col = mix(col, col + vec3(0.11, 0.18, 0.20), crestHighlight * 0.60);
+        col = mix(col, uFoamColor, breakerFoam * 0.80);
 
-        // 6. Larger, fewer, softer horizontal pixel streaks for Sun / Moon reflection path
-        vec2 streakCell = vec2(floor(vWorldPos.x * 0.85), floor(vWorldPos.z * 3.2));
-        float twinkleTime = floor(uTime * 2.1 + hash21(streakCell) * 6.28);
-        float glintRand = hash21(streakCell + vec2(twinkleTime * 0.13, 0.0));
+        // 6. Non-repeating jittered horizontal pixel streaks for Sun / Moon glitter (zero grid/moire)
+        float camDist = length(cameraPosition - vWorldPos);
+        float glitterDistFade = (1.0 - smoothstep(32.0, 86.0, camDist)) * smoothstep(2.4, 9.5, distFromShore);
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
-        vec2 dayTarget = normalize(vec2(uSunDir.x, abs(uSunDir.z) + 0.35));
-        vec2 nightTarget = normalize(vec2(-0.36, 0.9));
-        vec2 reflTarget = normalize(mix(dayTarget, nightTarget, uNightFactor));
-        float pathAlign = clamp(dot(normalize(vec2(-viewDir.x, -viewDir.z)), reflTarget), 0.0, 1.0);
-        float pathMask = pow(pathAlign, 4.5);
-        float glint = step(0.92 - pathMask * 0.14, glintRand) * pathMask * smoothstep(2.0, 9.0, distFromShore);
-        vec3 glintCol = mix(uSunColor * 1.15, vec3(0.75, 0.88, 1.18), uNightFactor);
-        col += glintCol * glint * 0.72;
+        vec2 lookXZ = normalize(vec2(-viewDir.x, -viewDir.z));
+        if (glitterDistFade > 0.005) {
+          float rowWarp = valueNoise(vWorldPos.xz * 0.14 + vec2(0.0, -uTime * 0.08)) * 2.6;
+          float zCoord = vWorldPos.z * 1.75 + rowWarp;
+          float rowId = floor(zCoord);
+          float rowF = fract(zCoord);
+          float rowShift = hash21(vec2(rowId, 17.31)) * 13.7 + sin(uTime * 0.35 + rowId) * 0.35;
+          float rowScale = 0.44 + hash21(vec2(rowId, 5.17)) * 0.36;
+          float xCoord = vWorldPos.x * rowScale + rowShift;
+          float colId = floor(xCoord);
+          float colF = fract(xCoord);
+          vec2 cellId = vec2(colId, rowId);
+          float cellSeed = hash21(cellId + vec2(3.7, 9.2));
+          float jitterX = 0.22 + hash21(cellId + vec2(11.1, 2.3)) * 0.56;
+          float jitterZ = 0.26 + hash21(cellId + vec2(4.9, 19.7)) * 0.48;
+          float halfW = 0.14 + hash21(cellId + vec2(8.4, 6.1)) * 0.14;
+          float dxS = (colF - jitterX) / halfW;
+          float dzS = (rowF - jitterZ) / 0.18;
+          float streakShape = exp(-(dxS * dxS + dzS * dzS) * 1.6);
+          float shimmer = 0.5 + 0.5 * sin(uTime * 1.9 + cellSeed * 62.83);
+          float shimmerGate = smoothstep(0.62, 0.96, shimmer);
 
-        // 7. Wide animated shoreline swash foam + sky-reflecting wet-sand strip
-        float swashLoop = sin(uTime * 0.85) * 0.75;
-        float edgeWave = sin(pxCoord.x * 0.36 + uTime * 1.05) * 0.30 + swashLoop;
+          vec2 dayTarget = normalize(vec2(uSunDir.x, abs(uSunDir.z) + 0.35));
+          vec2 sunriseTarget = normalize(vec2(0.18, 0.98));
+          dayTarget = normalize(mix(dayTarget, sunriseTarget, uSunriseFactor));
+          vec2 nightTarget = normalize(vec2(-0.36, 0.9));
+          vec2 reflTarget = normalize(mix(dayTarget, nightTarget, uNightFactor));
+          float pathAlign = clamp(dot(lookXZ, reflTarget), 0.0, 1.0);
+          float pathMask = pow(pathAlign, 4.2);
+
+          float sparse = smoothstep(0.76 - pathMask * 0.14, 0.97, cellSeed);
+          float glint = sparse * streakShape * shimmerGate * pathMask * glitterDistFade;
+          vec3 glintCol = mix(uSunColor * 1.1, vec3(0.75, 0.88, 1.15), uNightFactor);
+          glintCol = mix(glintCol, vec3(1.0, 0.82, 0.50), uSunriseFactor * 0.85);
+          col += glintCol * glint * 0.62;
+        }
+
+        // 6a. Warm golden-orange sun reflection path on the sea at sunrise (05:30-07:00)
+        if (uSunriseFactor > 0.005) {
+          vec2 sunriseDir = normalize(vec2(0.18, 0.98));
+          float srAlign = clamp(dot(lookXZ, sunriseDir), 0.0, 1.0);
+          float srBroad = pow(srAlign, 3.0);
+          float srCore = pow(srAlign, 11.0);
+          float rippleN = valueNoise(vec2(vWorldPos.x * 0.32, vWorldPos.z * 1.35 - uTime * 0.65));
+          float rippleBand = 0.52 + 0.48 * smoothstep(0.28, 0.78, rippleN);
+          float srDistFade = smoothstep(1.5, 14.0, distFromShore) * (1.0 - smoothstep(115.0, 165.0, camDist) * 0.25);
+          vec3 srCol = mix(vec3(0.98, 0.52, 0.44), vec3(1.00, 0.84, 0.50), srCore);
+          col += srCol * (srBroad * 0.24 + srCore * 0.58 * rippleBand) * srDistFade * uSunriseFactor;
+        }
+
+        // 6b. Soft warm sunset glow streak on the sea during dusk (17:30-19:00)
+        if (uDuskFactor > 0.005) {
+          vec2 sonTraDir = normalize(vec2(0.86, 0.34));
+          float duskAlign = clamp(dot(lookXZ, sonTraDir), 0.0, 1.0);
+          float duskBroad = pow(duskAlign, 2.6);
+          float duskCore = pow(duskAlign, 7.5);
+          float rippleBand = 0.65 + 0.35 * sin(pxCoord.y * 1.8 - uTime * 1.1 + sin(pxCoord.x * 0.25) * 1.4);
+          float seaDistMask = smoothstep(1.5, 16.0, distFromShore);
+          vec3 warmStreak = mix(vec3(0.95, 0.42, 0.52), vec3(1.0, 0.68, 0.40), duskCore);
+          col += warmStreak * (duskBroad * 0.22 + duskCore * 0.36 * rippleBand) * seaDistMask * uDuskFactor;
+        }
+
+        // 7. Natural shoreline transition: dry sand -> darker reflective wet-sand -> organic foam lace -> shallow water
+        float swashLoop = sin(uTime * 0.82) * 0.72;
+        float edgeWave = sin(pxCoord.x * 0.34 + uTime * 1.0) * 0.26 + sin(pxCoord.x * 0.82 - uTime * 0.6) * 0.09 + swashLoop;
         float wetEdge = distFromShore - edgeWave;
 
-        float mainFoam = smoothstep(0.85, 0.12, abs(wetEdge - 0.25));
-        float bubbleCell = step(0.64, hash21(floor(vWorldPos.xz * 4.0) + floor(uTime * 1.2) * 0.1));
-        float innerFoam = smoothstep(1.1, 0.0, abs(wetEdge - 0.65)) * bubbleCell * 0.55;
-        float totalFoam = clamp(mainFoam * 0.90 + innerFoam, 0.0, 1.0);
+        float laceNoise = valueNoise(pxCoord * 1.9 + vec2(0.0, -uTime * 0.35));
+        float mainFoam = smoothstep(0.40, 0.05, abs(wetEdge - 0.14)) * (0.72 + 0.28 * laceNoise);
+        float bubbleCell = smoothstep(0.54, 0.82, valueNoise(vWorldPos.xz * 3.6 + vec2(0.0, uTime * 0.45)));
+        float innerFoam = smoothstep(0.82, 0.04, abs(wetEdge - 0.52)) * bubbleCell * 0.42;
+        float totalFoam = clamp(mainFoam * 0.88 + innerFoam, 0.0, 1.0);
         col = mix(col, uFoamColor, totalFoam);
 
-        // Wet sand strip behind receding wave reflecting the sky / horizon
-        float wetBand = smoothstep(-1.95, -0.15, wetEdge) * (1.0 - smoothstep(-0.08, 0.28, wetEdge));
-        float shoreAlpha = smoothstep(-0.15, 0.38, wetEdge);
+        // Darker reflective wet-sand strip behind receding wave (never a pale gray seawall)
+        float wetBand = smoothstep(-2.15, -0.25, wetEdge) * (1.0 - smoothstep(-0.04, 0.30, wetEdge));
+        float shoreAlpha = smoothstep(-0.10, 0.44, wetEdge);
 
-        vec3 skyReflect = mix(uFogColor, uSunColor * 0.88, 0.26 * (1.0 - uNightFactor));
-        vec3 wetSandBase = mix(vec3(0.45, 0.34, 0.21), vec3(0.09, 0.11, 0.18), uNightFactor);
-        float wetSheen = 0.44 + 0.16 * sin(pxCoord.x * 0.45 + uTime * 0.8);
-        vec3 wetSandColor = mix(wetSandBase, skyReflect, wetSheen);
+        vec3 skyReflect = mix(uFogColor, uSunColor * 0.85, 0.22 * (1.0 - uNightFactor));
+        vec3 wetSandBase = mix(vec3(0.32, 0.23, 0.14), vec3(0.07, 0.09, 0.15), uNightFactor);
+        float wetSheen = 0.22 + 0.12 * smoothstep(0.25, 0.85, valueNoise(pxCoord * 1.2 + vec2(uTime * 0.15, 0.0)));
+        vec3 wetSandColor = mix(wetSandBase, skyReflect, wetSheen * smoothstep(-1.9, -0.1, wetEdge));
 
-        vec3 finalCol = mix(wetSandColor, col, clamp(shoreAlpha / max(0.001, shoreAlpha + wetBand * 0.65), 0.0, 1.0));
-        float finalAlpha = clamp(max(shoreAlpha * 0.94, wetBand * 0.64), 0.0, 0.96);
+        float waterWeight = clamp(shoreAlpha / max(0.001, shoreAlpha + wetBand * 0.72), 0.0, 1.0);
+        vec3 finalCol = mix(wetSandColor, col, waterWeight);
+        float finalAlpha = clamp(max(shoreAlpha * 0.94, wetBand * 0.58), 0.0, 0.96);
 
-        // 8. Distance horizon fog blending
-        float camDist = length(cameraPosition - vWorldPos);
-        float fogFactor = smoothstep(uFogNear, uFogFar, camDist);
-        finalCol = mix(finalCol, uFogColor, fogFactor);
+        // 8. Distance depth fog with a subtle darker deep-sea band to preserve a thin crisp horizon line
+        float horizonRim = smoothstep(68.0, 132.0, distFromShore);
+        vec3 horizonSeaTint = mix(uDeepColor * vec3(0.82, 0.88, 0.96), vec3(0.18, 0.26, 0.44), uSunriseFactor * 0.55);
+        finalCol = mix(finalCol, horizonSeaTint, horizonRim * 0.32 * (1.0 - uNightFactor * 0.5));
+
+        float fogFactor = smoothstep(uFogNear + 12.0, uFogFar + 34.0, camDist);
+        float maxFog = mix(0.68, 0.82, uNightFactor);
+        maxFog = mix(maxFog, 0.56, uSunriseFactor);
+        vec3 seaFogCol = mix(uFogColor, vec3(0.95, 0.62, 0.48), uSunriseFactor * 0.45);
+        finalCol = mix(finalCol, seaFogCol, fogFactor * maxFog);
 
         gl_FragColor = vec4(finalCol, finalAlpha);
       }
@@ -420,6 +484,8 @@ export function createLayeredSkyMaterial(): THREE.ShaderMaterial {
       uSunDir: { value: new THREE.Vector3(0.5, 0.25, 0.7).normalize() },
       uSunGlowColor: { value: new THREE.Color('#ffb259') },
       uStarFactor: { value: 0 },
+      uDuskFactor: { value: 0 },
+      uSunriseFactor: { value: 0 },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -436,6 +502,8 @@ export function createLayeredSkyMaterial(): THREE.ShaderMaterial {
       uniform vec3 uSunDir;
       uniform vec3 uSunGlowColor;
       uniform float uStarFactor;
+      uniform float uDuskFactor;
+      uniform float uSunriseFactor;
       varying vec3 vDir;
 
       float hash(vec2 p) {
@@ -458,25 +526,73 @@ export function createLayeredSkyMaterial(): THREE.ShaderMaterial {
         float h = clamp(dir.y, 0.0, 1.0);
         vec3 col = mix(uHorizonColor, uZenithColor, pow(h, 0.56));
 
-        // Faint atmospheric mist line where sea meets sky
-        float mistLine = exp(-abs(dir.y) * 26.0);
-        col = mix(col, uHorizonColor * 1.08 + vec3(0.06, 0.06, 0.07), mistLine * 0.45);
+        // Proper sunrise gradient (05:30-07:00): deep blue top -> lavender -> pink -> warm orange-gold horizon
+        if (uSunriseFactor > 0.002) {
+          vec3 srGold     = vec3(1.00, 0.68, 0.36); // warm orange-gold horizon glow
+          vec3 srPink     = vec3(0.95, 0.56, 0.62); // rosy pink lower sky
+          vec3 srLavender = vec3(0.54, 0.48, 0.74); // soft lavender mid sky
+          vec3 srZenith   = vec3(0.14, 0.29, 0.58); // clear deep blue upper sky
 
-        // Visible Sun (day/golden hour) + gentle halo + subtle diagonal light shafts
-        vec3 sunDirN = normalize(uSunDir);
+          vec3 srCol = mix(srGold, srPink, smoothstep(0.0, 0.11, h));
+          srCol = mix(srCol, srLavender, smoothstep(0.09, 0.24, h));
+          srCol = mix(srCol, srZenith, smoothstep(0.21, 0.52, h));
+
+          // Extra warm golden bloom over the eastern open sea (+Z)
+          vec3 eastGlowDir = normalize(vec3(0.18, 0.08, 0.98));
+          float eastDot = max(0.0, dot(dir, eastGlowDir));
+          float srLow = 1.0 - smoothstep(0.0, 0.28, h);
+          srCol += vec3(1.00, 0.68, 0.32) * pow(eastDot, 3.0) * srLow * 0.42;
+          srCol += vec3(1.00, 0.86, 0.54) * pow(eastDot, 12.0) * srLow * 0.36;
+
+          col = mix(col, srCol, uSunriseFactor);
+        }
+
+        // Time-aware dusk gradient (17:30-19:00): deep blue top -> purple/magenta mid -> orange-pink above Sơn Trà
+        if (uDuskFactor > 0.002) {
+          vec3 duskHorizon = vec3(1.00, 0.52, 0.38);  // glowing orange-pink low horizon
+          vec3 duskMagenta = vec3(0.74, 0.29, 0.50);  // warm magenta lower-mid
+          vec3 duskPurple  = vec3(0.35, 0.20, 0.46);  // twilight purple upper-mid
+          vec3 duskZenith  = vec3(0.08, 0.14, 0.34);  // deep twilight blue top
+
+          vec3 duskCol = mix(duskHorizon, duskMagenta, smoothstep(0.0, 0.16, h));
+          duskCol = mix(duskCol, duskPurple, smoothstep(0.14, 0.36, h));
+          duskCol = mix(duskCol, duskZenith, smoothstep(0.32, 0.72, h));
+
+          // Extra glowing orange-pink bloom centered right above the Sơn Trà headland
+          vec3 sonTraGlowDir = normalize(vec3(0.88, 0.05, 0.24));
+          float sonTraDot = max(0.0, dot(dir, sonTraGlowDir));
+          float lowBand = 1.0 - smoothstep(0.0, 0.32, h);
+          duskCol += vec3(1.0, 0.56, 0.34) * pow(sonTraDot, 3.0) * lowBand * 0.55;
+          duskCol += vec3(1.0, 0.76, 0.52) * pow(sonTraDot, 11.0) * lowBand * 0.42;
+
+          col = mix(col, duskCol, uDuskFactor);
+        }
+
+        // Thin lighter sky band right at the horizon for a crisp sea-meets-sky line
+        float mistLine = exp(-abs(dir.y) * 42.0);
+        vec3 mistTint = mix(uHorizonColor * 1.12 + vec3(0.08, 0.08, 0.09), vec3(1.0, 0.62, 0.48), uDuskFactor * 0.7);
+        mistTint = mix(mistTint, vec3(1.00, 0.84, 0.62), uSunriseFactor * 0.85);
+        col = mix(col, mistTint, mistLine * 0.42);
+
+        // Visible Sun (complete unclipped disc over the eastern sea at sunrise) + gentle halo + light shafts
+        vec3 sunriseSunDir = normalize(vec3(0.18, 0.105, 0.98));
+        vec3 sunDirN = normalize(mix(normalize(uSunDir), sunriseSunDir, uSunriseFactor));
         float sunDot = max(0.0, dot(dir, sunDirN));
-        float dayVisibility = 1.0 - smoothstep(0.35, 0.75, uStarFactor);
-        col += uSunGlowColor * pow(sunDot, 12.0) * 0.36 * dayVisibility;
-        // Crisp visible sun disc
-        float sunDisc = smoothstep(0.9965, 0.9985, sunDot);
-        col = mix(col, uSunGlowColor * 1.35 + vec3(0.25), sunDisc * dayVisibility);
+        float dayVisibility = max(1.0 - smoothstep(0.35, 0.75, uStarFactor), uSunriseFactor);
+        vec3 activeSunGlow = mix(uSunGlowColor, vec3(1.00, 0.76, 0.42), uSunriseFactor);
+        col += activeSunGlow * pow(sunDot, 14.0) * (0.34 + uSunriseFactor * 0.22) * dayVisibility;
+        col += vec3(1.0, 0.92, 0.72) * pow(sunDot, 120.0) * (0.45 + uSunriseFactor * 0.35) * dayVisibility;
+        // Crisp complete sun disc
+        float sunDisc = smoothstep(0.9968, 0.9984, sunDot);
+        vec3 discCore = mix(activeSunGlow * 1.3 + vec3(0.24), vec3(1.08, 0.98, 0.80), uSunriseFactor);
+        col = mix(col, discCore, sunDisc * dayVisibility);
 
         // Subtle diagonal sun light shafts filtering down toward sea
         if (dir.y > 0.0 && dayVisibility > 0.05) {
           float shaftAngle = atan(dir.x - sunDirN.x, dir.y + 0.25);
           float rays = sin(shaftAngle * 18.0 + uTime * 0.12) * 0.5 + 0.5;
-          float rayMask = pow(sunDot, 3.2) * pow(rays, 2.0) * (1.0 - smoothstep(0.02, 0.38, dir.y));
-          col += uSunGlowColor * rayMask * 0.14 * dayVisibility;
+          float rayMask = pow(sunDot, 3.6) * pow(rays, 2.0) * (1.0 - smoothstep(0.02, 0.34, dir.y));
+          col += activeSunGlow * rayMask * (0.12 + uSunriseFactor * 0.06) * dayVisibility;
         }
 
         // Thin high cirrus streaks
@@ -485,7 +601,9 @@ export function createLayeredSkyMaterial(): THREE.ShaderMaterial {
           float c = noise(cirrusUv * vec2(1.4, 4.2));
           float cirrus = smoothstep(0.66, 0.84, c) * smoothstep(0.06, 0.25, dir.y) * (1.0 - smoothstep(0.45, 0.75, dir.y));
           vec3 cirrusTint = mix(uCloudColor, vec3(0.46, 0.56, 0.78), uStarFactor);
-          col = mix(col, cirrusTint, cirrus * 0.34);
+          cirrusTint = mix(cirrusTint, vec3(1.0, 0.74, 0.54), uSunriseFactor * (1.0 - smoothstep(0.06, 0.36, dir.y)));
+          cirrusTint = mix(cirrusTint, vec3(1.0, 0.62, 0.54), uDuskFactor * (1.0 - smoothstep(0.08, 0.42, dir.y)));
+          col = mix(col, cirrusTint, cirrus * (0.34 + max(uDuskFactor, uSunriseFactor) * 0.14));
         }
 
         // Night moon disc, soft moon halo & twinkling pixel stars
@@ -618,6 +736,8 @@ export function buildSeaAndSkyRig(bounds: RegionBounds): SeaAndSkyRig {
     [6, 25, 134, 0.22, 2, 0],
     [86, 22, 128, 0.28, 2, 1],
   ];
+  const cloudDuskUniform = { value: 0.0 };
+  const cloudSunriseUniform = { value: 0.0 };
   for (const [cx, cy, cz, spd, layer, variant] of cloudSpecs) {
     const tex = getOrCreatePixelCloudTexture(variant);
     const mat = trackMat(
@@ -625,11 +745,40 @@ export function buildSeaAndSkyRig(bounds: RegionBounds): SeaAndSkyRig {
         map: tex,
         transparent: true,
         opacity: 0.85,
+        alphaTest: 0.05,
         depthWrite: false,
         fog: false,
         side: THREE.DoubleSide,
       }),
     );
+    // Soft pixel clouds lit warm from below during sunrise & dusk
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uCloudDusk = cloudDuskUniform;
+      shader.uniforms.uCloudSunrise = cloudSunriseUniform;
+      shader.fragmentShader =
+        `uniform float uCloudDusk;\nuniform float uCloudSunrise;\n` +
+        shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          `
+          #include <color_fragment>
+          #ifdef USE_MAP
+            if (uCloudSunrise > 0.005) {
+              vec3 srTop = vec3(0.76, 0.66, 0.82);
+              vec3 srBot = vec3(1.00, 0.78, 0.52);
+              vec3 srCloud = mix(srBot, srTop, smoothstep(0.16, 0.82, vMapUv.y));
+              diffuseColor.rgb = mix(diffuseColor.rgb, srCloud, uCloudSunrise * 0.82);
+            }
+            if (uCloudDusk > 0.005) {
+              vec3 topCol = vec3(0.44, 0.32, 0.56);
+              vec3 botCol = vec3(1.00, 0.62, 0.44);
+              vec3 duskCloud = mix(botCol, topCol, smoothstep(0.18, 0.82, vMapUv.y));
+              diffuseColor.rgb = mix(diffuseColor.rgb, duskCloud, uCloudDusk * 0.85);
+            }
+          #endif
+          `,
+        );
+    };
+    mat.customProgramCacheKey = () => 'danang-dusk-sunrise-cloud-v2';
     const mesh = new THREE.Mesh(cloudGeo, mat);
     mesh.position.set(cx, cy, cz);
     mesh.scale.setScalar(layer === 2 ? 1.35 : 1.0);
@@ -939,6 +1088,11 @@ export function buildSeaAndSkyRig(bounds: RegionBounds): SeaAndSkyRig {
   let lastFpX = 0;
   let lastFpZ = 0;
 
+  const nightShallowCol = new THREE.Color('#1d4b5e');
+  const nightMidCol = new THREE.Color('#13344d');
+  const nightDeepCol = new THREE.Color('#08182e');
+  const nightFoamCol = new THREE.Color('#7a9bb8');
+
   return {
     group,
     oceanMaterial,
@@ -959,6 +1113,8 @@ export function buildSeaAndSkyRig(bounds: RegionBounds): SeaAndSkyRig {
       playerMoving,
     ) => {
       const { nightFactor } = sample;
+      const duskFactor = computeDuskFactor(sample.hour24);
+      const sunriseFactor = computeSunriseFactor(sample.hour24);
       const isLow = quality === 'low';
 
       // Ocean uniforms
@@ -967,20 +1123,22 @@ export function buildSeaAndSkyRig(bounds: RegionBounds): SeaAndSkyRig {
       oceanMaterial.uniforms.uSunColor.value.copy(sunColor);
       oceanMaterial.uniforms.uFogColor.value.copy(fogColor);
       oceanMaterial.uniforms.uNightFactor.value = nightFactor;
+      oceanMaterial.uniforms.uDuskFactor.value = duskFactor;
+      oceanMaterial.uniforms.uSunriseFactor.value = sunriseFactor;
       oceanMaterial.uniforms.uShowCaustics.value = isLow ? 0.0 : 1.0;
 
       oceanMaterial.uniforms.uShallowColor.value
         .set('#69cfc6')
-        .lerp(new THREE.Color('#1d4b5e'), nightFactor);
+        .lerp(nightShallowCol, nightFactor);
       oceanMaterial.uniforms.uMidColor.value
         .set('#2794a8')
-        .lerp(new THREE.Color('#13344d'), nightFactor);
+        .lerp(nightMidCol, nightFactor);
       oceanMaterial.uniforms.uDeepColor.value
         .set('#114975')
-        .lerp(new THREE.Color('#08182e'), nightFactor);
+        .lerp(nightDeepCol, nightFactor);
       oceanMaterial.uniforms.uFoamColor.value
         .set('#f7f1df')
-        .lerp(new THREE.Color('#7a9bb8'), nightFactor * 0.72);
+        .lerp(nightFoamCol, nightFactor * 0.72);
 
       // Sky uniforms
       skyMaterial.uniforms.uTime.value = elapsed;
@@ -989,7 +1147,16 @@ export function buildSeaAndSkyRig(bounds: RegionBounds): SeaAndSkyRig {
       skyMaterial.uniforms.uCloudColor.value.copy(cloudColor);
       skyMaterial.uniforms.uSunDir.value.copy(sunDir);
       skyMaterial.uniforms.uSunGlowColor.value.copy(sunColor);
-      skyMaterial.uniforms.uStarFactor.value = Math.max(0, (nightFactor - 0.45) / 0.55);
+      skyMaterial.uniforms.uDuskFactor.value = duskFactor;
+      skyMaterial.uniforms.uSunriseFactor.value = sunriseFactor;
+      // Stars begin fading in gently during late dusk and shine brightly at night
+      const duskStars = duskFactor * Math.max(0, (sample.hour24 - 18.0) / 1.0) * 0.55;
+      skyMaterial.uniforms.uStarFactor.value = Math.min(
+        1,
+        Math.max(0, (nightFactor - 0.45) / 0.55, duskStars),
+      );
+      cloudDuskUniform.value = duskFactor;
+      cloudSunriseUniform.value = sunriseFactor;
 
       // Parallax drifting pixel-art clouds
       for (const c of cloudPlanes) {

@@ -4,6 +4,8 @@ export type QualityLevel = 'low' | 'medium' | 'high';
 
 export type SpriteDirection = 'down' | 'up' | 'left' | 'right';
 
+export type BoExpression = 'smile' | 'laugh' | 'surprised' | 'thoughtful';
+
 export type SpriteRole =
   | 'player'
   | 'coconut_seller'
@@ -141,7 +143,7 @@ export interface InteractableInfo {
   id: string;
   label: string;
   sublabel?: string;
-  kind: 'npc' | 'sign';
+  kind: 'npc' | 'sign' | 'companion';
   worldX: number;
   worldY: number;
   worldZ: number;
@@ -157,6 +159,10 @@ export interface DialogueState {
   lineIndex: number;
   spriteRole?: Exclude<SpriteRole, 'player'>;
   portraitBg?: string;
+  portraitDataUrl?: string;
+  linePortraitUrls?: string[];
+  lineExpressions?: BoExpression[];
+  isCompanion?: boolean;
 }
 
 export interface GameHudSnapshot {
@@ -172,6 +178,7 @@ export interface GameHudSnapshot {
     name: string;
     screenX: number;
     screenY: number;
+    variant?: 'npc' | 'companion';
   }>;
 }
 

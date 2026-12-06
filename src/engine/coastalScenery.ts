@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { QualityLevel, RegionBounds } from '../types/game';
-import type { DayCycleSample } from './math';
+import { computeDuskFactor, type DayCycleSample } from './math';
 import type { ProceduralTextureSet } from './textures';
+import { buildDistantSkylineRig } from './skyline';
+import { buildCoastalTownRig } from './coastalTown';
+import { buildFarHorizonRig } from './farHorizon';
 
 /**
  * Gentle bay curve offset along +Z for x > 24 so the Võ Nguyên Giáp coastline,
@@ -459,83 +462,6 @@ function createCurvedStripGeometry(
 }
 
 // ============================================================================
-// City Skyline Shader Injection (Varied Pixel Facades + Night Lit Windows)
-// ============================================================================
-
-function applySkylineFacadeShader(
-  material: THREE.MeshStandardMaterial,
-  nightUniform: { value: number },
-  fogColorUniform: { value: THREE.Color },
-) {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uSkyNight = nightUniform;
-    shader.uniforms.uSkyHaze = fogColorUniform;
-
-    shader.vertexShader =
-      `attribute vec4 aTowerStyle;\nvarying vec4 vTowerStyle;\nvarying vec3 vLocalBoxPos;\nvarying vec3 vSkyWorldPos;\n` +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `
-        #include <begin_vertex>
-        vTowerStyle = aTowerStyle;
-        vLocalBoxPos = position + 0.5;
-        vec4 twp = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-          twp = instanceMatrix * twp;
-        #endif
-        twp = modelMatrix * twp;
-        vSkyWorldPos = twp.xyz;
-        `,
-      );
-
-    shader.fragmentShader =
-      `uniform float uSkyNight;\nuniform vec3 uSkyHaze;\nvarying vec4 vTowerStyle;\nvarying vec3 vLocalBoxPos;\nvarying vec3 vSkyWorldPos;\n` +
-      `float skyHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\n` +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-        #include <color_fragment>
-        // vTowerStyle: x=palette (0=slate blue glass, 1=crisp white, 2=warm beige), y=seed, z=floors, w=cols
-        vec3 facadeDay = vTowerStyle.x < 0.5
-          ? vec3(0.34, 0.46, 0.58)
-          : (vTowerStyle.x < 1.5 ? vec3(0.92, 0.93, 0.95) : vec3(0.88, 0.82, 0.72));
-        vec3 facadeNight = facadeDay * vec3(0.24, 0.28, 0.42);
-        diffuseColor.rgb = mix(facadeDay, facadeNight, uSkyNight);
-
-        // Pixel window grid on side walls (avoid roof top where vLocalBoxPos.y > 0.985)
-        float isRoof = step(0.985, vLocalBoxPos.y);
-        float wallU = abs(vLocalBoxPos.x - 0.5) > abs(vLocalBoxPos.z - 0.5) ? vLocalBoxPos.z : vLocalBoxPos.x;
-        vec2 winGrid = vec2(wallU * vTowerStyle.w, vLocalBoxPos.y * vTowerStyle.z);
-        vec2 winCell = floor(winGrid);
-        vec2 winF = fract(winGrid);
-        float inPane = step(0.22, winF.x) * step(winF.x, 0.78) * step(0.26, winF.y) * step(winF.y, 0.78) * (1.0 - isRoof);
-        vec3 dayGlass = vec3(0.20, 0.31, 0.44);
-        diffuseColor.rgb = mix(diffuseColor.rgb, dayGlass, inPane * (1.0 - uSkyNight) * 0.78);
-        float distHaze = clamp((length(cameraPosition - vSkyWorldPos) - 58.0) / 85.0, 0.0, 0.34);
-        diffuseColor.rgb = mix(diffuseColor.rgb, uSkyHaze, distHaze);
-        `,
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `
-        #include <emissivemap_fragment>
-        float isRoofE = step(0.985, vLocalBoxPos.y);
-        float wallUE = abs(vLocalBoxPos.x - 0.5) > abs(vLocalBoxPos.z - 0.5) ? vLocalBoxPos.z : vLocalBoxPos.x;
-        vec2 winGridE = vec2(wallUE * vTowerStyle.w, vLocalBoxPos.y * vTowerStyle.z);
-        vec2 winCellE = floor(winGridE);
-        vec2 winFE = fract(winGridE);
-        float inPaneE = step(0.22, winFE.x) * step(winFE.x, 0.78) * step(0.26, winFE.y) * step(winFE.y, 0.78) * (1.0 - isRoofE);
-        float paneSeedE = skyHash(winCellE + vec2(vTowerStyle.y * 13.7, vTowerStyle.y * 5.3));
-        float litMask = step(0.38, paneSeedE) * inPaneE * uSkyNight;
-        vec3 winLightCol = paneSeedE > 0.72 ? vec3(0.75, 0.92, 1.35) : vec3(1.45, 1.12, 0.62);
-        totalEmissiveRadiance += winLightCol * litMask * 1.15;
-        `,
-      );
-  };
-  material.customProgramCacheKey = () => 'danang-skyline-facade-v1';
-}
-
-// ============================================================================
 // Vehicle Pool Item
 // ============================================================================
 
@@ -554,6 +480,7 @@ interface TrafficVehicle {
 
 export interface CoastalSceneryRig {
   group: THREE.Group;
+  setCamera: (camera: THREE.Camera) => void;
   update: (
     dt: number,
     elapsed: number,
@@ -582,442 +509,20 @@ export function buildCoastalSceneryRig(
     return m;
   };
 
-  const skyNightUniform = { value: 0.1 };
-  const skyHazeUniform = { value: new THREE.Color('#eb9e65') };
-
-  // ==========================================================================
-  // 1. SƠN TRÀ MOUNTAIN RANGE (4 layered pixel-art ridge strips, mist & Lady Buddha)
-  // ==========================================================================
-  const mountainGroup = new THREE.Group();
-  group.add(mountainGroup);
-
-  const mtnLayers: Array<{
-    mesh: THREE.Mesh;
-    mat: THREE.MeshBasicMaterial;
-    baseColor: THREE.Color;
-    nightColor: THREE.Color;
-    baseX: number;
-    parallax: number;
-    layer: 0 | 1 | 2 | 3;
-  }> = [];
-
-  const layerConfigs: Array<{
-    layer: 0 | 1 | 2 | 3;
-    x: number;
-    z: number;
-    width: number;
-    height: number;
-    rotY: number;
-    dayHex: string;
-    nightHex: string;
-    parallax: number;
-  }> = [
-    {
-      layer: 0,
-      x: 102,
-      z: 26,
-      width: 118,
-      height: 5.6,
-      rotY: -1.16,
-      dayHex: '#ffffff',
-      nightHex: '#1b2b47',
-      parallax: 0.04,
-    },
-    {
-      layer: 1,
-      x: 115,
-      z: 28,
-      width: 132,
-      height: 7.2,
-      rotY: -1.18,
-      dayHex: '#f0f6fa',
-      nightHex: '#192a4a',
-      parallax: 0.06,
-    },
-    {
-      layer: 2,
-      x: 130,
-      z: 30,
-      width: 146,
-      height: 9.0,
-      rotY: -1.2,
-      dayHex: '#e6f0f7',
-      nightHex: '#1b2f54',
-      parallax: 0.09,
-    },
-    {
-      layer: 3,
-      x: 146,
-      z: 32,
-      width: 162,
-      height: 11.0,
-      rotY: -1.22,
-      dayHex: '#dce9f2',
-      nightHex: '#213660',
-      parallax: 0.12,
-    },
-  ];
-
-  for (const cfg of layerConfigs) {
-    const tex = getMountainLayerTexture(cfg.layer);
-    const geo = trackGeo(new THREE.PlaneGeometry(cfg.width, cfg.height, 8, 1));
-    geo.translate(0, cfg.height * 0.48, 0);
-    // Curve the ridge slightly so the peninsula wraps naturally into the bay
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const lx = pos.getX(i);
-      const norm = lx / (cfg.width * 0.5);
-      pos.setZ(i, -norm * norm * 10);
-    }
-    const mat = trackMat(
-      new THREE.MeshBasicMaterial({
-        map: tex,
-        color: cfg.dayHex,
-        transparent: true,
-        alphaTest: 0.4,
-        side: THREE.DoubleSide,
-        fog: false,
-      }),
-    );
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(cfg.x, -0.4, cfg.z);
-    mesh.rotation.y = cfg.rotY;
-    mountainGroup.add(mesh);
-    mtnLayers.push({
-      mesh,
-      mat,
-      baseColor: new THREE.Color(cfg.dayHex),
-      nightColor: new THREE.Color(cfg.nightHex),
-      baseX: cfg.x,
-      parallax: cfg.parallax,
-      layer: cfg.layer,
-    });
-  }
-
-  // Soft mist band where Sơn Trà meets the sea
-  const mistMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: getMountainMistTexture(),
-      transparent: true,
-      opacity: 0.58,
-      depthWrite: false,
-      fog: false,
-      side: THREE.DoubleSide,
-    }),
-  );
-  const mistMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(126, 3.2)), mistMat);
-  mistMesh.position.set(99, 0.9, 25);
-  mistMesh.rotation.y = -1.16;
-  mountainGroup.add(mistMesh);
-
-  // Thin white cloud wisps hugging the Sơn Trà summits
-  const wispMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: getSummitWispTexture(),
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-      fog: false,
-      side: THREE.DoubleSide,
-    }),
-  );
-  const summitWisps: Array<{ mesh: THREE.Mesh; baseX: number; baseZ: number; phase: number }> = [];
-  for (const [wx, wy, wz, ph] of [
-    [100, 4.6, 10, 0.2],
-    [114, 5.8, 26, 2.1],
-    [122, 4.9, 46, 4.3],
-  ]) {
-    const w = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(24, 3.4)), wispMat);
-    w.position.set(wx, wy, wz);
-    mountainGroup.add(w);
-    summitWisps.push({ mesh: w, baseX: wx, baseZ: wz, phase: ph });
-  }
-
-  // Lady Buddha statue (Chùa Linh Ứng) glowing softly on the mid-lower slope facing the bay
-  const buddhaMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: getLadyBuddhaTexture(),
-      color: '#ffffff',
-      transparent: true,
-      alphaTest: 0.08,
-      depthWrite: false,
-      fog: false,
-      side: THREE.DoubleSide,
-    }),
-  );
-  const buddhaMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.7, 3.4)), buddhaMat);
-  buddhaMesh.position.set(99, 2.0, 27);
-  mountainGroup.add(buddhaMesh);
-
-  // Tiny village lights at the base of Sơn Trà at night
-  const baseLightsMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffda88', fog: false }));
-  const baseLightGeo = trackGeo(new THREE.BoxGeometry(0.45, 0.45, 0.45));
-  const baseLightCoords: Array<[number, number, number]> = [
-    [88, 1.0, 10],
-    [90, 1.3, 15],
-    [93, 1.0, 21],
-    [95, 1.3, 27],
-    [98, 1.1, 34],
-    [101, 1.3, 41],
-    [104, 1.0, 49],
-  ];
-  const baseLights = new THREE.InstancedMesh(baseLightGeo, baseLightsMat, baseLightCoords.length);
+  let activeCamera: THREE.Camera | null = null;
   const dummy = new THREE.Object3D();
-  baseLightCoords.forEach(([lx, ly, lz], idx) => {
-    dummy.position.set(lx, ly, lz);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    baseLights.setMatrixAt(idx, dummy.matrix);
-  });
-  baseLights.instanceMatrix.needsUpdate = true;
-  mountainGroup.add(baseLights);
 
   // ==========================================================================
-  // 2. ĐÀ NẴNG BAYFRONT CITY SKYLINE (High-rises, Rooftops, Cranes & Aviation Lights)
+  // 1. 360° FAR TERRAIN & HORIZON RING (Delegated to farHorizon.ts)
   // ==========================================================================
-  interface TowerSpec {
-    x: number;
-    z: number;
-    w: number;
-    h: number;
-    d: number;
-    palette: 0 | 1 | 2;
-    seed: number;
-    isFar: boolean;
-    hasBeacon: boolean;
-  }
+  const farHorizon = buildFarHorizonRig(getBayCurveOffsetZ, textures);
+  group.add(farHorizon.group);
 
-  // Sparse, airy high-rise clusters separated by wide low-rise neighborhood gaps.
-  // Keep center towers (|x| < 26) at z <= -52 so yaw=180 camera never clips.
-  const towers: TowerSpec[] = [
-    // Cluster A (West bay, x = -58..-44)
-    { x: -56.5, z: -53.0, w: 3.8, h: 19.0, d: 3.8, palette: 0, seed: 1, isFar: true, hasBeacon: false },
-    { x: -50.2, z: -57.0, w: 3.0, h: 13.5, d: 3.2, palette: 1, seed: 2, isFar: true, hasBeacon: false },
-    { x: -44.5, z: -54.0, w: 3.2, h: 10.5, d: 3.2, palette: 2, seed: 3, isFar: true, hasBeacon: false },
-
-    // Cluster B (Mid-west behind coastal road, x = -14..+4, z <= -52)
-    { x: -12.0, z: -55.0, w: 4.0, h: 24.5, d: 4.0, palette: 0, seed: 11, isFar: false, hasBeacon: true },
-    { x: -5.5, z: -54.0, w: 2.8, h: 15.0, d: 2.8, palette: 1, seed: 12, isFar: false, hasBeacon: false },
-    { x: 2.0, z: -58.0, w: 3.6, h: 12.5, d: 3.4, palette: 2, seed: 13, isFar: true, hasBeacon: false },
-
-    // Cluster C (Mid-bay curve landmark cluster, x = 32..46)
-    { x: 33.5, z: getBayCurveOffsetZ(33.5) - 42.0, w: 4.1, h: 26.5, d: 4.0, palette: 0, seed: 21, isFar: false, hasBeacon: true },
-    { x: 38.6, z: getBayCurveOffsetZ(38.6) - 41.0, w: 2.7, h: 14.5, d: 2.8, palette: 1, seed: 22, isFar: false, hasBeacon: false },
-    { x: 43.2, z: getBayCurveOffsetZ(43.2) - 44.0, w: 3.8, h: 16.0, d: 3.6, palette: 0, seed: 23, isFar: false, hasBeacon: false },
-    { x: 35.8, z: getBayCurveOffsetZ(35.8) - 53.0, w: 3.2, h: 18.5, d: 3.2, palette: 2, seed: 24, isFar: true, hasBeacon: false },
-
-    // Cluster D (Far bay curve approaching Sơn Trà, x = 68..78)
-    { x: 69.0, z: getBayCurveOffsetZ(69.0) - 40.5, w: 3.2, h: 17.5, d: 3.2, palette: 0, seed: 31, isFar: true, hasBeacon: false },
-    { x: 73.0, z: getBayCurveOffsetZ(73.0) - 43.5, w: 2.6, h: 13.5, d: 2.8, palette: 1, seed: 32, isFar: true, hasBeacon: false },
-    { x: 76.8, z: getBayCurveOffsetZ(76.8) - 41.0, w: 3.0, h: 15.0, d: 3.0, palette: 0, seed: 33, isFar: true, hasBeacon: false },
-    { x: 71.5, z: getBayCurveOffsetZ(71.5) - 50.5, w: 2.8, h: 11.5, d: 2.8, palette: 2, seed: 34, isFar: true, hasBeacon: false },
-  ];
-
-  const towerGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-  const styleArr = new Float32Array(towers.length * 4);
-  const towerMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.78,
-      metalness: 0.08,
-    }),
-  );
-  applySkylineFacadeShader(towerMat, skyNightUniform, skyHazeUniform);
-
-  const towerInst = new THREE.InstancedMesh(towerGeo, towerMat, towers.length);
-  const roofBoxGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.14, 0.42));
-  const roofBoxMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#7b8794', roughness: 0.75 }),
-  );
-  const roofInst = new THREE.InstancedMesh(roofBoxGeo, roofBoxMat, towers.length);
-
-  const beaconCoords: Array<{ x: number; y: number; z: number; phase: number }> = [];
-
-  towers.forEach((t, idx) => {
-    dummy.position.set(t.x, 0.25 + t.h / 2, t.z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(t.w, t.h, t.d);
-    dummy.updateMatrix();
-    towerInst.setMatrixAt(idx, dummy.matrix);
-
-    styleArr[idx * 4] = t.palette;
-    styleArr[idx * 4 + 1] = t.seed;
-    styleArr[idx * 4 + 2] = Math.max(6, Math.round(t.h * 1.15));
-    styleArr[idx * 4 + 3] = Math.max(3, Math.round(t.w * 1.4));
-
-    dummy.position.set(t.x, 0.25 + t.h + 0.35, t.z);
-    dummy.scale.set(t.w, 4.5, t.d);
-    dummy.updateMatrix();
-    roofInst.setMatrixAt(idx, dummy.matrix);
-
-    if (t.hasBeacon) {
-      beaconCoords.push({ x: t.x, y: 0.25 + t.h + 1.0, z: t.z, phase: idx * 0.9 });
-    }
-  });
-  towerGeo.setAttribute('aTowerStyle', new THREE.InstancedBufferAttribute(styleArr, 4));
-  towerInst.instanceMatrix.needsUpdate = true;
-  roofInst.instanceMatrix.needsUpdate = true;
-  group.add(towerInst, roofInst);
-
-  // Blinking red aviation warning lights on the tallest towers
-  const beaconMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: '#ff3838', fog: false }),
-  );
-  const beaconGeo = trackGeo(new THREE.SphereGeometry(0.24, 5, 4));
-  const beaconMeshes: Array<{ mesh: THREE.Mesh; phase: number }> = [];
-  for (const b of beaconCoords) {
-    const m = new THREE.Mesh(beaconGeo, beaconMat.clone());
-    trackMat(m.material);
-    m.position.set(b.x, b.y, b.z);
-    group.add(m);
-    beaconMeshes.push({ mesh: m, phase: b.phase });
-  }
-
-  // Construction cranes on top of 2 mid-height towers
-  const craneMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#e09a28', roughness: 0.6 }),
-  );
-  const cranePost = new THREE.BoxGeometry(0.32, 7.5, 0.32);
-  cranePost.translate(0, 3.75, 0);
-  const craneJib = new THREE.BoxGeometry(8.2, 0.35, 0.35);
-  craneJib.translate(1.8, 7.2, 0);
-  const craneCounter = new THREE.BoxGeometry(1.1, 0.7, 0.7);
-  craneCounter.translate(-2.0, 6.9, 0);
-  const craneGeo = trackGeo(mergeGeometries([cranePost, craneJib, craneCounter]));
-  cranePost.dispose();
-  craneJib.dispose();
-  craneCounter.dispose();
-  for (const [cx, cy, cz, rot] of [
-    [2.0, 12.75, -58.0, 0.45],
-    [43.2, 16.25, getBayCurveOffsetZ(43.2) - 44.0, -0.7],
-  ]) {
-    const crane = new THREE.Mesh(craneGeo, craneMat);
-    crane.position.set(cx, cy, cz);
-    crane.rotation.y = rot;
-    group.add(crane);
-  }
-
-  // Low-rise coastal neighborhood houses & green tree clusters across the wide gaps
-  const lowHouses: Array<{ x: number; z: number; w: number; h: number; d: number; roofHex: string; wallHex: string }> = [];
-  const roofPalette = ['#c95d44', '#3e7b8a', '#b86c4d', '#5c6b78', '#d48256'];
-  const wallPalette = ['#f2eadc', '#e8dfd0', '#eef0f2'];
-  for (let i = 0; i < 42; i++) {
-    const hx = -64 + ((i * 17.3) % 146) + Math.sin(i * 2.7) * 2.2;
-    const rowDepth = 40.5 + ((i * 11) % 28);
-    const hz = getBayCurveOffsetZ(hx) - rowDepth;
-    // Skip coordinates overlapping any tall tower footprint
-    const hitsTower = towers.some((t) => Math.abs(hx - t.x) < t.w * 0.75 + 2.4 && Math.abs(hz - t.z) < t.d * 0.75 + 2.4);
-    if (hitsTower) continue;
-    lowHouses.push({
-      x: hx,
-      z: hz,
-      w: 2.4 + (i % 3) * 0.75,
-      h: 1.5 + (i % 3) * 0.7,
-      d: 2.2 + ((i + 1) % 3) * 0.65,
-      roofHex: roofPalette[i % roofPalette.length],
-      wallHex: wallPalette[i % wallPalette.length],
-    });
-  }
-
-  const lowBodyGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-  const lowRoofGeo = trackGeo(new THREE.ConeGeometry(0.76, 0.65, 4));
-  lowRoofGeo.rotateY(Math.PI / 4);
-  const lowBodyMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.86 }));
-  const lowRoofMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8 }));
-  const lowBodyInst = new THREE.InstancedMesh(lowBodyGeo, lowBodyMat, lowHouses.length);
-  const lowRoofInst = new THREE.InstancedMesh(lowRoofGeo, lowRoofMat, lowHouses.length);
-  const cTmp = new THREE.Color();
-  lowHouses.forEach((lh, idx) => {
-    const slopeRot = -Math.atan(getBayCurveSlope(lh.x));
-    dummy.position.set(lh.x, 0.22 + lh.h * 0.5, lh.z);
-    dummy.rotation.set(0, slopeRot, 0);
-    dummy.scale.set(lh.w, lh.h, lh.d);
-    dummy.updateMatrix();
-    lowBodyInst.setMatrixAt(idx, dummy.matrix);
-    lowBodyInst.setColorAt(idx, cTmp.set(lh.wallHex));
-
-    dummy.position.set(lh.x, 0.22 + lh.h + 0.34, lh.z);
-    dummy.rotation.set(0, slopeRot, 0);
-    dummy.scale.set(lh.w * 1.12, 1.05, lh.d * 1.12);
-    dummy.updateMatrix();
-    lowRoofInst.setMatrixAt(idx, dummy.matrix);
-    lowRoofInst.setColorAt(idx, cTmp.set(lh.roofHex));
-  });
-  lowBodyInst.instanceMatrix.needsUpdate = true;
-  lowRoofInst.instanceMatrix.needsUpdate = true;
-  if (lowBodyInst.instanceColor) lowBodyInst.instanceColor.needsUpdate = true;
-  if (lowRoofInst.instanceColor) lowRoofInst.instanceColor.needsUpdate = true;
-  group.add(lowBodyInst, lowRoofInst);
-
-  // Leafy neighborhood tree clumps tucked between the low-rise houses
-  const townTreeGeo = trackGeo(new THREE.DodecahedronGeometry(0.95, 0));
-  const townTreeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 }));
-  const townTreeCoords: Array<[number, number, number]> = [];
-  for (let i = 0; i < 24; i++) {
-    const tx = -60 + i * 6.0 + Math.cos(i * 1.9) * 1.8;
-    const tz = getBayCurveOffsetZ(tx) - (38.5 + ((i * 7) % 24));
-    const hitsTower = towers.some((t) => Math.abs(tx - t.x) < t.w * 0.7 + 1.8 && Math.abs(tz - t.z) < t.d * 0.7 + 1.8);
-    if (!hitsTower) {
-      townTreeCoords.push([tx, tz, 0.85 + (i % 3) * 0.28]);
-    }
-  }
-  const townTreeInst = new THREE.InstancedMesh(townTreeGeo, townTreeMat, townTreeCoords.length);
-  townTreeCoords.forEach(([tx, tz, sc], idx) => {
-    dummy.position.set(tx, 0.22 + sc * 0.72, tz);
-    dummy.rotation.set(0, idx * 0.8, 0);
-    dummy.scale.set(sc * 1.2, sc * 0.85, sc * 1.1);
-    dummy.updateMatrix();
-    townTreeInst.setMatrixAt(idx, dummy.matrix);
-    townTreeInst.setColorAt(idx, cTmp.set(idx % 2 === 0 ? '#57874e' : '#436e3d'));
-  });
-  townTreeInst.instanceMatrix.needsUpdate = true;
-  if (townTreeInst.instanceColor) townTreeInst.instanceColor.needsUpdate = true;
-  group.add(townTreeInst);
-
-  // Trim coastal shopfronts / cafés along the far sidewalk edge (z ~ -36)
-  const shopMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#f0e7d6', roughness: 0.85 }),
-  );
-  const shopWindowMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: '#ffe8b2',
-      emissive: new THREE.Color('#ffaa40'),
-      emissiveIntensity: 0.5,
-      roughness: 0.25,
-    }),
-  );
-  const shopGeo = trackGeo(new THREE.BoxGeometry(4.0, 2.2, 2.0));
-  const shopWinGeo = trackGeo(new THREE.BoxGeometry(3.0, 0.9, 2.06));
-  const shopCount = 12;
-  const shopInst = new THREE.InstancedMesh(shopGeo, shopMat, shopCount);
-  const shopWinInst = new THREE.InstancedMesh(shopWinGeo, shopWindowMat, shopCount);
-  const shopRoofInst = new THREE.InstancedMesh(lowRoofGeo, lowRoofMat, shopCount);
-  for (let i = 0; i < shopCount; i++) {
-    const sx = -46 + i * 10.5;
-    const sz = getBayCurveOffsetZ(sx) - 36.2;
-    const rot = -Math.atan(getBayCurveSlope(sx));
-    const scaleW = 0.88 + (i % 3) * 0.14;
-    const scaleH = 0.9 + (i % 2) * 0.16;
-    dummy.position.set(sx, 0.31 + 1.1 * scaleH, sz);
-    dummy.rotation.set(0, rot, 0);
-    dummy.scale.set(scaleW, scaleH, 1);
-    dummy.updateMatrix();
-    shopInst.setMatrixAt(i, dummy.matrix);
-    dummy.position.set(sx, 0.31 + 0.82 * scaleH, sz);
-    dummy.updateMatrix();
-    shopWinInst.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(sx, 0.31 + 2.2 * scaleH + 0.34, sz);
-    dummy.scale.set(4.35 * scaleW, 1.05, 2.3);
-    dummy.updateMatrix();
-    shopRoofInst.setMatrixAt(i, dummy.matrix);
-    shopRoofInst.setColorAt(i, cTmp.set(roofPalette[(i + 1) % roofPalette.length]));
-  }
-  shopInst.instanceMatrix.needsUpdate = true;
-  shopWinInst.instanceMatrix.needsUpdate = true;
-  shopRoofInst.instanceMatrix.needsUpdate = true;
-  if (shopRoofInst.instanceColor) shopRoofInst.instanceColor.needsUpdate = true;
-  group.add(shopInst, shopWinInst, shopRoofInst);
+  // ==========================================================================
+  // 2. ĐÀ NẴNG DISTANT CITY SKYLINE (Delegated to skyline.ts)
+  // ==========================================================================
+  const distantSkyline = buildDistantSkylineRig(getBayCurveOffsetZ);
+  group.add(distantSkyline.group);
 
   // ==========================================================================
   // 3. VÕ NGUYÊN GIÁP COASTAL ROAD, SIDEWALKS, PALM MEDIAN, LAMPS & TRAFFIC
@@ -1056,8 +561,8 @@ export function buildCoastalSceneryRig(
   const medianGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -24.4, -26.4, 0.33, 24));
   const roadLandGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -32.4, -26.4, 0.28, 28));
   const farWalkGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -32.4, -34.4, 0.31, 44));
-  // Inland lawn ground under the city skyline towers along the curved boulevard
-  const farLandGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax + 14, roadSegs, -34.0, -96.0, 0.22, 16));
+  // Inland ground extending beneath the distant city skyline towers along the curved boulevard
+  const farLandGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax + 14, roadSegs, -34.0, -126.0, 0.22, 16));
   // Curved eastern continuation of promenade walkway & curb (x = 22..98)
   const farPromMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1397,234 +902,40 @@ export function buildCoastalSceneryRig(
   );
   group.add(new THREE.Mesh(farBeachGeo, farSandMat));
 
-  // Neat rows of Blue & Green Beach Tents / Canopies (far/mid areas only, outside [-20..20])
-  const tentTopGeo = trackGeo(new THREE.ConeGeometry(1.65, 0.95, 4));
-  tentTopGeo.rotateY(Math.PI / 4);
-  tentTopGeo.scale(1.2, 1.0, 1.0);
-  tentTopGeo.translate(0, 1.95, 0);
-  const tentPostGeo = trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 1.65, 5));
-  tentPostGeo.translate(0, 0.82, 0);
-
-  const blueTentMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: getBeachTentTexture('blue'), roughness: 0.72 }),
+  // Coastal shop-houses, stalls, landscaped strip, beachfront rows, fishing village & pooled NPCs
+  const coastalTown = buildCoastalTownRig(
+    bounds,
+    textures,
+    getBayCurveOffsetZ,
+    getBayCurveSlope,
   );
-  const greenTentMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: getBeachTentTexture('green'), roughness: 0.72 }),
-  );
-  const poleWoodMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#7a5230', roughness: 0.8 }),
-  );
-
-  const blueTentCoords: Array<[number, number]> = [];
-  const greenTentCoords: Array<[number, number]> = [];
-  for (let i = 0; i < 9; i++) {
-    const bx = 24 + i * 7.2;
-    const bz = getBayCurveOffsetZ(bx) - 1.5;
-    if (i % 2 === 0) blueTentCoords.push([bx, bz]);
-    else greenTentCoords.push([bx, bz]);
-  }
-  for (const bx of [-25, -33, -41, -49]) {
-    blueTentCoords.push([bx, -1.2]);
-    greenTentCoords.push([bx - 3.6, 2.2]);
-  }
-
-  const blueTents = new THREE.InstancedMesh(tentTopGeo, blueTentMat, blueTentCoords.length);
-  const greenTents = new THREE.InstancedMesh(tentTopGeo, greenTentMat, greenTentCoords.length);
-  const allTentPosts = new THREE.InstancedMesh(
-    tentPostGeo,
-    poleWoodMat,
-    blueTentCoords.length + greenTentCoords.length,
-  );
-  blueTentCoords.forEach(([tx, tz], idx) => {
-    dummy.position.set(tx, 0.08, tz);
-    dummy.rotation.set(0, -Math.atan(getBayCurveSlope(tx)), 0);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    blueTents.setMatrixAt(idx, dummy.matrix);
-    allTentPosts.setMatrixAt(idx, dummy.matrix);
-  });
-  greenTentCoords.forEach(([tx, tz], idx) => {
-    dummy.position.set(tx, 0.08, tz);
-    dummy.rotation.set(0, -Math.atan(getBayCurveSlope(tx)), 0);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    greenTents.setMatrixAt(idx, dummy.matrix);
-    allTentPosts.setMatrixAt(blueTentCoords.length + idx, dummy.matrix);
-  });
-  blueTents.instanceMatrix.needsUpdate = true;
-  greenTents.instanceMatrix.needsUpdate = true;
-  allTentPosts.instanceMatrix.needsUpdate = true;
-  group.add(blueTents, greenTents, allTentPosts);
-
-  // Round thatched straw umbrellas arranged in neat lines along mid/far sand
-  const strawTopGeo = trackGeo(new THREE.ConeGeometry(1.38, 0.55, 8));
-  strawTopGeo.translate(0, 2.05, 0);
-  const strawMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: getStrawUmbrellaTexture(), roughness: 0.86 }),
-  );
-  const strawCoords: Array<[number, number]> = [];
-  for (let i = 0; i < 12; i++) {
-    const ux = 23 + i * 5.6;
-    const uz = getBayCurveOffsetZ(ux) + (i % 2 === 0 ? 2.4 : 4.2);
-    strawCoords.push([ux, uz]);
-  }
-  for (let i = 0; i < 6; i++) {
-    strawCoords.push([-23 - i * 6.2, i % 2 === 0 ? 2.6 : 0.4]);
-  }
-  const strawTops = new THREE.InstancedMesh(strawTopGeo, strawMat, strawCoords.length);
-  const strawPoles = new THREE.InstancedMesh(tentPostGeo, poleWoodMat, strawCoords.length);
-  strawCoords.forEach(([ux, uz], idx) => {
-    dummy.position.set(ux, 0.06, uz);
-    dummy.rotation.set(0, idx * 0.6, 0);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    strawTops.setMatrixAt(idx, dummy.matrix);
-    strawPoles.setMatrixAt(idx, dummy.matrix);
-  });
-  strawTops.instanceMatrix.needsUpdate = true;
-  strawPoles.instanceMatrix.needsUpdate = true;
-  group.add(strawTops, strawPoles);
-
-  // Lifeguard towers with small red/yellow coastal flags
-  const towerWhiteMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#f2f0ea', roughness: 0.72 }),
-  );
-  const towerRedMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#c93e36', roughness: 0.68 }),
-  );
-  const flagMeshes: THREE.Mesh[] = [];
-  const flagGeo = trackGeo(new THREE.PlaneGeometry(0.75, 0.42));
-  flagGeo.translate(0.37, 0, 0);
-  const flagMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: '#e63e35', side: THREE.DoubleSide }),
-  );
-
-  for (const lx of [-24, 28, 64]) {
-    const lz = getBayCurveOffsetZ(lx) + 3.2;
-    const lg = new THREE.Group();
-    const legGeo = trackGeo(new THREE.BoxGeometry(0.14, 2.2, 0.14));
-    for (const [ox, oz] of [
-      [-0.65, -0.65],
-      [0.65, -0.65],
-      [-0.65, 0.65],
-      [0.65, 0.65],
-    ]) {
-      const leg = new THREE.Mesh(legGeo, poleWoodMat);
-      leg.position.set(ox, 1.1, oz);
-      lg.add(leg);
-    }
-    const deck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.75, 0.14, 1.75)), poleWoodMat);
-    deck.position.y = 2.15;
-    const cab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.3, 1.15, 1.3)), towerWhiteMat);
-    cab.position.y = 2.8;
-    const roof = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.15, 0.55, 4)), towerRedMat);
-    roof.rotation.y = Math.PI / 4;
-    roof.position.y = 3.65;
-    const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 1.3, 5)), poleWoodMat);
-    pole.position.set(0.5, 4.1, 0);
-    const flag = new THREE.Mesh(flagGeo, flagMat);
-    flag.position.set(0.5, 4.55, 0);
-    lg.add(deck, cab, roof, pole, flag);
-    lg.position.set(lx, 0.05, lz);
-    group.add(lg);
-    flagMeshes.push(flag);
-  }
-
-  // Distant beachgoers (tiny sprites) along mid/far sand
-  const beachgoers: Array<{ mesh: THREE.Mesh; baseX: number; baseZ: number; phase: number; stroll: boolean }> = [];
-  const bgGeo = trackGeo(new THREE.PlaneGeometry(0.85, 1.28));
-  bgGeo.translate(0, 0.64, 0);
-  const bgPlacements: Array<[number, number, 0 | 1 | 2, boolean]> = [
-    [25, 5.2, 0, true],
-    [32, 6.2, 1, false],
-    [40, 8.8, 2, true],
-    [48, 10.6, 0, false],
-    [57, 13.8, 1, true],
-    [68, 18.2, 2, false],
-    [-26, 4.8, 1, true],
-    [-34, 5.4, 2, false],
-    [-44, 4.2, 0, true],
-    [76, 22.5, 0, false],
-  ];
-  bgPlacements.forEach(([bx, dz, v, stroll], idx) => {
-    const bz = getBayCurveOffsetZ(bx) + dz;
-    const mat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: getBeachgoerTexture(v),
-        alphaTest: 0.5,
-        side: THREE.DoubleSide,
-        roughness: 0.85,
-      }),
-    );
-    const m = new THREE.Mesh(bgGeo, mat);
-    m.position.set(bx, 0.02, bz);
-    group.add(m);
-    beachgoers.push({ mesh: m, baseX: bx, baseZ: bz, phase: idx * 1.4, stroll });
-  });
+  group.add(coastalTown.group);
 
   // ==========================================================================
   // Frame Update Loop
   // ==========================================================================
-  const tmpColor = new THREE.Color();
-
   return {
     group,
+    setCamera: (camera: THREE.Camera) => {
+      activeCamera = camera;
+    },
     update: (dt, elapsed, cameraYaw, quality, sample, horizonColor) => {
       const { nightFactor, goldenFactor } = sample;
+      const duskFactor = computeDuskFactor(sample.hour24);
       const isLow = quality === 'low';
 
-      skyNightUniform.value = nightFactor;
-      skyHazeUniform.value.copy(horizonColor);
+      // Update 360° far terrain & horizon ring (Sơn Trà, tube-house city, Hàn river, Bà Nà, Ngũ Hành Sơn)
+      farHorizon.update(dt, elapsed, cameraYaw, quality, sample, horizonColor, duskFactor);
 
-      // Sơn Trà day/night tinting, atmospheric haze matching horizon, & parallax wisps
-      const layerHazeWeights = [0.14, 0.28, 0.46, 0.64];
-      for (const l of mtnLayers) {
-        l.mat.color.copy(l.baseColor).lerp(l.nightColor, nightFactor * 0.88);
-        if (goldenFactor > 0.05 && nightFactor < 0.7) {
-          tmpColor.set('#f2b88a');
-          l.mat.color.lerp(tmpColor, goldenFactor * 0.16 * (l.layer / 3));
-        }
-        l.mat.color.lerp(horizonColor, layerHazeWeights[l.layer]);
-        l.mesh.position.x = l.baseX + Math.sin(cameraYaw) * l.parallax * 14;
+      // Update distant hazy skyline & coastal beachfront town
+      distantSkyline.update(elapsed, quality, sample, horizonColor, duskFactor);
+      if (activeCamera) {
+        coastalTown.update(dt, elapsed, activeCamera, cameraYaw, quality, sample, duskFactor);
       }
 
-      mistMat.color.copy(horizonColor).lerp(tmpColor.set('#ffffff'), 0.25 * (1 - nightFactor));
-      mistMat.opacity = (0.52 - nightFactor * 0.28) * (isLow ? 0.75 : 1.0);
-      wispMat.opacity = (0.72 - nightFactor * 0.55) * (isLow ? 0.0 : 1.0);
-      for (const w of summitWisps) {
-        w.mesh.visible = !isLow && nightFactor < 0.78;
-        if (w.mesh.visible) {
-          w.mesh.position.z = w.baseZ + Math.sin(elapsed * 0.15 + w.phase) * 3.5;
-          w.mesh.rotation.set(0, cameraYaw, 0, 'YXZ');
-        }
-      }
-
-      // Lady Buddha glows subtly white in daylight and warmly visible at night
-      buddhaMesh.rotation.set(0, cameraYaw, 0, 'YXZ');
-      buddhaMat.color
-        .set('#ffffff')
-        .lerp(new THREE.Color('#eef6ff'), nightFactor)
-        .multiplyScalar(1.0 + nightFactor * 0.55);
-
-      baseLights.visible = nightFactor > 0.22;
-      if (baseLights.visible) {
-        baseLightsMat.color
-          .set('#ffd988')
-          .multiplyScalar((0.85 + Math.sin(elapsed * 2.3) * 0.15) * nightFactor * 1.4);
-      }
-
-      // Blinking red aviation lights on tallest skyline towers
-      for (const b of beaconMeshes) {
-        const blink = Math.sin(elapsed * 3.1 + b.phase) > 0.25 ? 1.0 : 0.15;
-        (b.mesh.material as THREE.MeshBasicMaterial).color
-          .set('#ff3535')
-          .multiplyScalar(blink * (0.45 + nightFactor * 1.4));
-      }
-
-      // Road lamps, shopfronts & asphalt light pools at night
-      const lampGlow = Math.max(0, (nightFactor - 0.1) / 0.9 + goldenFactor * 0.35);
+      // Road lamps & asphalt light pools at dusk/night
+      const lampGlow = Math.max(0, (nightFactor - 0.1) / 0.9 + goldenFactor * 0.35 + duskFactor * 0.35);
       rLampBulbMat.emissiveIntensity = 0.5 + lampGlow * 2.8;
-      shopWindowMat.emissiveIntensity = 0.35 + lampGlow * 1.9;
       lightPoolMat.opacity = Math.min(0.62, lampGlow * 0.55);
 
       // Ambient traffic (crosswalk stop cycle every 18s for 3.2s)
@@ -1670,23 +981,11 @@ export function buildCoastalSceneryRig(
           v.lightsGroup.visible = nightFactor > 0.16;
         }
       }
-
-      // Fluttering beach safety flags & distant strolling beachgoers
-      flagMeshes.forEach((f, idx) => {
-        f.rotation.y = Math.sin(elapsed * 4.5 + idx) * 0.28;
-      });
-      const activeBg = isLow ? 6 : beachgoers.length;
-      for (let i = 0; i < beachgoers.length; i++) {
-        const bg = beachgoers[i];
-        bg.mesh.visible = i < activeBg;
-        if (!bg.mesh.visible) continue;
-        if (bg.stroll) {
-          bg.mesh.position.x = bg.baseX + Math.sin(elapsed * 0.32 + bg.phase) * 2.2;
-        }
-        bg.mesh.rotation.set(0, cameraYaw, 0, 'YXZ');
-      }
     },
     dispose: () => {
+      farHorizon.dispose();
+      distantSkyline.dispose();
+      coastalTown.dispose();
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
     },

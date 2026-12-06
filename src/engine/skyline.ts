@@ -9,7 +9,7 @@ export interface DistantTowerSpec {
   w: number;
   h: number;
   d: number;
-  palette: 0 | 1 | 2;
+  palette: 0 | 1 | 2 | 3 | 4;
   seed: number;
   tier: 'slim' | 'stepped' | 'crown';
   lowQualityKeep: boolean;
@@ -42,48 +42,70 @@ function hash2(x: number, y: number, seed: number): number {
  * spandrels, balcony lines, and calm 28% lit window distribution (zero pixel noise).
  */
 function getFacadeAtlasTexture(kind: 'day' | 'night'): THREE.CanvasTexture {
-  const key = `skyline-atlas-${kind}-v2`;
+  const key = `skyline-atlas-${kind}-v4`;
   const existing = skylineTexCache.get(key);
   if (existing) return existing;
 
-  // 3 palettes packed horizontally into 3 columns of 64px -> 192 x 128
+  // 5 varied pastel & glass palettes packed horizontally into 5 columns of 64px -> 320 x 128
   // Each palette section: 8 window cols * 8px = 64px wide; 16 floors * 8px = 128px tall.
   const palW = 64;
   const palH = 128;
+  const palCount = 5;
   const canvas = document.createElement('canvas');
-  canvas.width = palW * 3;
+  canvas.width = palW * palCount;
   canvas.height = palH;
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
 
   const palettes = [
-    // 0: Pale coastal blue-white tower
+    // 0: Sky-blue curtain-wall glass tower
     {
-      wall: '#d8e6f2',
-      band: '#c2d4e6',
-      spandrel: '#adc3d9',
-      balcony: '#98b0c7',
-      pane: '#7fa1bf',
+      wall: '#c7dff2',
+      band: '#9ebfd9',
+      spandrel: '#88aecb',
+      balcony: '#759cbb',
+      pane: '#5e8eb5',
+      glint: '#a9cce6',
     },
-    // 1: Crisp architectural white tower
+    // 1: Crisp pearl-white & slate-blue coastal tower
     {
-      wall: '#edf2f7',
-      band: '#d5dee8',
-      spandrel: '#c3cfdc',
-      balcony: '#aab8c7',
-      pane: '#88a3bd',
+      wall: '#eef2f6',
+      band: '#d0dae4',
+      spandrel: '#b9c7d6',
+      balcony: '#9fb0c2',
+      pane: '#7896b3',
+      glint: '#b8cde0',
     },
-    // 2: Soft warm limestone / pale sky cream tower
+    // 2: Soft warm butter-cream & sandstone tower
     {
-      wall: '#e6e4de',
-      band: '#d1cfc6',
-      spandrel: '#bebcb2',
-      balcony: '#a5a49b',
-      pane: '#8299ad',
+      wall: '#f0e7d5',
+      band: '#dacfb8',
+      spandrel: '#c7bba3',
+      balcony: '#b0a58e',
+      pane: '#7c94a8',
+      glint: '#b7cad6',
+    },
+    // 3: Mint-aqua coastal glass tower
+    {
+      wall: '#cde6e4',
+      band: '#a4ccc9',
+      spandrel: '#8cbab6',
+      balcony: '#76a4a1',
+      pane: '#5c9191',
+      glint: '#a9d4d2',
+    },
+    // 4: Soft blush-coral pastel hotel tower
+    {
+      wall: '#eedad2',
+      band: '#d9c0b6',
+      spandrel: '#c7aba0',
+      balcony: '#b0958b',
+      pane: '#7a8ea3',
+      glint: '#b7c7d6',
     },
   ];
 
-  for (let p = 0; p < 3; p++) {
+  for (let p = 0; p < palCount; p++) {
     const ox = p * palW;
     const pal = palettes[p];
 
@@ -110,24 +132,23 @@ function getFacadeAtlasTexture(kind: 'day' | 'night'): THREE.CanvasTexture {
         const winSeed = hash2(col + p * 11, floor, 19 + p * 7);
 
         if (kind === 'day') {
-          // Solid 4x4 glass pane + 1px spandrel header (zero per-pixel speckle)
+          // Solid 4x3 glass pane + 1px spandrel header + calm sky reflection highlight
           ctx.fillStyle = pal.spandrel;
           ctx.fillRect(cx + 2, fy + 2, 4, 1);
           ctx.fillStyle = pal.pane;
           ctx.fillRect(cx + 2, fy + 3, 4, 3);
+          if ((p === 0 || p === 3) && (floor + col) % 4 === 0) {
+            ctx.fillStyle = pal.glint;
+            ctx.fillRect(cx + 2, fy + 3, 2, 1);
+          }
         } else {
           // Night map: ~28% of windows calmly lit in warm cream-gold or soft cool blue.
-          // Encode slow-switch group in the blue/green/red channels cleanly:
-          // R > 0.25 => base lit window; B > 0.7 => cool tone; A-like switch tag in pixel (0,0) avoided:
-          // We encode 2 calm groups:
-          // - Normal lit (~27%): warm (#ffd998) or cool (#9ec8ff)
-          // - Slow-switching (~3% extra cells): warm-amber (#ffbe6b) with low B (< 0.45) and slight hue offset
           if (winSeed > 0.72) {
             const isCool = hash2(col, floor, 93 + p) > 0.68;
             ctx.fillStyle = isCool ? '#9ec8ff' : '#ffd998';
             ctx.fillRect(cx + 2, fy + 3, 4, 3);
           } else if (winSeed > 0.685 && winSeed <= 0.72) {
-            // Subtle slow-switch pool (toggled smoothly in shader every ~25s -> ~2-3/min)
+            // Subtle slow-switch pool (toggled smoothly in shader every ~24s -> ~2-3/min)
             ctx.fillStyle = '#feaa44';
             ctx.fillRect(cx + 2, fy + 3, 4, 3);
           }
@@ -156,6 +177,7 @@ function applyDistantSkylineShader(
   duskUniform: { value: number },
   hazeUniform: { value: THREE.Color },
   timeUniform: { value: number },
+  lowQualityUniform: { value: number },
 ) {
   material.fog = false;
   material.onBeforeCompile = (shader) => {
@@ -165,6 +187,7 @@ function applyDistantSkylineShader(
     shader.uniforms.uSkyDusk = duskUniform;
     shader.uniforms.uSkyHaze = hazeUniform;
     shader.uniforms.uSkyTime = timeUniform;
+    shader.uniforms.uSkyLowQ = lowQualityUniform;
 
     shader.vertexShader =
       `attribute vec4 aTowerStyle;\nvarying vec4 vTowerStyle;\nvarying vec3 vLocalBoxPos;\nvarying vec3 vSkyWorldPos;\n` +
@@ -184,37 +207,43 @@ function applyDistantSkylineShader(
       );
 
     shader.fragmentShader =
-      `uniform sampler2D uDayAtlas;\nuniform sampler2D uNightAtlas;\nuniform float uSkyNight;\nuniform float uSkyDusk;\nuniform vec3 uSkyHaze;\nuniform float uSkyTime;\nvarying vec4 vTowerStyle;\nvarying vec3 vLocalBoxPos;\nvarying vec3 vSkyWorldPos;\n` +
+      `uniform sampler2D uDayAtlas;\nuniform sampler2D uNightAtlas;\nuniform float uSkyNight;\nuniform float uSkyDusk;\nuniform vec3 uSkyHaze;\nuniform float uSkyTime;\nuniform float uSkyLowQ;\nvarying vec4 vTowerStyle;\nvarying vec3 vLocalBoxPos;\nvarying vec3 vSkyWorldPos;\n` +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `
         #include <color_fragment>
-        // vTowerStyle: x = palette (0..2), y = seed, z = repeatY, w = repeatX
+        // vTowerStyle: x = palette (0..4), y = seed, z = repeatY, w = repeatX
         float isRoof = step(0.985, vLocalBoxPos.y);
         float wallU = abs(vLocalBoxPos.x - 0.5) > abs(vLocalBoxPos.z - 0.5) ? vLocalBoxPos.z : vLocalBoxPos.x;
-        float palIdx = clamp(floor(vTowerStyle.x + 0.5), 0.0, 2.0);
+        float palIdx = clamp(floor(vTowerStyle.x + 0.5), 0.0, 4.0);
         float uTile = fract(wallU * vTowerStyle.w + vTowerStyle.y * 0.125);
-        float atlasU = (palIdx + clamp(uTile, 0.02, 0.98)) / 3.0;
+        float atlasU = (palIdx + clamp(uTile, 0.02, 0.98)) / 5.0;
         float atlasV = fract(vLocalBoxPos.y * vTowerStyle.z);
 
         vec3 texDay = texture2D(uDayAtlas, vec2(atlasU, atlasV)).rgb;
         vec3 flatDay = palIdx < 0.5
-          ? vec3(0.76, 0.85, 0.93)
-          : (palIdx < 1.5 ? vec3(0.86, 0.90, 0.95) : vec3(0.84, 0.85, 0.84));
+          ? vec3(0.68, 0.80, 0.91)
+          : (palIdx < 1.5
+            ? vec3(0.86, 0.90, 0.94)
+            : (palIdx < 2.5
+              ? vec3(0.88, 0.85, 0.78)
+              : (palIdx < 3.5 ? vec3(0.71, 0.84, 0.84) : vec3(0.88, 0.80, 0.77))));
         vec3 roofDay = vec3(0.68, 0.75, 0.84);
 
         float camDist = length(cameraPosition - vSkyWorldPos);
-        // Smoothly fade window grid to flat tone on the farthest towers to eliminate moire
-        float detailFade = 1.0 - smoothstep(105.0, 148.0, camDist);
+        // Smoothly fade window grid to flat pastel/glass tone on the farthest towers to eliminate moire
+        float fadeStart = mix(112.0, 92.0, uSkyLowQ);
+        float fadeEnd = mix(154.0, 128.0, uSkyLowQ);
+        float detailFade = 1.0 - smoothstep(fadeStart, fadeEnd, camDist);
         vec3 dayCol = mix(flatDay, texDay, detailFade);
         dayCol = mix(dayCol, roofDay, isRoof);
 
         vec3 duskSilhouette = mix(vec3(0.30, 0.27, 0.44), vec3(0.14, 0.18, 0.30), uSkyNight);
         vec3 baseCol = mix(dayCol, duskSilhouette, clamp(uSkyNight * 0.92 + uSkyDusk * 0.55, 0.0, 0.96));
 
-        // Atmospheric perspective: lighter & bluer than Sơn Trà near ridge (0.36..0.72 haze)
-        float hazeAmt = clamp(0.36 + (camDist - 85.0) / 145.0, 0.36, 0.72);
-        vec3 paleBlueHaze = mix(uSkyHaze, vec3(0.74, 0.84, 0.95), 0.28 * (1.0 - uSkyNight));
+        // Atmospheric perspective increasing smoothly with distance (keeps closer towers readable & lighter than Sơn Trà)
+        float hazeAmt = clamp(0.28 + (camDist - 80.0) / 135.0, 0.28, 0.72);
+        vec3 paleBlueHaze = mix(uSkyHaze, vec3(0.76, 0.86, 0.96), 0.26 * (1.0 - uSkyNight));
         diffuseColor.rgb = mix(baseCol, paleBlueHaze, hazeAmt);
         `,
       )
@@ -224,13 +253,13 @@ function applyDistantSkylineShader(
         #include <emissivemap_fragment>
         float isRoofE = step(0.985, vLocalBoxPos.y);
         float wallUE = abs(vLocalBoxPos.x - 0.5) > abs(vLocalBoxPos.z - 0.5) ? vLocalBoxPos.z : vLocalBoxPos.x;
-        float palIdxE = clamp(floor(vTowerStyle.x + 0.5), 0.0, 2.0);
+        float palIdxE = clamp(floor(vTowerStyle.x + 0.5), 0.0, 4.0);
         float uTileE = fract(wallUE * vTowerStyle.w + vTowerStyle.y * 0.125);
-        float atlasUE = (palIdxE + clamp(uTileE, 0.02, 0.98)) / 3.0;
+        float atlasUE = (palIdxE + clamp(uTileE, 0.02, 0.98)) / 5.0;
         float atlasVE = fract(vLocalBoxPos.y * vTowerStyle.z);
 
         float camDistE = length(cameraPosition - vSkyWorldPos);
-        float detailFadeE = 1.0 - smoothstep(115.0, 155.0, camDistE);
+        float detailFadeE = 1.0 - smoothstep(mix(118.0, 98.0, uSkyLowQ), mix(158.0, 134.0, uSkyLowQ), camDistE);
         vec3 texNight = texture2D(uNightAtlas, vec2(atlasUE, atlasVE)).rgb;
 
         // Calm slow switching (~2-3 cells per minute, zero rapid flicker)
@@ -245,7 +274,7 @@ function applyDistantSkylineShader(
         `,
       );
   };
-  material.customProgramCacheKey = () => 'danang-distant-skyline-v3';
+  material.customProgramCacheKey = () => 'danang-distant-skyline-v4';
 }
 
 export function getDistantSkylineSpecs(
@@ -257,30 +286,30 @@ export function getDistantSkylineSpecs(
   const specs: DistantTowerSpec[] = [
     // Cluster 1: Far West (x = -76..-56)
     { x: -74, z: -84, w: 3.1, h: 11.2, d: 3.0, palette: 0, seed: 1, tier: 'crown', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
-    { x: -68.5, z: -92, w: 2.5, h: 8.8, d: 2.5, palette: 1, seed: 2, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: -68.5, z: -92, w: 2.5, h: 8.8, d: 2.5, palette: 4, seed: 2, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
     { x: -61, z: -88, w: 2.9, h: 13.0, d: 2.8, palette: 2, seed: 3, tier: 'stepped', lowQualityKeep: false, hasBeacon: false, hasAntenna: true },
 
     // Cluster 2: Mid-West Bayfront (x = -34..-16)
-    { x: -33, z: -86, w: 3.3, h: 14.2, d: 3.1, palette: 0, seed: 11, tier: 'stepped', lowQualityKeep: true, hasBeacon: true, hasAntenna: true },
+    { x: -33, z: -86, w: 3.3, h: 14.2, d: 3.1, palette: 3, seed: 11, tier: 'stepped', lowQualityKeep: true, hasBeacon: true, hasAntenna: true },
     { x: -27.5, z: -93, w: 2.4, h: 9.6, d: 2.4, palette: 1, seed: 12, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
-    { x: -21, z: -83, w: 2.8, h: 11.0, d: 2.8, palette: 2, seed: 13, tier: 'crown', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
+    { x: -21, z: -83, w: 2.8, h: 11.0, d: 2.8, palette: 4, seed: 13, tier: 'crown', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
     { x: -17, z: -102, w: 3.0, h: 12.6, d: 2.9, palette: 0, seed: 14, tier: 'slim', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
 
     // Cluster 3: Central Distant Skyline (x = -2..+18)
     { x: -1, z: -96, w: 3.4, h: 15.5, d: 3.2, palette: 0, seed: 21, tier: 'stepped', lowQualityKeep: true, hasBeacon: true, hasAntenna: true },
-    { x: 4.5, z: -90, w: 2.5, h: 10.4, d: 2.5, palette: 1, seed: 22, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
-    { x: 10.5, z: -104, w: 3.1, h: 12.2, d: 3.0, palette: 2, seed: 23, tier: 'crown', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
-    { x: 16.5, z: -95, w: 2.4, h: 8.6, d: 2.4, palette: 1, seed: 24, tier: 'slim', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
+    { x: 4.5, z: -90, w: 2.5, h: 10.4, d: 2.5, palette: 2, seed: 22, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: 10.5, z: -104, w: 3.1, h: 12.2, d: 3.0, palette: 4, seed: 23, tier: 'crown', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: 16.5, z: -95, w: 2.4, h: 8.6, d: 2.4, palette: 3, seed: 24, tier: 'slim', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
 
     // Cluster 4: Mid-East Bay Curve (x = 34..54)
-    { x: 35, z: curveOffsetFn(35) - 82, w: 3.4, h: 15.8, d: 3.2, palette: 0, seed: 31, tier: 'stepped', lowQualityKeep: true, hasBeacon: true, hasAntenna: true },
+    { x: 35, z: curveOffsetFn(35) - 82, w: 3.4, h: 15.8, d: 3.2, palette: 3, seed: 31, tier: 'stepped', lowQualityKeep: true, hasBeacon: true, hasAntenna: true },
     { x: 40.5, z: curveOffsetFn(40.5) - 88, w: 2.5, h: 10.8, d: 2.5, palette: 1, seed: 32, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
-    { x: 46, z: curveOffsetFn(46) - 80, w: 3.0, h: 12.4, d: 2.9, palette: 0, seed: 33, tier: 'crown', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
-    { x: 52, z: curveOffsetFn(52) - 96, w: 2.8, h: 9.8, d: 2.7, palette: 2, seed: 34, tier: 'slim', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
+    { x: 46, z: curveOffsetFn(46) - 80, w: 3.0, h: 12.4, d: 2.9, palette: 2, seed: 33, tier: 'crown', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: 52, z: curveOffsetFn(52) - 96, w: 2.8, h: 9.8, d: 2.7, palette: 4, seed: 34, tier: 'slim', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
 
     // Cluster 5: Far Bay Approaching Sơn Trà (x = 68..84)
     { x: 69, z: curveOffsetFn(69) - 78, w: 2.9, h: 11.4, d: 2.8, palette: 0, seed: 41, tier: 'crown', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
-    { x: 74.5, z: curveOffsetFn(74.5) - 85, w: 2.4, h: 9.0, d: 2.4, palette: 1, seed: 42, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: 74.5, z: curveOffsetFn(74.5) - 85, w: 2.4, h: 9.0, d: 2.4, palette: 4, seed: 42, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
     { x: 80.5, z: curveOffsetFn(80.5) - 80, w: 2.6, h: 7.8, d: 2.6, palette: 2, seed: 43, tier: 'slim', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
   ];
   return specs;
@@ -306,6 +335,7 @@ export function buildDistantSkylineRig(
   const skyDuskUniform = { value: 0.0 };
   const skyHazeUniform = { value: new THREE.Color('#eb9e65') };
   const skyTimeUniform = { value: 0.0 };
+  const skyLowQUniform = { value: 0.0 };
 
   const specs = getDistantSkylineSpecs(curveOffsetFn);
   // Sort so lowQualityKeep towers come first -> we can adjust inst.count dynamically on Low quality!
@@ -320,7 +350,7 @@ export function buildDistantSkylineRig(
     w: number;
     h: number;
     d: number;
-    palette: 0 | 1 | 2;
+    palette: 0 | 1 | 2 | 3 | 4;
     seed: number;
     lowKeep: boolean;
   }
@@ -426,6 +456,7 @@ export function buildDistantSkylineRig(
     skyDuskUniform,
     skyHazeUniform,
     skyTimeUniform,
+    skyLowQUniform,
   );
 
   const towerInst = new THREE.InstancedMesh(towerGeo, towerMat, boxes.length);
@@ -576,6 +607,10 @@ export function buildDistantSkylineRig(
     beaconMeshes.push({ mesh: m, mat: bMat, phase: b.phase });
   }
 
+  const nightBaseCol = new THREE.Color('#27324a');
+  const nightTreeCol = new THREE.Color('#203042');
+  const nightCraneCol = new THREE.Color('#3d384a');
+
   return {
     group,
     update: (elapsed, quality, sample, horizonColor, duskFactor) => {
@@ -586,6 +621,7 @@ export function buildDistantSkylineRig(
       skyDuskUniform.value = duskFactor;
       skyHazeUniform.value.copy(horizonColor);
       skyTimeUniform.value = elapsed;
+      skyLowQUniform.value = isLow ? 1.0 : 0.0;
 
       // Low quality reduces distant tower count & auxiliary detail
       towerInst.count = isLow ? lowBoxCount : boxes.length;
@@ -598,16 +634,16 @@ export function buildDistantSkylineRig(
       });
 
       // Tint non-shader crowns, base blocks & trees to match atmospheric haze
-      const baseDayTint = tmpCol.set('#d5e2ee').lerp(new THREE.Color('#27324a'), nightFactor * 0.88);
+      const baseDayTint = tmpCol.set('#d5e2ee').lerp(nightBaseCol, nightFactor * 0.88);
       crownMat.color.copy(baseDayTint).lerp(horizonColor, 0.55);
       baseBlockMat.color.copy(baseDayTint).lerp(horizonColor, 0.58);
       baseTreeMat.color
         .set('#a8c4ab')
-        .lerp(new THREE.Color('#203042'), nightFactor * 0.88)
+        .lerp(nightTreeCol, nightFactor * 0.88)
         .lerp(horizonColor, 0.55);
       craneMat.color
         .set('#d99b38')
-        .lerp(new THREE.Color('#3d384a'), nightFactor * 0.85)
+        .lerp(nightCraneCol, nightFactor * 0.85)
         .lerp(horizonColor, 0.45);
 
       for (const b of beaconMeshes) {

@@ -38,6 +38,43 @@ const TUTORIAL_STORAGE_KEY = 'dn_ha_cozy_walk_tutorial_seen_v1';
 const CAMERA_TUNING_STORAGE_KEY = 'dn_ha_camera_tuning_v1';
 const PLAYER_APPEARANCE_STORAGE_KEY = 'dn_ha_player_appearance_v1';
 const PLAYER_LOCATOR_STORAGE_KEY = 'dn_ha_player_locator_v1';
+const BO_ENABLED_STORAGE_KEY = 'dn_ha_bo_enabled_v1';
+const BO_FRIENDSHIP_STORAGE_KEY = 'dn_ha_bo_friendship_v1';
+
+function loadSavedBoEnabled(): boolean {
+  try {
+    const raw = window.localStorage?.getItem(BO_ENABLED_STORAGE_KEY);
+    return raw === null ? true : raw === '1';
+  } catch {
+    return true;
+  }
+}
+
+function saveBoEnabled(enabled: boolean) {
+  try {
+    window.localStorage?.setItem(BO_ENABLED_STORAGE_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore storage failures in restricted contexts
+  }
+}
+
+function loadSavedBoFriendship(): number {
+  try {
+    const raw = window.localStorage?.getItem(BO_FRIENDSHIP_STORAGE_KEY);
+    const n = raw ? Number(raw) : 0;
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveBoFriendship(points: number) {
+  try {
+    window.localStorage?.setItem(BO_FRIENDSHIP_STORAGE_KEY, String(Math.max(0, Math.floor(points))));
+  } catch {
+    // Ignore storage failures in restricted contexts
+  }
+}
 
 function loadSavedLocatorVisible(): boolean {
   try {
@@ -136,6 +173,8 @@ export default function App() {
   const [playerAppearance, setPlayerAppearance] = useState<PlayerAppearance>(() =>
     loadSavedPlayerAppearance(),
   );
+  const [boEnabled, setBoEnabled] = useState<boolean>(() => loadSavedBoEnabled());
+  const [boFriendship, setBoFriendship] = useState<number>(() => loadSavedBoFriendship());
 
   useEffect(() => {
     const container = canvasMountRef.current;
@@ -149,6 +188,8 @@ export default function App() {
     const initialTuning = loadSavedCameraTuning();
     const initialAppearance = loadSavedPlayerAppearance();
     const initialLocatorVisible = loadSavedLocatorVisible();
+    const initialBoEnabled = loadSavedBoEnabled();
+    const initialBoFriendship = loadSavedBoFriendship();
     document.body.dataset.locator = initialLocatorVisible ? 'on' : 'off';
 
     const engine = new GameEngine(
@@ -172,10 +213,16 @@ export default function App() {
           document.body.dataset.locator = visible ? 'on' : 'off';
           saveLocatorVisible(visible);
         },
+        onBoFriendshipChange: (points) => {
+          setBoFriendship(points);
+          saveBoFriendship(points);
+        },
       },
       initialTuning,
       initialAppearance,
       initialLocatorVisible,
+      initialBoEnabled,
+      initialBoFriendship,
     );
     engineRef.current = engine;
 
@@ -254,6 +301,15 @@ export default function App() {
     engineRef.current?.toggleMute();
   }, []);
 
+  const handleToggleBo = useCallback(() => {
+    setBoEnabled((prev) => {
+      const next = !prev;
+      engineRef.current?.setBoEnabled(next);
+      saveBoEnabled(next);
+      return next;
+    });
+  }, []);
+
   const handleResume = useCallback(() => {
     engineRef.current?.setPhase('playing');
   }, []);
@@ -318,9 +374,12 @@ export default function App() {
           volume={volume}
           muted={muted}
           quality={quality}
+          boEnabled={boEnabled}
+          boFriendship={boFriendship}
           onVolumeChange={handleVolumeChange}
           onToggleMute={handleToggleMute}
           onQualityChange={handleQualityChange}
+          onToggleBo={handleToggleBo}
           onResume={handleResume}
           onOpenTutorial={() => setShowTutorial(true)}
           onReturnTitle={handleReturnTitle}

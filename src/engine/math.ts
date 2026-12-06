@@ -227,3 +227,11 @@ export function computeDuskFactor(hour24: number): number {
   const h = ((hour24 % 24) + 24) % 24;
   return smoothstep01(17.0, 17.65, h) * (1 - smoothstep01(18.75, 19.45, h));
 }
+
+/**
+ * Smooth sunrise curve peaking between 05:30 and 07:00 (returns 0 outside dawn window).
+ */
+export function computeSunriseFactor(hour24: number): number {
+  const h = ((hour24 % 24) + 24) % 24;
+  return smoothstep01(5.1, 5.55, h) * (1 - smoothstep01(6.95, 7.55, h));
+}

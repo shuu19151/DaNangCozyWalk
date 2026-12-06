@@ -257,7 +257,7 @@ function fillPx(
  * Applies selective darkened-neighbor outlines (never pure #000) and subtle warm rim lighting
  * on sun-facing upper-right silhouette edges, then stamps the 32x48 result onto the atlas.
  */
-function finalizeFrameWithOutlineAndRim(
+export function finalizeFrameWithOutlineAndRim(
   targetCtx: CanvasRenderingContext2D,
   ox: number,
   oy: number,

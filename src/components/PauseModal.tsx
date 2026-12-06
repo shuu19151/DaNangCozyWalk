@@ -1,12 +1,18 @@
+import { useMemo } from 'react';
+import { getBoFriendshipLabel } from '../data/bo-dialogue';
+import { BO_PALETTE, createBoPortraitDataUrl } from '../engine/bo-sprite';
 import type { QualityLevel } from '../types/game';
 
 interface PauseModalProps {
   volume: number;
   muted: boolean;
   quality: QualityLevel;
+  boEnabled: boolean;
+  boFriendship: number;
   onVolumeChange: (v: number) => void;
   onToggleMute: () => void;
   onQualityChange: (q: QualityLevel) => void;
+  onToggleBo: () => void;
   onResume: () => void;
   onOpenTutorial: () => void;
   onReturnTitle: () => void;
@@ -22,13 +28,18 @@ export function PauseModal({
   volume,
   muted,
   quality,
+  boEnabled,
+  boFriendship,
   onVolumeChange,
   onToggleMute,
   onQualityChange,
+  onToggleBo,
   onResume,
   onOpenTutorial,
   onReturnTitle,
 }: PauseModalProps) {
+  const boPortraitUrl = useMemo(() => createBoPortraitDataUrl('smile'), []);
+
   return (
     <div className="fixed inset-0 z-40 bg-[#060d1a]/68 flex items-center justify-center p-4">
       <div
@@ -40,6 +51,45 @@ export function PauseModal({
         <div className="flex items-center justify-between mb-4 pb-2 border-b border-[#d4af37]/40">
           <h2 className="text-xl font-bold text-[#f7d87c]">Tạm dừng & Cài đặt</h2>
           <span className="text-xs text-[#a9cbe3]">Esc để tiếp tục</span>
+        </div>
+
+        {/* Companion Bơ toggle & cosmetic friendship counter */}
+        <div className="mb-5 p-3 rounded-sm bg-[#0f221d]/80 border border-[#8fc1a2]/55 flex items-center gap-3">
+          <div
+            style={{ backgroundColor: BO_PALETTE.portraitBg }}
+            className="w-12 h-12 shrink-0 rounded-sm border border-[#8fc1a2] flex items-center justify-center overflow-hidden"
+          >
+            <img
+              src={boPortraitUrl}
+              alt="Bơ"
+              style={{ imageRendering: 'pixelated' }}
+              className="w-11 h-11 object-contain"
+            />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-baseline gap-2">
+              <span className="text-sm font-bold text-[#d8f2e0]">Bơ</span>
+              <span className="text-[11px] text-[#9ec5a8] truncate">
+                {getBoFriendshipLabel(boFriendship)}
+              </span>
+            </div>
+            <div className="text-xs text-[#bfd8c6] mt-0.5 tabular-nums">
+              Thân thiết: <span className="font-semibold text-[#e6f7eb]">{boFriendship}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={boEnabled}
+            onClick={onToggleBo}
+            className={`px-3 py-1.5 rounded-sm text-xs font-bold border cursor-pointer shrink-0 transition-colors ${
+              boEnabled
+                ? 'bg-[#6e967c] border-[#c8f0d4] text-[#0c1b13]'
+                : 'bg-[#122647] border-[#8fc1a2]/50 text-[#cfe3d5] hover:bg-[#1a345c]'
+            }`}
+          >
+            Bơ đi theo: {boEnabled ? 'BẬT' : 'TẮT'}
+          </button>
         </div>
 
         {/* Volume & Mute */}

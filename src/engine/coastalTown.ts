@@ -661,7 +661,7 @@ function bakeColoredBox(
   x: number,
   y: number,
   z: number,
-  hex: string,
+  hex = '#ffffff',
   rotX = 0,
   rotY = 0,
 ): THREE.BufferGeometry {
@@ -1145,6 +1145,7 @@ export function buildCoastalTownRig(
   // 3. Instanced Vietnamese Pixel-Text Signboards (1 InstancedMesh per label, shared textures)
   const signPlaneGeo = trackGeo(new THREE.PlaneGeometry(1, 0.38));
   const signMats: THREE.MeshStandardMaterial[] = [];
+  const signInsts: THREE.InstancedMesh[] = [];
   for (const label of SIGN_LABELS) {
     const list = signInstances[label];
     if (list.length === 0) continue;
@@ -1174,6 +1175,7 @@ export function buildCoastalTownRig(
     inst.instanceMatrix.needsUpdate = true;
     inst.computeBoundingSphere();
     inst.userData = { fullCount: list.length, lowCount };
+    signInsts.push(inst);
     group.add(inst);
   }
 
@@ -1496,17 +1498,21 @@ export function buildCoastalTownRig(
     [88, 1.6, 0, 1.6, 0.45, false],
   ];
 
-  npcPlacements.forEach(([nx, dz, variant, roam, spd, lowKeep], idx) => {
-    const nz = curveOffsetFn(nx) + dz;
-    const mat = trackMat(
+  // Share 4 materials across all pooled far NPC sprites
+  const farNpcMats: THREE.MeshStandardMaterial[] = ([0, 1, 2, 3] as const).map((variant) =>
+    trackMat(
       new THREE.MeshStandardMaterial({
         map: getFarNpcTexture(variant),
         alphaTest: 0.5,
         side: THREE.DoubleSide,
         roughness: 0.86,
       }),
-    );
-    const m = new THREE.Mesh(farNpcGeo, mat);
+    ),
+  );
+
+  npcPlacements.forEach(([nx, dz, variant, roam, spd, lowKeep], idx) => {
+    const nz = curveOffsetFn(nx) + dz;
+    const m = new THREE.Mesh(farNpcGeo, farNpcMats[variant]);
     m.position.set(nx, dz < -10 ? 0.31 : 0.04, nz);
     group.add(m);
     farNpcPool.push({
@@ -1561,18 +1567,16 @@ export function buildCoastalTownRig(
       darkWindowMat.emissiveIntensity = 0.22 + warmNight * 1.45;
       stringBulbMat.emissiveIntensity = 0.25 + glowPulse * 2.4;
       lanternMat.emissiveIntensity = 0.3 + glowPulse * 2.6;
+      terracePoolInst.visible = warmNight > 0.03;
       terracePoolMat.opacity = Math.min(0.58, warmNight * 0.52);
 
-      for (const sMat of signMats) {
-        sMat.emissiveIntensity = 0.18 + warmNight * 1.15;
+      for (let i = 0; i < signMats.length; i++) {
+        signMats[i].emissiveIntensity = 0.18 + warmNight * 1.15;
       }
-      // Adjust signboard instance count on Low quality
-      group.children.forEach((child) => {
-        if ((child as THREE.InstancedMesh).isInstancedMesh && child.userData?.lowCount !== undefined) {
-          const ud = child.userData as { fullCount: number; lowCount: number };
-          (child as THREE.InstancedMesh).count = isLow ? ud.lowCount : ud.fullCount;
-        }
-      });
+      for (let i = 0; i < signInsts.length; i++) {
+        const ud = signInsts[i].userData as { fullCount: number; lowCount: number };
+        signInsts[i].count = isLow ? ud.lowCount : ud.fullCount;
+      }
 
       // Fluttering flags
       for (let i = 0; i < flagMeshes.length; i++) {

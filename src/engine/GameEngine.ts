@@ -10,9 +10,16 @@ import type {
   QualityLevel,
   RegionDefinition,
 } from '../types/game';
+import {
+  getBoFriendshipLabel,
+  pickBoDialogue,
+  type BoDialogueContext,
+} from '../data/bo-dialogue';
 import { getRegionById } from '../data/regions';
 import { CozyAudioEngine } from './audio';
+import { BO_PALETTE, createBoPortraitDataUrl } from './bo-sprite';
 import { CameraRig, DEFAULT_CAMERA_TUNING } from './cameraRig';
+import { CompanionEntity } from './companion';
 import { DayNightController } from './dayNight';
 import { AmbientLifeManager, NpcManager, PlayerEntity } from './entities';
 import { InputManager } from './input';
@@ -29,6 +36,7 @@ export interface EngineCallbacks {
   onMuteChange: (muted: boolean) => void;
   onCameraDistanceChange?: (distance: number) => void;
   onLocatorToggle?: (visible: boolean) => void;
+  onBoFriendshipChange?: (points: number) => void;
 }
 
 export class GameEngine {
@@ -54,6 +62,7 @@ export class GameEngine {
   private region: RegionDefinition;
   private world!: BuiltWorld;
   private player!: PlayerEntity;
+  private companion!: CompanionEntity;
   private npcManager!: NpcManager;
   private ambientLife!: AmbientLifeManager;
 
@@ -61,6 +70,9 @@ export class GameEngine {
   private quality: QualityLevel = 'low';
   private playerAppearance: PlayerAppearance = DEFAULT_PLAYER_APPEARANCE;
   private locatorVisible = true;
+  private boEnabled = true;
+  private boFriendship = 0;
+  private recentBoDialogueIds: string[] = [];
   private activeDialogue: DialogueState | null = null;
   private activeNpcId: string | null = null;
 
@@ -88,12 +100,16 @@ export class GameEngine {
     initialCameraTuning: CameraTuning = DEFAULT_CAMERA_TUNING,
     initialPlayerAppearance: PlayerAppearance = DEFAULT_PLAYER_APPEARANCE,
     initialLocatorVisible = true,
+    initialBoEnabled = true,
+    initialBoFriendship = 0,
   ) {
     this.container = container;
     this.callbacks = callbacks;
     this.quality = initialQuality;
     this.playerAppearance = initialPlayerAppearance;
     this.locatorVisible = initialLocatorVisible;
+    this.boEnabled = initialBoEnabled;
+    this.boFriendship = Math.max(0, Math.floor(initialBoFriendship));
 
     // 1. Detect software WebGL via renderer string
     this.isSoftwareGl = (() => {
@@ -204,6 +220,10 @@ export class GameEngine {
       this.locatorScene.remove(this.player.locatorMesh);
       this.player.dispose();
     }
+    if (this.companion) {
+      this.scene.remove(this.companion.group);
+      this.companion.dispose();
+    }
     if (this.npcManager) {
       this.scene.remove(this.npcManager.group);
       this.npcManager.dispose();
@@ -215,6 +235,7 @@ export class GameEngine {
 
     this.region = region;
     this.world = buildRegionWorld(region, this.textures);
+    this.world.coastalScenery.setCamera(this.cameraRig.camera);
     this.scene.add(this.world.root);
 
     this.player = new PlayerEntity(
@@ -231,6 +252,17 @@ export class GameEngine {
 
     this.npcManager = new NpcManager(region.npcs, region.bounds, this.textures);
     this.scene.add(this.npcManager.group);
+
+    this.companion = new CompanionEntity(
+      region.spawn.x,
+      region.spawn.z,
+      region.spawn.facing,
+      region.bounds,
+      this.world.colliders.concat(this.npcManager.getColliders()),
+      this.textures,
+      this.boEnabled,
+    );
+    this.scene.add(this.companion.group);
 
     this.ambientLife = new AmbientLifeManager(
       region.seagulls,
@@ -271,6 +303,7 @@ export class GameEngine {
     } else if (nextPhase === 'title') {
       this.activeDialogue = null;
       this.activeNpcId = null;
+      this.companion?.setTalking(false);
       this.callbacks.onDialogueChange(null);
       this.audio.setPaused(false);
       this.input.clearAll();
@@ -299,6 +332,90 @@ export class GameEngine {
   public setPlayerAppearance(appearance: PlayerAppearance) {
     this.playerAppearance = appearance;
     this.player?.setAppearance(appearance);
+  }
+
+  public setBoEnabled(enabled: boolean) {
+    this.boEnabled = enabled;
+    if (!enabled && this.activeDialogue?.isCompanion) {
+      this.closeDialogue();
+    }
+    if (this.companion && this.player && this.world && this.npcManager) {
+      this.companion.setEnabled(
+        enabled,
+        this.player.actor.x,
+        this.player.actor.z,
+        this.player.actor.facing,
+        this.region.bounds,
+        this.world.colliders.concat(this.npcManager.getColliders()),
+      );
+    }
+    if (this.phase === 'playing') {
+      this.pushHudSnapshot();
+    }
+  }
+
+  public getBoFriendship(): number {
+    return this.boFriendship;
+  }
+
+  private addBoFriendship(delta: number) {
+    this.boFriendship += delta;
+    this.callbacks.onBoFriendshipChange?.(this.boFriendship);
+  }
+
+  private buildBoDialogueContext(): BoDialogueContext {
+    const px = this.player.actor.x;
+    const pz = this.player.actor.z;
+    const sample = this.dayNight.getSample();
+    const isOnBeach = pz > this.region.bounds.promenadeZEnd + 0.25;
+    const isNearShoreline = pz > this.region.bounds.shoreZ - 3.6;
+
+    let isNearFood = false;
+    for (const b of this.region.buildings) {
+      if ((b.style === 'cafe' || b.style === 'shop' || b.style === 'kiosk') && Math.hypot(b.x - px, b.z - pz) < 7.0) {
+        isNearFood = true;
+        break;
+      }
+    }
+    if (!isNearFood) {
+      for (const npc of this.npcManager.npcs) {
+        if (
+          (npc.spec.spriteRole === 'street_food_vendor' ||
+            npc.spec.spriteRole === 'coconut_seller' ||
+            npc.spec.spriteRole === 'bartender') &&
+          Math.hypot(npc.actor.x - px, npc.actor.z - pz) < 6.0
+        ) {
+          isNearFood = true;
+          break;
+        }
+      }
+    }
+
+    let isNearBoats = false;
+    for (const boat of this.region.basketBoats) {
+      if (Math.hypot(boat.x - px, boat.z - pz) < 6.5) {
+        isNearBoats = true;
+        break;
+      }
+    }
+
+    let isNearLandmark = false;
+    for (const sign of this.region.signboards) {
+      if (Math.hypot(sign.x - px, sign.z - pz) < 6.5) {
+        isNearLandmark = true;
+        break;
+      }
+    }
+
+    return {
+      hour24: sample.hour24,
+      isOnBeach,
+      isNearShoreline,
+      isNearFood,
+      isNearBoats,
+      isNearLandmark,
+      isRaining: false,
+    };
   }
 
   public setVolume(v: number) {
@@ -337,10 +454,15 @@ export class GameEngine {
 
     if (this.activeDialogue) {
       if (this.activeDialogue.lineIndex + 1 < this.activeDialogue.lines.length) {
+        const nextIdx = this.activeDialogue.lineIndex + 1;
         this.activeDialogue = {
           ...this.activeDialogue,
-          lineIndex: this.activeDialogue.lineIndex + 1,
+          lineIndex: nextIdx,
         };
+        if (this.activeDialogue.isCompanion) {
+          const expr = this.activeDialogue.lineExpressions?.[nextIdx] ?? 'smile';
+          this.companion?.setTalking(true, expr);
+        }
         this.audio.playUiChime(true);
         this.callbacks.onDialogueChange(this.activeDialogue);
       } else {
@@ -367,6 +489,31 @@ export class GameEngine {
         this.audio.playUiChime(false);
         this.callbacks.onDialogueChange(this.activeDialogue);
       }
+    } else if (nearest.kind === 'companion') {
+      const ctx = this.buildBoDialogueContext();
+      const entry = pickBoDialogue(ctx, this.recentBoDialogueIds);
+      this.recentBoDialogueIds.push(entry.id);
+      if (this.recentBoDialogueIds.length > 10) {
+        this.recentBoDialogueIds.shift();
+      }
+      this.addBoFriendship(3);
+      const lineExpressions = entry.lines.map((l) => l.expression);
+      const linePortraitUrls = lineExpressions.map((expr) => createBoPortraitDataUrl(expr));
+      this.activeNpcId = null;
+      this.companion?.setTalking(true, lineExpressions[0] ?? 'smile');
+      this.activeDialogue = {
+        speaker: 'Bơ',
+        role: getBoFriendshipLabel(this.boFriendship),
+        lines: entry.lines.map((l) => l.text),
+        lineIndex: 0,
+        portraitBg: BO_PALETTE.portraitBg,
+        portraitDataUrl: linePortraitUrls[0],
+        linePortraitUrls,
+        lineExpressions,
+        isCompanion: true,
+      };
+      this.audio.playUiChime(true);
+      this.callbacks.onDialogueChange(this.activeDialogue);
     } else {
       const sign = this.region.signboards.find((s) => s.id === nearest.id);
       if (sign) {
@@ -386,6 +533,7 @@ export class GameEngine {
   public closeDialogue() {
     this.activeDialogue = null;
     this.activeNpcId = null;
+    this.companion?.setTalking(false);
     this.audio.playUiChime(false);
     this.callbacks.onDialogueChange(null);
   }
@@ -429,6 +577,54 @@ export class GameEngine {
           worldX: sign.x,
           worldY: sy,
           worldZ: sign.z,
+          screenX: proj.x,
+          screenY: proj.y,
+          visible: proj.visible,
+        };
+      }
+    }
+
+    // Companion Bơ has lower priority than NPCs & signboards so she never blocks them.
+    // Trigger prompt when standing close (< 1.85) or turned toward her (< 2.55) so E still rotates camera freely while walking.
+    if (!best && this.boEnabled && this.companion) {
+      const dx = this.companion.x - px;
+      const dz = this.companion.z - pz;
+      const d = Math.hypot(dx, dz);
+      let canTalk = d < 1.85;
+      if (!canTalk && d < 2.55 && d > 1e-4) {
+        const yaw = this.cameraRig.getYaw();
+        const sinY = Math.sin(yaw);
+        const cosY = Math.cos(yaw);
+        let fx = 0;
+        let fz = 0;
+        const face = this.player.actor.facing;
+        if (face === 'up') {
+          fx = -sinY;
+          fz = -cosY;
+        } else if (face === 'down') {
+          fx = sinY;
+          fz = cosY;
+        } else if (face === 'right') {
+          fx = cosY;
+          fz = -sinY;
+        } else {
+          fx = -cosY;
+          fz = sinY;
+        }
+        const dot = (dx * fx + dz * fz) / d;
+        canTalk = dot > 0.45;
+      }
+
+      if (canTalk) {
+        const proj = this.projectToScreen(this.companion.x, this.companion.y + 2.35, this.companion.z);
+        best = {
+          id: 'companion-bo',
+          label: 'Bơ',
+          sublabel: 'Bạn đồng hành',
+          kind: 'companion',
+          worldX: this.companion.x,
+          worldY: this.companion.y + 2.35,
+          worldZ: this.companion.z,
           screenX: proj.x,
           screenY: proj.y,
           visible: proj.visible,
@@ -575,12 +771,28 @@ export class GameEngine {
         false,
         camPos,
       );
+      this.companion.update({
+        dt,
+        elapsed: this.elapsed,
+        cameraYaw: titleYaw,
+        cameraPos: camPos,
+        playerX: this.player.actor.x,
+        playerY: this.player.actor.y,
+        playerZ: this.player.actor.z,
+        playerVx: 0,
+        playerVz: 0,
+        playerFacing: this.player.actor.facing,
+        colliders: this.world.colliders,
+        bounds: this.region.bounds,
+        isRaining: false,
+      });
       this.ambientLife.update(dt, this.elapsed, titleYaw, this.region.bounds, camPos);
       this.world.occlusionUniforms.uCamPos.value.copy(camPos);
       this.world.occlusionUniforms.uPlayerPos.value.set(0, -100, 0);
       this.dayNight.update(dt, this.elapsed, this.world, 0, -2, titleYaw, this.quality, false);
       const nfTitle = this.dayNight.getSample().nightFactor;
       this.player.setNightBoost(nfTitle);
+      this.companion.setNightBoost(nfTitle);
       this.npcManager.setNightBoost(nfTitle);
       this.ambientLife.setNightBoost(nfTitle);
       return;
@@ -658,6 +870,22 @@ export class GameEngine {
       this.activeNpcId,
       camPos,
     );
+    this.companion.update({
+      dt,
+      elapsed: this.elapsed,
+      cameraYaw: yaw,
+      cameraPos: camPos,
+      playerX: this.player.actor.x,
+      playerY: this.player.actor.y,
+      playerZ: this.player.actor.z,
+      playerVx: this.player.actor.vx,
+      playerVz: this.player.actor.vz,
+      playerFacing: this.player.actor.facing,
+      colliders: this.world.colliders.concat(this.npcManager.getColliders()),
+      bounds: this.region.bounds,
+      isRaining: false,
+      onWalkFriendshipPoint: () => this.addBoFriendship(1),
+    });
     this.ambientLife.update(dt, this.elapsed, yaw, this.region.bounds, camPos);
     this.cameraRig.updateGameplay(
       dt,
@@ -687,6 +915,7 @@ export class GameEngine {
     );
     const nf = this.dayNight.getSample().nightFactor;
     this.player.setNightBoost(nf);
+    this.companion.setNightBoost(nf);
     this.npcManager.setNightBoost(nf);
     this.ambientLife.setNightBoost(nf);
 
@@ -718,6 +947,34 @@ export class GameEngine {
               name: npc.spec.name,
               screenX: proj.x,
               screenY: proj.y,
+              variant: 'npc',
+            });
+          }
+        }
+      }
+
+      if (this.boEnabled && this.companion) {
+        const boDist = Math.hypot(
+          this.companion.x - this.player.actor.x,
+          this.companion.z - this.player.actor.z,
+        );
+        const boOccluded = this.companion.isOccludedByBuildings(
+          this.cameraRig.camera.position,
+          this.world.colliders,
+        );
+        if (boDist < 5.5 || boOccluded) {
+          const proj = this.projectToScreen(
+            this.companion.x,
+            this.companion.y + 2.05,
+            this.companion.z,
+          );
+          if (proj.visible) {
+            nearbyNpcTags.push({
+              id: 'companion-bo',
+              name: 'Bơ',
+              screenX: proj.x,
+              screenY: proj.y,
+              variant: 'companion',
             });
           }
         }
@@ -769,6 +1026,7 @@ export class GameEngine {
     this.postProcessing.dispose();
     this.world.dispose();
     this.player.dispose();
+    this.companion?.dispose();
     this.npcManager.dispose();
     this.ambientLife.dispose();
     this.textures.dispose();
