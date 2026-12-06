@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #0b1628;
+    font-family: "Pixelify Sans", system-ui, -apple-system, sans-serif;
+    color: #f8f3e3;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+  }
+}
+
+/* HD-2D Octopath / Stardew-inspired panel styling (no backdrop-filter over WebGL!) */
+.hd2d-panel {
+  background-color: rgba(11, 24, 46, 0.91);
+  border: 2px solid #d4af37;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 232, 163, 0.22),
+    0 8px 28px rgba(4, 10, 22, 0.65);
+}
+
+.hd2d-panel-soft {
+  background-color: rgba(11, 24, 46, 0.84);
+  border: 1.5px solid rgba(212, 175, 55, 0.88);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 232, 163, 0.14),
+    0 4px 18px rgba(4, 10, 22, 0.55);
+}
+
+.hd2d-btn {
+  background-color: rgba(20, 42, 78, 0.94);
+  border: 1.5px solid #d4af37;
+  color: #fdf6e2;
+  box-shadow: inset 0 1px 0 rgba(255, 235, 175, 0.25);
+  transition: transform 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.hd2d-btn:hover {
+  background-color: rgba(34, 66, 115, 0.98);
+  border-color: #f4d36c;
+  transform: translateY(-1px);
+}
+
+.hd2d-btn:active {
+  transform: translateY(1px);
+}
+
+.hd2d-btn-primary {
+  background-color: #c88d2c;
+  border: 2px solid #ffe49c;
+  color: #161108;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 220, 0.55),
+    0 6px 20px rgba(8, 12, 24, 0.6);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+.hd2d-btn-primary:hover {
+  background-color: #dfa13b;
+  transform: translateY(-1px);
+}
+
+.hd2d-btn-primary:active {
+  transform: translateY(1px);
+}
+
+.pixel-text-shadow {
+  text-shadow: 0 2px 0 rgba(6, 12, 24, 0.85), 0 0 10px rgba(6, 12, 24, 0.5);
+}
+
+/* Custom gold range slider */
+input[type="range"].hd2d-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  background: rgba(8, 16, 32, 0.95);
+  border: 1px solid rgba(212, 175, 55, 0.7);
+  border-radius: 2px;
+  outline: none;
+}
+
+input[type="range"].hd2d-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  background: #ecc75e;
+  border: 2px solid #122038;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+input[type="range"].hd2d-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  background: #ecc75e;
+  border: 2px solid #122038;
+  border-radius: 2px;
+  cursor: pointer;
+}

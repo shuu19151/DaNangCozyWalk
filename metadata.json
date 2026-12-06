@@ -1,0 +1,6 @@
+{
+  "name": "Đà Nẵng - Hội An Cozy Walk",
+  "description": "Trò chơi dạo bước thư giãn phong cách HD-2D khám phá bãi biển Mỹ Khê, Đà Nẵng.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

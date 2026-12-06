@@ -1,0 +1,229 @@
+import type { ColliderAABB, RegionBounds, SpriteDirection } from '../types/game';
+
+export interface Vec2 {
+  x: number;
+  z: number;
+}
+
+/**
+ * Computes terrain height at world (x, z) so every prop, NPC, and the player
+ * sits flush on the ground without floating or sinking.
+ */
+export function groundHeightAt(x: number, z: number, bounds: RegionBounds): number {
+  // Promenade raised stone curb (-15..-5.5)
+  if (z <= bounds.promenadeZEnd) {
+    return 0.24;
+  }
+  // Gentle slope from promenade edge down to wet shoreline
+  const beachSpan = Math.max(0.001, bounds.shoreZ - bounds.promenadeZEnd);
+  const t = clamp((z - bounds.promenadeZEnd) / beachSpan, 0, 1);
+  // Subtle natural sand berm ripple
+  const duneWave = Math.sin(x * 0.22) * Math.cos(z * 0.35) * 0.04 * (1 - t * 0.7);
+  const baseBeachHeight = lerp(0.14, -0.04, t);
+  if (z > bounds.shoreZ) {
+    // Sea bed gently slopes down under water
+    const waterDepth = clamp((z - bounds.shoreZ) * 0.12, 0, 1.4);
+    return -0.04 - waterDepth;
+  }
+  return baseBeachHeight + duneWave;
+}
+
+export function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+export function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function damp(current: number, target: number, lambda: number, dt: number): number {
+  return lerp(current, target, 1 - Math.exp(-lambda * dt));
+}
+
+/**
+ * Converts a 2D input vector (right, forward) into world-space XZ movement
+ * aligned with the camera yaw angle.
+ * Camera sits at offset (+sin(yaw)*dist, height, +cos(yaw)*dist) looking at target.
+ * So camera "forward" in XZ is (-sin(yaw), -cos(yaw)), and camera "right" is (cos(yaw), -sin(yaw)).
+ */
+export function cameraRelativeMove(
+  inputX: number,
+  inputY: number,
+  cameraYaw: number,
+): Vec2 {
+  const len = Math.hypot(inputX, inputY);
+  if (len < 1e-4) {
+    return { x: 0, z: 0 };
+  }
+  const nx = len > 1 ? inputX / len : inputX;
+  const ny = len > 1 ? inputY / len : inputY;
+
+  const sinY = Math.sin(cameraYaw);
+  const cosY = Math.cos(cameraYaw);
+
+  // inputX > 0 => screen right; inputY > 0 => screen up (forward)
+  const forwardX = -sinY;
+  const forwardZ = -cosY;
+  const rightX = cosY;
+  const rightZ = -sinY;
+
+  return {
+    x: rightX * nx + forwardX * ny,
+    z: rightZ * nx + forwardZ * ny,
+  };
+}
+
+/**
+ * Determines sprite facing direction relative to the current camera view
+ * so walking toward/away/left/right on screen matches the 4-dir pixel sprite.
+ */
+export function worldVelocityToScreenDirection(
+  vx: number,
+  vz: number,
+  cameraYaw: number,
+  fallback: SpriteDirection,
+): SpriteDirection {
+  const speed = Math.hypot(vx, vz);
+  if (speed < 0.08) return fallback;
+
+  const sinY = Math.sin(cameraYaw);
+  const cosY = Math.cos(cameraYaw);
+
+  // Project velocity onto camera screen right & camera screen forward
+  const rightDot = vx * cosY + vz * -sinY;
+  const forwardDot = vx * -sinY + vz * -cosY;
+
+  if (Math.abs(rightDot) > Math.abs(forwardDot)) {
+    return rightDot >= 0 ? 'right' : 'left';
+  }
+  return forwardDot >= 0 ? 'up' : 'down';
+}
+
+/**
+ * Resolves circle-vs-AABB collisions with smooth wall sliding, plus playable boundary clamping.
+ */
+export function resolveMovementWithCollisions(
+  posX: number,
+  posZ: number,
+  deltaX: number,
+  deltaZ: number,
+  radius: number,
+  colliders: ColliderAABB[],
+  bounds: RegionBounds,
+): Vec2 {
+  let x = clamp(posX + deltaX, bounds.playableMinX + radius, bounds.playableMaxX - radius);
+  let z = clamp(posZ + deltaZ, bounds.playableMinZ + radius, bounds.playableMaxZ - radius);
+
+  // Two passes stabilize corner sliding cleanly
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < colliders.length; i++) {
+      const box = colliders[i];
+      const closestX = clamp(x, box.minX, box.maxX);
+      const closestZ = clamp(z, box.minZ, box.maxZ);
+      const dx = x - closestX;
+      const dz = z - closestZ;
+      const distSq = dx * dx + dz * dz;
+
+      if (distSq < radius * radius) {
+        const dist = Math.sqrt(distSq);
+        if (dist > 1e-5) {
+          const overlap = radius - dist;
+          x += (dx / dist) * overlap;
+          z += (dz / dist) * overlap;
+        } else {
+          // Inside AABB: push out along shallowest axis
+          const penLeft = Math.abs(x - box.minX);
+          const penRight = Math.abs(box.maxX - x);
+          const penTop = Math.abs(z - box.minZ);
+          const penBottom = Math.abs(box.maxZ - z);
+          const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+          if (minPen === penLeft) x = box.minX - radius;
+          else if (minPen === penRight) x = box.maxX + radius;
+          else if (minPen === penTop) z = box.minZ - radius;
+          else z = box.maxZ + radius;
+        }
+      }
+    }
+    x = clamp(x, bounds.playableMinX + radius, bounds.playableMaxX - radius);
+    z = clamp(z, bounds.playableMinZ + radius, bounds.playableMaxZ - radius);
+  }
+
+  return { x, z };
+}
+
+export interface DayCycleSample {
+  hour24: number;
+  timeText: string;
+  periodLabel: string;
+  sunElevation: number; // radians
+  sunAzimuth: number; // radians
+  sunIntensity: number;
+  hemiIntensity: number;
+  nightFactor: number; // 0 = day, 1 = night
+  goldenFactor: number; // 0..1 peak at sunrise/sunset
+}
+
+/**
+ * Computes day/night lighting parameters for a 5-minute (300s) cycle.
+ * dayProgress in [0, 1): 0.0 = midnight (00:00), 0.25 = 06:00, 0.5 = 12:00, 0.72 = 17:17 golden hour.
+ */
+export function sampleDayCycle(dayProgress: number): DayCycleSample {
+  const p = ((dayProgress % 1) + 1) % 1;
+  const hour24 = p * 24;
+  const totalMinutes = Math.floor(p * 1440 + 1e-6) % 1440;
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  const timeText = `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+
+  // Lower sun arc for longer, softer golden-hour shadows
+  const sunOrbit = (p - 0.25) * Math.PI * 2;
+  const sunElevation = Math.sin(sunOrbit) * (Math.PI * 0.27);
+  const sunAzimuth = -0.82 + p * Math.PI * 1.15;
+
+  // Daylight factor smooth curve
+  const rawDay = Math.sin(sunOrbit);
+  const dayAmount = clamp((rawDay + 0.14) / 0.55, 0, 1);
+  const nightFactor = 1 - dayAmount;
+
+  // Golden hour peaks around sunrise (06:00) and sunset (17:25)
+  const sunriseDist = Math.abs(hour24 - 6.1);
+  const sunsetDist = Math.abs(hour24 - 17.3);
+  const goldenFactor = Math.max(
+    Math.exp(-(sunriseDist * sunriseDist) / 1.5),
+    Math.exp(-(sunsetDist * sunsetDist) / 1.9),
+  );
+
+  let periodLabel = 'Ban ngày';
+  if (hour24 >= 5 && hour24 < 8) periodLabel = 'Bình minh';
+  else if (hour24 >= 8 && hour24 < 11) periodLabel = 'Buổi sáng';
+  else if (hour24 >= 11 && hour24 < 14.5) periodLabel = 'Buổi trưa';
+  else if (hour24 >= 14.5 && hour24 < 16.5) periodLabel = 'Buổi chiều';
+  else if (hour24 >= 16.5 && hour24 < 18.6) periodLabel = 'Hoàng hôn';
+  else if (hour24 >= 18.6 && hour24 < 21.5) periodLabel = 'Chập tối';
+  else periodLabel = 'Đêm biển';
+
+  return {
+    hour24,
+    timeText,
+    periodLabel,
+    sunElevation,
+    sunAzimuth,
+    sunIntensity: lerp(0.28, 1.38, dayAmount) + goldenFactor * 0.24,
+    hemiIntensity: lerp(0.35, 0.58, dayAmount),
+    nightFactor,
+    goldenFactor,
+  };
+}
+
+function smoothstep01(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Smooth dusk curve peaking between 17:30 and 19:00 (returns 0 during bright day and deep night).
+ */
+export function computeDuskFactor(hour24: number): number {
+  const h = ((hour24 % 24) + 24) % 24;
+  return smoothstep01(17.0, 17.65, h) * (1 - smoothstep01(18.75, 19.45, h));
+}

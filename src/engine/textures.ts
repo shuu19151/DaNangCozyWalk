@@ -1,0 +1,323 @@
+import * as THREE from 'three';
+
+function createPixelCanvas(w: number, h: number): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+} {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  return { canvas, ctx };
+}
+
+function makeCrispTexture(
+  canvas: HTMLCanvasElement,
+  repeatX = 1,
+  repeatY = 1,
+  isColor = true,
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  if (isColor) {
+    tex.colorSpace = THREE.SRGBColorSpace;
+  }
+  tex.wrapS = repeatX > 1 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  tex.wrapT = repeatY > 1 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function hash2(x: number, y: number, seed = 1337): number {
+  const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+export interface ProceduralTextureSet {
+  sand: THREE.CanvasTexture;
+  promenadeTile: THREE.CanvasTexture;
+  grassTile: THREE.CanvasTexture;
+  plasterWall: THREE.CanvasTexture;
+  terracottaRoof: THREE.CanvasTexture;
+  woodPlank: THREE.CanvasTexture;
+  windowShutter: THREE.CanvasTexture;
+  palmBark: THREE.CanvasTexture;
+  palmLeaf: THREE.CanvasTexture;
+  awningStripe: THREE.CanvasTexture;
+  umbrellaStripe: THREE.CanvasTexture;
+  basketWeave: THREE.CanvasTexture;
+  contactShadow: THREE.CanvasTexture;
+  particleCircle: THREE.CanvasTexture;
+  leafParticle: THREE.CanvasTexture;
+  dispose: () => void;
+}
+
+export function createProceduralTextures(): ProceduralTextureSet {
+  // 1. Rich warm golden Mỹ Khê sand (not washed out!)
+  const sandC = createPixelCanvas(32, 32);
+  const sandPalette = ['#d8b878', '#cfb06e', '#c5a361', '#e2c58a', '#b89454'];
+  for (let y = 0; y < 32; y++) {
+    for (let x = 0; x < 32; x++) {
+      const r = hash2(x, y, 11);
+      const wave = Math.sin((x + y * 0.5) * 0.45) * 0.12;
+      const v = r + wave;
+      let col = sandPalette[1];
+      if (v > 0.92) col = sandPalette[3];
+      else if (v > 0.65) col = sandPalette[0];
+      else if (v < 0.18) col = sandPalette[4];
+      else if (v < 0.38) col = sandPalette[2];
+      sandC.ctx.fillStyle = col;
+      sandC.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const sand = makeCrispTexture(sandC.canvas, 28, 16);
+
+  // 2. Promenade stone pavers with mortar & warm edge highlights
+  const promC = createPixelCanvas(32, 32);
+  promC.ctx.fillStyle = '#857766';
+  promC.ctx.fillRect(0, 0, 32, 32);
+  const stoneColors = ['#baa992', '#b09e87', '#a6947c', '#c3b29b'];
+  for (let row = 0; row < 4; row++) {
+    const y0 = row * 8;
+    const offset = (row % 2) * 8;
+    for (let col = -1; col < 3; col++) {
+      const x0 = col * 16 + offset;
+      const tone = stoneColors[(row * 3 + col + 4) % stoneColors.length];
+      promC.ctx.fillStyle = tone;
+      promC.ctx.fillRect(x0 + 1, y0 + 1, 14, 6);
+      promC.ctx.fillStyle = '#cfbfa8';
+      promC.ctx.fillRect(x0 + 1, y0 + 1, 14, 1);
+      for (let sx = 0; sx < 14; sx += 3) {
+        if (hash2(x0 + sx, y0 + 3, 29) > 0.62) {
+          promC.ctx.fillStyle = '#96856f';
+          promC.ctx.fillRect(x0 + 1 + sx, y0 + 3, 1, 1);
+        }
+      }
+    }
+  }
+  const promenadeTile = makeCrispTexture(promC.canvas, 30, 5);
+
+  // 3. Coastal grass / planter strip (16x16)
+  const grassC = createPixelCanvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const r = hash2(x, y, 42);
+      grassC.ctx.fillStyle =
+        r > 0.78 ? '#65983e' : r > 0.35 ? '#518030' : '#406b24';
+      grassC.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const grassTile = makeCrispTexture(grassC.canvas, 24, 3);
+
+  // 4. Plaster wall with subtle brick speckle & base trim
+  const wallC = createPixelCanvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      if (y >= 14) {
+        wallC.ctx.fillStyle = '#cfc4b1';
+      } else {
+        const r = hash2(x, y, 88);
+        wallC.ctx.fillStyle = r > 0.75 ? '#f5efe2' : r > 0.28 ? '#eae1ce' : '#ded2bd';
+      }
+      wallC.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const plasterWall = makeCrispTexture(wallC.canvas, 2, 1);
+
+  // 5. Detailed Vietnamese terracotta / coastal tile roof (16x16)
+  const roofC = createPixelCanvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const row = Math.floor(y / 4);
+      const isEdge = y % 4 === 3;
+      const ridge = (x + (row % 2) * 2) % 4 === 0;
+      const highlight = (x + (row % 2) * 2) % 4 === 2 && y % 4 === 1;
+      if (isEdge) {
+        roofC.ctx.fillStyle = '#752f1b';
+      } else if (ridge) {
+        roofC.ctx.fillStyle = '#994025';
+      } else if (highlight) {
+        roofC.ctx.fillStyle = '#d46c44';
+      } else {
+        roofC.ctx.fillStyle = hash2(x, y, 61) > 0.5 ? '#b84f2d' : '#a94524';
+      }
+      roofC.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const terracottaRoof = makeCrispTexture(roofC.canvas, 3, 2);
+
+  // 6. Warm wood plank with distinct grain & knots (16x16)
+  const woodC = createPixelCanvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    const seam = y % 4 === 0;
+    for (let x = 0; x < 16; x++) {
+      if (seam) {
+        woodC.ctx.fillStyle = '#4e2e19';
+      } else {
+        const grain = hash2(Math.floor(x / 2), y, 71);
+        woodC.ctx.fillStyle = grain > 0.65 ? '#9c663e' : grain > 0.25 ? '#84522f' : '#6f4224';
+      }
+      woodC.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const woodPlank = makeCrispTexture(woodC.canvas, 2, 2);
+
+  // 7. Pixel-art wooden window shutter texture (16x16)
+  const shutC = createPixelCanvas(16, 16);
+  shutC.ctx.fillStyle = '#3a574a';
+  shutC.ctx.fillRect(0, 0, 16, 16);
+  // Frame border
+  shutC.ctx.strokeStyle = '#253930';
+  shutC.ctx.lineWidth = 2;
+  shutC.ctx.strokeRect(1, 1, 14, 14);
+  for (let y = 3; y < 13; y += 2) {
+    shutC.ctx.fillStyle = '#4d7362';
+    shutC.ctx.fillRect(3, y, 10, 1);
+    shutC.ctx.fillStyle = '#2a4136';
+    shutC.ctx.fillRect(3, y + 1, 10, 1);
+  }
+  const windowShutter = makeCrispTexture(shutC.canvas, 1, 1);
+
+  // 8. Palm trunk bark rings (16x16)
+  const barkC = createPixelCanvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    const ring = y % 4 === 0;
+    for (let x = 0; x < 16; x++) {
+      barkC.ctx.fillStyle = ring
+        ? '#4e331f'
+        : hash2(x, y, 91) > 0.45
+          ? '#7b5537'
+          : '#664329';
+      barkC.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const palmBark = makeCrispTexture(barkC.canvas, 1, 4);
+
+  // 9. Palm leaf pixel texture (16x16)
+  const leafC = createPixelCanvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const spine = y === 7 || y === 8;
+      leafC.ctx.fillStyle = spine
+        ? '#6c9d3a'
+        : hash2(x, y, 105) > 0.45
+          ? '#438230'
+          : '#346b24';
+      leafC.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const palmLeaf = makeCrispTexture(leafC.canvas, 1, 1);
+
+  // 10. Striped cafe awning (16x16)
+  const awnC = createPixelCanvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const stripe = Math.floor(x / 4) % 2 === 0;
+      awnC.ctx.fillStyle = stripe ? '#f2e8d2' : '#c95034';
+      if (y >= 14) awnC.ctx.fillStyle = stripe ? '#d4c6a8' : '#9c3620';
+      awnC.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const awningStripe = makeCrispTexture(awnC.canvas, 3, 1);
+
+  // 11. Beach umbrella stripes (16x16)
+  const umbC = createPixelCanvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const stripe = Math.floor(x / 4) % 2 === 0;
+      umbC.ctx.fillStyle = stripe ? '#f2ead9' : '#267da8';
+      umbC.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const umbrellaStripe = makeCrispTexture(umbC.canvas, 2, 1);
+
+  // 12. Woven bamboo basket boat (thuyền thúng) texture (16x16)
+  const weaveC = createPixelCanvas(16, 16);
+  for (let y = 0; y < 16; y++) {
+    for (let x = 0; x < 16; x++) {
+      const checker = ((Math.floor(x / 2) + Math.floor(y / 2)) % 2) === 0;
+      const darkRim = y < 2;
+      weaveC.ctx.fillStyle = darkRim
+        ? '#332418'
+        : checker
+          ? '#ae8048'
+          : '#8d6433';
+      weaveC.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const basketWeave = makeCrispTexture(weaveC.canvas, 4, 2);
+
+  // 13. Soft radial contact shadow / AO blob (32x32)
+  const shadowC = createPixelCanvas(32, 32);
+  const grad = shadowC.ctx.createRadialGradient(16, 16, 2, 16, 16, 15);
+  grad.addColorStop(0, 'rgba(10, 14, 26, 0.82)');
+  grad.addColorStop(0.52, 'rgba(10, 14, 26, 0.42)');
+  grad.addColorStop(1, 'rgba(10, 14, 26, 0)');
+  shadowC.ctx.fillStyle = grad;
+  shadowC.ctx.fillRect(0, 0, 32, 32);
+  const contactShadow = new THREE.CanvasTexture(shadowC.canvas);
+  contactShadow.minFilter = THREE.LinearFilter;
+  contactShadow.magFilter = THREE.LinearFilter;
+  contactShadow.generateMipmaps = false;
+
+  // 14. Crisp pixel dust mote (8x8)
+  const dustC = createPixelCanvas(8, 8);
+  dustC.ctx.fillStyle = 'rgba(255, 240, 188, 0.9)';
+  dustC.ctx.fillRect(3, 2, 2, 4);
+  dustC.ctx.fillRect(2, 3, 4, 2);
+  const particleCircle = makeCrispTexture(dustC.canvas, 1, 1);
+
+  // 15. Pixel falling leaf (8x8)
+  const fallLeafC = createPixelCanvas(8, 8);
+  fallLeafC.ctx.fillStyle = '#659838';
+  fallLeafC.ctx.fillRect(2, 1, 4, 2);
+  fallLeafC.ctx.fillRect(1, 2, 5, 3);
+  fallLeafC.ctx.fillStyle = '#8ec050';
+  fallLeafC.ctx.fillRect(2, 2, 3, 2);
+  fallLeafC.ctx.fillStyle = '#4e7728';
+  fallLeafC.ctx.fillRect(5, 4, 2, 2);
+  const leafParticle = makeCrispTexture(fallLeafC.canvas, 1, 1);
+
+  const allTextures = [
+    sand,
+    promenadeTile,
+    grassTile,
+    plasterWall,
+    terracottaRoof,
+    woodPlank,
+    windowShutter,
+    palmBark,
+    palmLeaf,
+    awningStripe,
+    umbrellaStripe,
+    basketWeave,
+    contactShadow,
+    particleCircle,
+    leafParticle,
+  ];
+
+  return {
+    sand,
+    promenadeTile,
+    grassTile,
+    plasterWall,
+    terracottaRoof,
+    woodPlank,
+    windowShutter,
+    palmBark,
+    palmLeaf,
+    awningStripe,
+    umbrellaStripe,
+    basketWeave,
+    contactShadow,
+    particleCircle,
+    leafParticle,
+    dispose: () => {
+      allTextures.forEach((t) => t.dispose());
+    },
+  };
+}

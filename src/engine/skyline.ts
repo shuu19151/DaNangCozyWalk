@@ -1,0 +1,625 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { QualityLevel } from '../types/game';
+import type { DayCycleSample } from './math';
+
+export interface DistantTowerSpec {
+  x: number;
+  z: number;
+  w: number;
+  h: number;
+  d: number;
+  palette: 0 | 1 | 2;
+  seed: number;
+  tier: 'slim' | 'stepped' | 'crown';
+  lowQualityKeep: boolean;
+  hasBeacon: boolean;
+  hasAntenna: boolean;
+}
+
+export interface DistantSkylineRig {
+  group: THREE.Group;
+  update: (
+    elapsed: number,
+    quality: QualityLevel,
+    sample: DayCycleSample,
+    horizonColor: THREE.Color,
+    duskFactor: number,
+  ) => void;
+  dispose: () => void;
+}
+
+const skylineTexCache = new Map<string, THREE.CanvasTexture>();
+
+function hash2(x: number, y: number, seed: number): number {
+  const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+/**
+ * Generates crisp architectural pixel-art facade + night window-mask textures.
+ * Each cell is 8x8 texels (well above the >=3x3 minimum) with floor slab bands,
+ * spandrels, balcony lines, and calm 28% lit window distribution (zero pixel noise).
+ */
+function getFacadeAtlasTexture(kind: 'day' | 'night'): THREE.CanvasTexture {
+  const key = `skyline-atlas-${kind}-v2`;
+  const existing = skylineTexCache.get(key);
+  if (existing) return existing;
+
+  // 3 palettes packed horizontally into 3 columns of 64px -> 192 x 128
+  // Each palette section: 8 window cols * 8px = 64px wide; 16 floors * 8px = 128px tall.
+  const palW = 64;
+  const palH = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = palW * 3;
+  canvas.height = palH;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+
+  const palettes = [
+    // 0: Pale coastal blue-white tower
+    {
+      wall: '#d8e6f2',
+      band: '#c2d4e6',
+      spandrel: '#adc3d9',
+      balcony: '#98b0c7',
+      pane: '#7fa1bf',
+    },
+    // 1: Crisp architectural white tower
+    {
+      wall: '#edf2f7',
+      band: '#d5dee8',
+      spandrel: '#c3cfdc',
+      balcony: '#aab8c7',
+      pane: '#88a3bd',
+    },
+    // 2: Soft warm limestone / pale sky cream tower
+    {
+      wall: '#e6e4de',
+      band: '#d1cfc6',
+      spandrel: '#bebcb2',
+      balcony: '#a5a49b',
+      pane: '#8299ad',
+    },
+  ];
+
+  for (let p = 0; p < 3; p++) {
+    const ox = p * palW;
+    const pal = palettes[p];
+
+    if (kind === 'day') {
+      ctx.fillStyle = pal.wall;
+      ctx.fillRect(ox, 0, palW, palH);
+    } else {
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(ox, 0, palW, palH);
+    }
+
+    for (let floor = 0; floor < 16; floor++) {
+      const fy = floor * 8;
+      if (kind === 'day') {
+        // Horizontal floor slab band (2 texels) + subtle balcony rail (1 texel)
+        ctx.fillStyle = pal.band;
+        ctx.fillRect(ox, fy, palW, 2);
+        ctx.fillStyle = pal.balcony;
+        ctx.fillRect(ox, fy + 6, palW, 1);
+      }
+
+      for (let col = 0; col < 8; col++) {
+        const cx = ox + col * 8;
+        const winSeed = hash2(col + p * 11, floor, 19 + p * 7);
+
+        if (kind === 'day') {
+          // Solid 4x4 glass pane + 1px spandrel header (zero per-pixel speckle)
+          ctx.fillStyle = pal.spandrel;
+          ctx.fillRect(cx + 2, fy + 2, 4, 1);
+          ctx.fillStyle = pal.pane;
+          ctx.fillRect(cx + 2, fy + 3, 4, 3);
+        } else {
+          // Night map: ~28% of windows calmly lit in warm cream-gold or soft cool blue.
+          // Encode slow-switch group in the blue/green/red channels cleanly:
+          // R > 0.25 => base lit window; B > 0.7 => cool tone; A-like switch tag in pixel (0,0) avoided:
+          // We encode 2 calm groups:
+          // - Normal lit (~27%): warm (#ffd998) or cool (#9ec8ff)
+          // - Slow-switching (~3% extra cells): warm-amber (#ffbe6b) with low B (< 0.45) and slight hue offset
+          if (winSeed > 0.72) {
+            const isCool = hash2(col, floor, 93 + p) > 0.68;
+            ctx.fillStyle = isCool ? '#9ec8ff' : '#ffd998';
+            ctx.fillRect(cx + 2, fy + 3, 4, 3);
+          } else if (winSeed > 0.685 && winSeed <= 0.72) {
+            // Subtle slow-switch pool (toggled smoothly in shader every ~25s -> ~2-3/min)
+            ctx.fillStyle = '#feaa44';
+            ctx.fillRect(cx + 2, fy + 3, 4, 3);
+          }
+        }
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  skylineTexCache.set(key, tex);
+  return tex;
+}
+
+function applyDistantSkylineShader(
+  material: THREE.MeshStandardMaterial,
+  dayTex: THREE.Texture,
+  nightTex: THREE.Texture,
+  nightUniform: { value: number },
+  duskUniform: { value: number },
+  hazeUniform: { value: THREE.Color },
+  timeUniform: { value: number },
+) {
+  material.fog = false;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uDayAtlas = { value: dayTex };
+    shader.uniforms.uNightAtlas = { value: nightTex };
+    shader.uniforms.uSkyNight = nightUniform;
+    shader.uniforms.uSkyDusk = duskUniform;
+    shader.uniforms.uSkyHaze = hazeUniform;
+    shader.uniforms.uSkyTime = timeUniform;
+
+    shader.vertexShader =
+      `attribute vec4 aTowerStyle;\nvarying vec4 vTowerStyle;\nvarying vec3 vLocalBoxPos;\nvarying vec3 vSkyWorldPos;\n` +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+        #include <begin_vertex>
+        vTowerStyle = aTowerStyle;
+        vLocalBoxPos = position + 0.5;
+        vec4 twp = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          twp = instanceMatrix * twp;
+        #endif
+        twp = modelMatrix * twp;
+        vSkyWorldPos = twp.xyz;
+        `,
+      );
+
+    shader.fragmentShader =
+      `uniform sampler2D uDayAtlas;\nuniform sampler2D uNightAtlas;\nuniform float uSkyNight;\nuniform float uSkyDusk;\nuniform vec3 uSkyHaze;\nuniform float uSkyTime;\nvarying vec4 vTowerStyle;\nvarying vec3 vLocalBoxPos;\nvarying vec3 vSkyWorldPos;\n` +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+        #include <color_fragment>
+        // vTowerStyle: x = palette (0..2), y = seed, z = repeatY, w = repeatX
+        float isRoof = step(0.985, vLocalBoxPos.y);
+        float wallU = abs(vLocalBoxPos.x - 0.5) > abs(vLocalBoxPos.z - 0.5) ? vLocalBoxPos.z : vLocalBoxPos.x;
+        float palIdx = clamp(floor(vTowerStyle.x + 0.5), 0.0, 2.0);
+        float uTile = fract(wallU * vTowerStyle.w + vTowerStyle.y * 0.125);
+        float atlasU = (palIdx + clamp(uTile, 0.02, 0.98)) / 3.0;
+        float atlasV = fract(vLocalBoxPos.y * vTowerStyle.z);
+
+        vec3 texDay = texture2D(uDayAtlas, vec2(atlasU, atlasV)).rgb;
+        vec3 flatDay = palIdx < 0.5
+          ? vec3(0.76, 0.85, 0.93)
+          : (palIdx < 1.5 ? vec3(0.86, 0.90, 0.95) : vec3(0.84, 0.85, 0.84));
+        vec3 roofDay = vec3(0.68, 0.75, 0.84);
+
+        float camDist = length(cameraPosition - vSkyWorldPos);
+        // Smoothly fade window grid to flat tone on the farthest towers to eliminate moire
+        float detailFade = 1.0 - smoothstep(105.0, 148.0, camDist);
+        vec3 dayCol = mix(flatDay, texDay, detailFade);
+        dayCol = mix(dayCol, roofDay, isRoof);
+
+        vec3 duskSilhouette = mix(vec3(0.30, 0.27, 0.44), vec3(0.14, 0.18, 0.30), uSkyNight);
+        vec3 baseCol = mix(dayCol, duskSilhouette, clamp(uSkyNight * 0.92 + uSkyDusk * 0.55, 0.0, 0.96));
+
+        // Atmospheric perspective: lighter & bluer than Sơn Trà near ridge (0.36..0.72 haze)
+        float hazeAmt = clamp(0.36 + (camDist - 85.0) / 145.0, 0.36, 0.72);
+        vec3 paleBlueHaze = mix(uSkyHaze, vec3(0.74, 0.84, 0.95), 0.28 * (1.0 - uSkyNight));
+        diffuseColor.rgb = mix(baseCol, paleBlueHaze, hazeAmt);
+        `,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `
+        #include <emissivemap_fragment>
+        float isRoofE = step(0.985, vLocalBoxPos.y);
+        float wallUE = abs(vLocalBoxPos.x - 0.5) > abs(vLocalBoxPos.z - 0.5) ? vLocalBoxPos.z : vLocalBoxPos.x;
+        float palIdxE = clamp(floor(vTowerStyle.x + 0.5), 0.0, 2.0);
+        float uTileE = fract(wallUE * vTowerStyle.w + vTowerStyle.y * 0.125);
+        float atlasUE = (palIdxE + clamp(uTileE, 0.02, 0.98)) / 3.0;
+        float atlasVE = fract(vLocalBoxPos.y * vTowerStyle.z);
+
+        float camDistE = length(cameraPosition - vSkyWorldPos);
+        float detailFadeE = 1.0 - smoothstep(115.0, 155.0, camDistE);
+        vec3 texNight = texture2D(uNightAtlas, vec2(atlasUE, atlasVE)).rgb;
+
+        // Calm slow switching (~2-3 cells per minute, zero rapid flicker)
+        float isSwitchCell = step(0.95, texNight.r) * step(texNight.b, 0.35);
+        float slowBucket = floor(uSkyTime / 24.0 + vTowerStyle.y * 0.37);
+        float slowOn = step(0.48, fract(sin(slowBucket * 91.7 + vTowerStyle.y * 17.3) * 43758.5));
+        float switchMask = mix(1.0, slowOn, isSwitchCell);
+
+        float winMask = step(0.15, texNight.r + texNight.b) * (1.0 - isRoofE) * detailFadeE * switchMask;
+        float nightGlowAmt = clamp(uSkyNight + uSkyDusk * 0.65, 0.0, 1.0);
+        totalEmissiveRadiance += texNight * winMask * nightGlowAmt * 0.96;
+        `,
+      );
+  };
+  material.customProgramCacheKey = () => 'danang-distant-skyline-v3';
+}
+
+export function getDistantSkylineSpecs(
+  curveOffsetFn: (x: number) => number,
+): DistantTowerSpec[] {
+  // Placed 2.5x-3.5x farther back from Võ Nguyên Giáp (z = curveZ - 78..-122)
+  // and scaled down (h = 7.5..15.8) so tallest roofs & spires remain inside frame
+  // and read as a hazy distant city lighter than the Sơn Trà ridge.
+  const specs: DistantTowerSpec[] = [
+    // Cluster 1: Far West (x = -76..-56)
+    { x: -74, z: -84, w: 3.1, h: 11.2, d: 3.0, palette: 0, seed: 1, tier: 'crown', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: -68.5, z: -92, w: 2.5, h: 8.8, d: 2.5, palette: 1, seed: 2, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: -61, z: -88, w: 2.9, h: 13.0, d: 2.8, palette: 2, seed: 3, tier: 'stepped', lowQualityKeep: false, hasBeacon: false, hasAntenna: true },
+
+    // Cluster 2: Mid-West Bayfront (x = -34..-16)
+    { x: -33, z: -86, w: 3.3, h: 14.2, d: 3.1, palette: 0, seed: 11, tier: 'stepped', lowQualityKeep: true, hasBeacon: true, hasAntenna: true },
+    { x: -27.5, z: -93, w: 2.4, h: 9.6, d: 2.4, palette: 1, seed: 12, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: -21, z: -83, w: 2.8, h: 11.0, d: 2.8, palette: 2, seed: 13, tier: 'crown', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
+    { x: -17, z: -102, w: 3.0, h: 12.6, d: 2.9, palette: 0, seed: 14, tier: 'slim', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
+
+    // Cluster 3: Central Distant Skyline (x = -2..+18)
+    { x: -1, z: -96, w: 3.4, h: 15.5, d: 3.2, palette: 0, seed: 21, tier: 'stepped', lowQualityKeep: true, hasBeacon: true, hasAntenna: true },
+    { x: 4.5, z: -90, w: 2.5, h: 10.4, d: 2.5, palette: 1, seed: 22, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: 10.5, z: -104, w: 3.1, h: 12.2, d: 3.0, palette: 2, seed: 23, tier: 'crown', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: 16.5, z: -95, w: 2.4, h: 8.6, d: 2.4, palette: 1, seed: 24, tier: 'slim', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
+
+    // Cluster 4: Mid-East Bay Curve (x = 34..54)
+    { x: 35, z: curveOffsetFn(35) - 82, w: 3.4, h: 15.8, d: 3.2, palette: 0, seed: 31, tier: 'stepped', lowQualityKeep: true, hasBeacon: true, hasAntenna: true },
+    { x: 40.5, z: curveOffsetFn(40.5) - 88, w: 2.5, h: 10.8, d: 2.5, palette: 1, seed: 32, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: 46, z: curveOffsetFn(46) - 80, w: 3.0, h: 12.4, d: 2.9, palette: 0, seed: 33, tier: 'crown', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: 52, z: curveOffsetFn(52) - 96, w: 2.8, h: 9.8, d: 2.7, palette: 2, seed: 34, tier: 'slim', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
+
+    // Cluster 5: Far Bay Approaching Sơn Trà (x = 68..84)
+    { x: 69, z: curveOffsetFn(69) - 78, w: 2.9, h: 11.4, d: 2.8, palette: 0, seed: 41, tier: 'crown', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: 74.5, z: curveOffsetFn(74.5) - 85, w: 2.4, h: 9.0, d: 2.4, palette: 1, seed: 42, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
+    { x: 80.5, z: curveOffsetFn(80.5) - 80, w: 2.6, h: 7.8, d: 2.6, palette: 2, seed: 43, tier: 'slim', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
+  ];
+  return specs;
+}
+
+export function buildDistantSkylineRig(
+  curveOffsetFn: (x: number) => number,
+): DistantSkylineRig {
+  const group = new THREE.Group();
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geos.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    mats.push(m);
+    return m;
+  };
+
+  const skyNightUniform = { value: 0.1 };
+  const skyDuskUniform = { value: 0.0 };
+  const skyHazeUniform = { value: new THREE.Color('#eb9e65') };
+  const skyTimeUniform = { value: 0.0 };
+
+  const specs = getDistantSkylineSpecs(curveOffsetFn);
+  // Sort so lowQualityKeep towers come first -> we can adjust inst.count dynamically on Low quality!
+  specs.sort((a, b) => Number(b.lowQualityKeep) - Number(a.lowQualityKeep));
+  const lowTowerCount = specs.filter((s) => s.lowQualityKeep).length;
+
+  // Build main tower tiers + setbacks into a single instanced tower list (with stepped upper blocks)
+  interface BoxEntry {
+    x: number;
+    y: number;
+    z: number;
+    w: number;
+    h: number;
+    d: number;
+    palette: 0 | 1 | 2;
+    seed: number;
+    lowKeep: boolean;
+  }
+  const boxes: BoxEntry[] = [];
+  const crowns: Array<{ x: number; y: number; z: number; w: number; d: number; lowKeep: boolean }> = [];
+  const antennas: Array<{ x: number; y: number; z: number; lowKeep: boolean }> = [];
+  const beacons: Array<{ x: number; y: number; z: number; phase: number; lowKeep: boolean }> = [];
+
+  specs.forEach((s, idx) => {
+    if (s.tier === 'stepped') {
+      const lowerH = s.h * 0.68;
+      const upperH = s.h * 0.34;
+      boxes.push({
+        x: s.x,
+        y: 0.22 + lowerH * 0.5,
+        z: s.z,
+        w: s.w,
+        h: lowerH,
+        d: s.d,
+        palette: s.palette,
+        seed: s.seed,
+        lowKeep: s.lowQualityKeep,
+      });
+      boxes.push({
+        x: s.x,
+        y: 0.22 + lowerH + upperH * 0.5,
+        z: s.z,
+        w: s.w * 0.72,
+        h: upperH,
+        d: s.d * 0.72,
+        palette: s.palette,
+        seed: s.seed + 5,
+        lowKeep: s.lowQualityKeep,
+      });
+      crowns.push({
+        x: s.x,
+        y: 0.22 + lowerH + upperH + 0.25,
+        z: s.z,
+        w: s.w * 0.42,
+        d: s.d * 0.42,
+        lowKeep: s.lowQualityKeep,
+      });
+    } else {
+      boxes.push({
+        x: s.x,
+        y: 0.22 + s.h * 0.5,
+        z: s.z,
+        w: s.w,
+        h: s.h,
+        d: s.d,
+        palette: s.palette,
+        seed: s.seed,
+        lowKeep: s.lowQualityKeep,
+      });
+      if (s.tier === 'crown') {
+        crowns.push({
+          x: s.x,
+          y: 0.22 + s.h + 0.28,
+          z: s.z,
+          w: s.w * 0.56,
+          d: s.d * 0.56,
+          lowKeep: s.lowQualityKeep,
+        });
+      }
+    }
+
+    const topY = 0.22 + (s.tier === 'stepped' ? s.h * 1.02 : s.h);
+    if (s.hasAntenna) {
+      antennas.push({ x: s.x, y: topY + 0.45, z: s.z, lowKeep: s.lowQualityKeep });
+    }
+    if (s.hasBeacon) {
+      beacons.push({
+        x: s.x,
+        y: topY + (s.hasAntenna ? 1.95 : 0.65),
+        z: s.z,
+        phase: idx * 1.1,
+        lowKeep: s.lowQualityKeep,
+      });
+    }
+  });
+
+  // Sort boxes so lowKeep entries come first for cheap count culling
+  boxes.sort((a, b) => Number(b.lowKeep) - Number(a.lowKeep));
+  const lowBoxCount = boxes.filter((b) => b.lowKeep).length;
+
+  const dayAtlas = getFacadeAtlasTexture('day');
+  const nightAtlas = getFacadeAtlasTexture('night');
+
+  const towerGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
+  const styleArr = new Float32Array(boxes.length * 4);
+  const towerMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      roughness: 0.84,
+      metalness: 0.04,
+    }),
+  );
+  applyDistantSkylineShader(
+    towerMat,
+    dayAtlas,
+    nightAtlas,
+    skyNightUniform,
+    skyDuskUniform,
+    skyHazeUniform,
+    skyTimeUniform,
+  );
+
+  const towerInst = new THREE.InstancedMesh(towerGeo, towerMat, boxes.length);
+  const dummy = new THREE.Object3D();
+  boxes.forEach((b, idx) => {
+    dummy.position.set(b.x, b.y, b.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(b.w, b.h, b.d);
+    dummy.updateMatrix();
+    towerInst.setMatrixAt(idx, dummy.matrix);
+
+    styleArr[idx * 4] = b.palette;
+    styleArr[idx * 4 + 1] = b.seed;
+    // Match 8x8 texel cells to building proportions cleanly (~1 floor per 0.85 world units)
+    styleArr[idx * 4 + 2] = Math.max(0.4, b.h / 13.6);
+    styleArr[idx * 4 + 3] = Math.max(0.5, b.w / 3.0);
+  });
+  towerGeo.setAttribute('aTowerStyle', new THREE.InstancedBufferAttribute(styleArr, 4));
+  towerInst.instanceMatrix.needsUpdate = true;
+  towerInst.computeBoundingSphere();
+  group.add(towerInst);
+
+  // Rooftop mechanical crowns & spire antennas
+  crowns.sort((a, b) => Number(b.lowKeep) - Number(a.lowKeep));
+  const lowCrownCount = crowns.filter((c) => c.lowKeep).length;
+  const crownGeo = trackGeo(new THREE.BoxGeometry(1, 0.55, 1));
+  const crownMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#9fb0c4', roughness: 0.8, fog: false }),
+  );
+  const crownInst = new THREE.InstancedMesh(crownGeo, crownMat, crowns.length);
+  crowns.forEach((c, idx) => {
+    dummy.position.set(c.x, c.y, c.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(c.w, 1, c.d);
+    dummy.updateMatrix();
+    crownInst.setMatrixAt(idx, dummy.matrix);
+  });
+  crownInst.instanceMatrix.needsUpdate = true;
+  crownInst.computeBoundingSphere();
+  group.add(crownInst);
+
+  const antGeo = trackGeo(new THREE.CylinderGeometry(0.03, 0.07, 1.8, 4));
+  antGeo.translate(0, 0.9, 0);
+  const antInst = new THREE.InstancedMesh(antGeo, crownMat, antennas.length);
+  antennas.forEach((a, idx) => {
+    dummy.position.set(a.x, a.y, a.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    antInst.setMatrixAt(idx, dummy.matrix);
+  });
+  antInst.instanceMatrix.needsUpdate = true;
+  antInst.computeBoundingSphere();
+  group.add(antInst);
+
+  // Scaled-down cranes atop 2 mid-distant buildings
+  const craneMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#d99b38', roughness: 0.65, fog: false }),
+  );
+  const cPost = new THREE.BoxGeometry(0.18, 3.6, 0.18);
+  cPost.translate(0, 1.8, 0);
+  const cJib = new THREE.BoxGeometry(4.4, 0.2, 0.2);
+  cJib.translate(1.0, 3.45, 0);
+  const cCounter = new THREE.BoxGeometry(0.65, 0.42, 0.42);
+  cCounter.translate(-1.1, 3.3, 0);
+  const craneGeo = trackGeo(mergeGeometries([cPost, cJib, cCounter]));
+  cPost.dispose();
+  cJib.dispose();
+  cCounter.dispose();
+  const craneMeshes: THREE.Mesh[] = [];
+  for (const [cx, cy, cz, rot] of [
+    [-21.0, 11.22, -83.0, 0.5],
+    [46.0, 12.62, curveOffsetFn(46) - 80.0, -0.65],
+  ]) {
+    const cm = new THREE.Mesh(craneGeo, craneMat);
+    cm.position.set(cx, cy, cz);
+    cm.rotation.y = rot;
+    group.add(cm);
+    craneMeshes.push(cm);
+  }
+
+  // Low-rise blocks and tree clumps around the base of the skyline clusters
+  const baseBlockData: Array<{ x: number; z: number; w: number; h: number; d: number; hex: string }> = [];
+  const baseBlockColors = ['#d2dce6', '#dfe4ea', '#d6d4cc', '#c7d3df'];
+  specs.forEach((s, i) => {
+    for (let k = 0; k < 2; k++) {
+      const ox = (k === 0 ? -1 : 1) * (2.6 + (i % 3) * 1.1);
+      const oz = (k === 0 ? 3.4 : -3.2) + Math.sin(i * 1.7 + k) * 1.4;
+      baseBlockData.push({
+        x: s.x + ox,
+        z: s.z + oz,
+        w: 2.2 + ((i + k) % 2) * 0.8,
+        h: 1.6 + ((i + k) % 3) * 0.75,
+        d: 2.1 + (i % 2) * 0.6,
+        hex: baseBlockColors[(i + k) % baseBlockColors.length],
+      });
+    }
+  });
+  const baseBlockGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
+  const baseBlockMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.88, fog: false }),
+  );
+  const baseBlockInst = new THREE.InstancedMesh(baseBlockGeo, baseBlockMat, baseBlockData.length);
+  const tmpCol = new THREE.Color();
+  baseBlockData.forEach((bb, idx) => {
+    dummy.position.set(bb.x, 0.22 + bb.h * 0.5, bb.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(bb.w, bb.h, bb.d);
+    dummy.updateMatrix();
+    baseBlockInst.setMatrixAt(idx, dummy.matrix);
+    baseBlockInst.setColorAt(idx, tmpCol.set(bb.hex));
+  });
+  baseBlockInst.instanceMatrix.needsUpdate = true;
+  if (baseBlockInst.instanceColor) baseBlockInst.instanceColor.needsUpdate = true;
+  baseBlockInst.computeBoundingSphere();
+  group.add(baseBlockInst);
+
+  const baseTreeGeo = trackGeo(new THREE.DodecahedronGeometry(1.0, 0));
+  const baseTreeMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92, fog: false }),
+  );
+  const baseTreeInst = new THREE.InstancedMesh(baseTreeGeo, baseTreeMat, specs.length * 2);
+  specs.forEach((s, idx) => {
+    for (let k = 0; k < 2; k++) {
+      const i = idx * 2 + k;
+      const sc = 0.85 + ((idx + k) % 3) * 0.22;
+      dummy.position.set(s.x + (k === 0 ? 1.8 : -2.2), 0.22 + sc * 0.65, s.z + 4.4);
+      dummy.rotation.set(0, i * 0.7, 0);
+      dummy.scale.set(sc * 1.25, sc * 0.82, sc * 1.15);
+      dummy.updateMatrix();
+      baseTreeInst.setMatrixAt(i, dummy.matrix);
+      baseTreeInst.setColorAt(i, tmpCol.set(i % 2 === 0 ? '#5c7f63' : '#4f7058'));
+    }
+  });
+  baseTreeInst.instanceMatrix.needsUpdate = true;
+  if (baseTreeInst.instanceColor) baseTreeInst.instanceColor.needsUpdate = true;
+  baseTreeInst.computeBoundingSphere();
+  group.add(baseTreeInst);
+
+  // Blinking red aviation warning lights on the tallest towers (HDR > 1.0 when on for subtle bloom)
+  const beaconGeo = trackGeo(new THREE.SphereGeometry(0.19, 5, 4));
+  const beaconMeshes: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }> = [];
+  for (const b of beacons) {
+    const bMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ff3535', fog: false }));
+    const m = new THREE.Mesh(beaconGeo, bMat);
+    m.position.set(b.x, b.y, b.z);
+    group.add(m);
+    beaconMeshes.push({ mesh: m, mat: bMat, phase: b.phase });
+  }
+
+  return {
+    group,
+    update: (elapsed, quality, sample, horizonColor, duskFactor) => {
+      const { nightFactor } = sample;
+      const isLow = quality === 'low';
+
+      skyNightUniform.value = nightFactor;
+      skyDuskUniform.value = duskFactor;
+      skyHazeUniform.value.copy(horizonColor);
+      skyTimeUniform.value = elapsed;
+
+      // Low quality reduces distant tower count & auxiliary detail
+      towerInst.count = isLow ? lowBoxCount : boxes.length;
+      crownInst.count = isLow ? lowCrownCount : crowns.length;
+      antInst.visible = !isLow;
+      baseBlockInst.count = isLow ? Math.min(lowTowerCount * 2, baseBlockData.length) : baseBlockData.length;
+      baseTreeInst.count = isLow ? Math.min(lowTowerCount * 2, specs.length * 2) : specs.length * 2;
+      craneMeshes.forEach((cm, idx) => {
+        cm.visible = !isLow || idx === 1;
+      });
+
+      // Tint non-shader crowns, base blocks & trees to match atmospheric haze
+      const baseDayTint = tmpCol.set('#d5e2ee').lerp(new THREE.Color('#27324a'), nightFactor * 0.88);
+      crownMat.color.copy(baseDayTint).lerp(horizonColor, 0.55);
+      baseBlockMat.color.copy(baseDayTint).lerp(horizonColor, 0.58);
+      baseTreeMat.color
+        .set('#a8c4ab')
+        .lerp(new THREE.Color('#203042'), nightFactor * 0.88)
+        .lerp(horizonColor, 0.55);
+      craneMat.color
+        .set('#d99b38')
+        .lerp(new THREE.Color('#3d384a'), nightFactor * 0.85)
+        .lerp(horizonColor, 0.45);
+
+      for (const b of beaconMeshes) {
+        const blink = Math.sin(elapsed * 2.4 + b.phase) > 0.35 ? 1.0 : 0.1;
+        b.mat.color
+          .set('#ff3535')
+          .multiplyScalar(blink * (0.4 + Math.max(nightFactor, duskFactor * 0.7) * 1.5));
+      }
+    },
+    dispose: () => {
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+    },
+  };
+}

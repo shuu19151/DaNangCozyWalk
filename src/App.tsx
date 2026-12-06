@@ -1,0 +1,331 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CameraDebugPanel } from './components/CameraDebugPanel';
+import { DialogueBox } from './components/DialogueBox';
+import { HudOverlay } from './components/HudOverlay';
+import { PauseModal } from './components/PauseModal';
+import { TitleScreen } from './components/TitleScreen';
+import { TutorialModal } from './components/TutorialModal';
+import { DEFAULT_REGION_ID } from './data/regions';
+import { DEFAULT_CAMERA_TUNING } from './engine/cameraRig';
+import { GameEngine } from './engine/GameEngine';
+import { clamp } from './engine/math';
+import {
+  DEFAULT_PLAYER_APPEARANCE,
+  PLAYER_HAIR_OPTIONS,
+  PLAYER_OUTFIT_OPTIONS,
+} from './engine/sprites';
+import type {
+  CameraTuning,
+  DialogueState,
+  GameHudSnapshot,
+  GamePhase,
+  PlayerAppearance,
+  QualityLevel,
+} from './types/game';
+
+const INITIAL_HUD: GameHudSnapshot = {
+  regionName: 'Bãi biển Mỹ Khê',
+  regionSubtitle: 'Đà Nẵng · Lối dạo biển',
+  timeText: '17:08',
+  periodLabel: 'Hoàng hôn',
+  dayProgress: 17.13 / 24,
+  cameraQuarterTurn: 0,
+  nearbyPrompt: null,
+  nearbyNpcTags: [],
+};
+
+const TUTORIAL_STORAGE_KEY = 'dn_ha_cozy_walk_tutorial_seen_v1';
+const CAMERA_TUNING_STORAGE_KEY = 'dn_ha_camera_tuning_v1';
+const PLAYER_APPEARANCE_STORAGE_KEY = 'dn_ha_player_appearance_v1';
+const PLAYER_LOCATOR_STORAGE_KEY = 'dn_ha_player_locator_v1';
+
+function loadSavedLocatorVisible(): boolean {
+  try {
+    const raw = window.localStorage?.getItem(PLAYER_LOCATOR_STORAGE_KEY);
+    return raw === null ? true : raw === '1';
+  } catch {
+    return true;
+  }
+}
+
+function saveLocatorVisible(visible: boolean) {
+  try {
+    window.localStorage?.setItem(PLAYER_LOCATOR_STORAGE_KEY, visible ? '1' : '0');
+  } catch {
+    // Ignore storage failures in restricted contexts
+  }
+}
+
+function loadSavedPlayerAppearance(): PlayerAppearance {
+  try {
+    const raw = window.localStorage?.getItem(PLAYER_APPEARANCE_STORAGE_KEY);
+    if (!raw) return DEFAULT_PLAYER_APPEARANCE;
+    const parsed = JSON.parse(raw) as Partial<PlayerAppearance>;
+    const validHair = PLAYER_HAIR_OPTIONS.some((h) => h.id === parsed.hairStyle);
+    const validOutfit = PLAYER_OUTFIT_OPTIONS.some((o) => o.id === parsed.outfitColor);
+    return {
+      hairStyle: validHair ? parsed.hairStyle! : DEFAULT_PLAYER_APPEARANCE.hairStyle,
+      outfitColor: validOutfit ? parsed.outfitColor! : DEFAULT_PLAYER_APPEARANCE.outfitColor,
+    };
+  } catch {
+    return DEFAULT_PLAYER_APPEARANCE;
+  }
+}
+
+function savePlayerAppearance(appearance: PlayerAppearance) {
+  try {
+    window.localStorage?.setItem(PLAYER_APPEARANCE_STORAGE_KEY, JSON.stringify(appearance));
+  } catch {
+    // Ignore storage failures in restricted contexts
+  }
+}
+
+function loadSavedCameraTuning(): CameraTuning {
+  try {
+    const raw = window.localStorage?.getItem(CAMERA_TUNING_STORAGE_KEY);
+    if (!raw) return DEFAULT_CAMERA_TUNING;
+    const parsed = JSON.parse(raw) as Partial<CameraTuning>;
+    return {
+      pitchDeg:
+        typeof parsed.pitchDeg === 'number'
+          ? clamp(parsed.pitchDeg, 20, 60)
+          : DEFAULT_CAMERA_TUNING.pitchDeg,
+      fovDeg:
+        typeof parsed.fovDeg === 'number'
+          ? clamp(parsed.fovDeg, 15, 45)
+          : DEFAULT_CAMERA_TUNING.fovDeg,
+      distance:
+        typeof parsed.distance === 'number'
+          ? clamp(parsed.distance, 16, 44)
+          : DEFAULT_CAMERA_TUNING.distance,
+      heightOffset:
+        typeof parsed.heightOffset === 'number'
+          ? clamp(parsed.heightOffset, -0.5, 3.0)
+          : DEFAULT_CAMERA_TUNING.heightOffset,
+      tiltShiftStrength:
+        typeof parsed.tiltShiftStrength === 'number'
+          ? clamp(parsed.tiltShiftStrength, 0, 6)
+          : DEFAULT_CAMERA_TUNING.tiltShiftStrength,
+    };
+  } catch {
+    return DEFAULT_CAMERA_TUNING;
+  }
+}
+
+function saveCameraTuning(tuning: CameraTuning) {
+  try {
+    window.localStorage?.setItem(CAMERA_TUNING_STORAGE_KEY, JSON.stringify(tuning));
+  } catch {
+    // Ignore storage failures in restricted contexts
+  }
+}
+
+export default function App() {
+  const canvasMountRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<GameEngine | null>(null);
+
+  const [phase, setPhase] = useState<GamePhase>('title');
+  const [quality, setQuality] = useState<QualityLevel>('low');
+  const [volume, setVolume] = useState<number>(0.65);
+  const [muted, setMuted] = useState<boolean>(false);
+  const [hud, setHud] = useState<GameHudSnapshot>(INITIAL_HUD);
+  const [dialogue, setDialogue] = useState<DialogueState | null>(null);
+  const [showTutorial, setShowTutorial] = useState<boolean>(false);
+  const [showCameraDebug, setShowCameraDebug] = useState<boolean>(false);
+  const [cameraTuning, setCameraTuning] = useState<CameraTuning>(() => loadSavedCameraTuning());
+  const [playerAppearance, setPlayerAppearance] = useState<PlayerAppearance>(() =>
+    loadSavedPlayerAppearance(),
+  );
+
+  useEffect(() => {
+    const container = canvasMountRef.current;
+    if (!container) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const autostart = params.get('autostart') === '1';
+
+    document.body.dataset.state = autostart ? 'playing' : 'title';
+
+    const initialTuning = loadSavedCameraTuning();
+    const initialAppearance = loadSavedPlayerAppearance();
+    const initialLocatorVisible = loadSavedLocatorVisible();
+    document.body.dataset.locator = initialLocatorVisible ? 'on' : 'off';
+
+    const engine = new GameEngine(
+      container,
+      DEFAULT_REGION_ID,
+      'low',
+      {
+        onPhaseChange: (next) => setPhase(next),
+        onHudUpdate: (snapshot) => setHud(snapshot),
+        onDialogueChange: (d) => setDialogue(d),
+        onMuteChange: (m) => setMuted(m),
+        onCameraDistanceChange: (dist) => {
+          setCameraTuning((prev) => {
+            if (Math.abs(prev.distance - dist) < 0.05) return prev;
+            const next = { ...prev, distance: dist };
+            saveCameraTuning(next);
+            return next;
+          });
+        },
+        onLocatorToggle: (visible) => {
+          document.body.dataset.locator = visible ? 'on' : 'off';
+          saveLocatorVisible(visible);
+        },
+      },
+      initialTuning,
+      initialAppearance,
+      initialLocatorVisible,
+    );
+    engineRef.current = engine;
+
+    if (autostart) {
+      engine.setPhase('playing');
+    }
+
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'F2') {
+        e.preventDefault();
+        setShowCameraDebug((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const handleCameraTuningChange = useCallback((next: CameraTuning) => {
+    setCameraTuning(next);
+    engineRef.current?.setCameraTuning(next);
+    saveCameraTuning(next);
+  }, []);
+
+  const handleCameraTuningReset = useCallback(() => {
+    setCameraTuning(DEFAULT_CAMERA_TUNING);
+    engineRef.current?.setCameraTuning(DEFAULT_CAMERA_TUNING);
+    saveCameraTuning(DEFAULT_CAMERA_TUNING);
+  }, []);
+
+  const handleAppearanceChange = useCallback((patch: Partial<PlayerAppearance>) => {
+    setPlayerAppearance((prev) => {
+      const next = { ...prev, ...patch };
+      engineRef.current?.setPlayerAppearance(next);
+      savePlayerAppearance(next);
+      return next;
+    });
+  }, []);
+
+  const handleStartNewGame = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setPhase('playing');
+    const seen = window.localStorage?.getItem(TUTORIAL_STORAGE_KEY) === '1';
+    if (!seen) {
+      setShowTutorial(true);
+    }
+  }, []);
+
+  const handleCloseTutorial = useCallback(() => {
+    setShowTutorial(false);
+    try {
+      window.localStorage?.setItem(TUTORIAL_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage failures in restricted contexts
+    }
+  }, []);
+
+  const handleQualityChange = useCallback((nextQ: QualityLevel) => {
+    setQuality(nextQ);
+    engineRef.current?.setQuality(nextQ);
+  }, []);
+
+  const handleVolumeChange = useCallback((nextV: number) => {
+    setVolume(nextV);
+    engineRef.current?.setVolume(nextV);
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    engineRef.current?.toggleMute();
+  }, []);
+
+  const handleResume = useCallback(() => {
+    engineRef.current?.setPhase('playing');
+  }, []);
+
+  const handleReturnTitle = useCallback(() => {
+    setShowTutorial(false);
+    engineRef.current?.setPhase('title');
+  }, []);
+
+  return (
+    <div className="relative w-full h-full overflow-hidden bg-[#0b1628]">
+      {/* Isolated WebGL canvas mount */}
+      <div
+        ref={canvasMountRef}
+        data-testid="game-canvas-mount"
+        className="fixed inset-0 z-0"
+      />
+
+      {phase === 'title' && (
+        <TitleScreen
+          appearance={playerAppearance}
+          onChangeAppearance={handleAppearanceChange}
+          onStartNewGame={handleStartNewGame}
+        />
+      )}
+
+      {phase === 'playing' && (
+        <HudOverlay
+          hud={hud}
+          muted={muted}
+          dialogueOpen={dialogue !== null}
+          onRotateCamera={(steps) => engineRef.current?.rotateCamera(steps)}
+          onToggleMute={handleToggleMute}
+          onOpenTutorial={() => setShowTutorial(true)}
+          onOpenPause={() => engineRef.current?.setPhase('paused')}
+          onInteract={() => engineRef.current?.triggerInteract()}
+          onJoystickMove={(x, y) => engineRef.current?.setVirtualJoystick(x, y)}
+        />
+      )}
+
+      {showCameraDebug && (
+        <CameraDebugPanel
+          tuning={cameraTuning}
+          onChange={handleCameraTuningChange}
+          onReset={handleCameraTuningReset}
+          onClose={() => setShowCameraDebug(false)}
+        />
+      )}
+
+      {phase === 'playing' && dialogue && (
+        <DialogueBox
+          dialogue={dialogue}
+          onAdvance={() => engineRef.current?.triggerInteract()}
+          onClose={() => engineRef.current?.closeDialogue()}
+        />
+      )}
+
+      {showTutorial && <TutorialModal onClose={handleCloseTutorial} />}
+
+      {phase === 'paused' && !showTutorial && (
+        <PauseModal
+          volume={volume}
+          muted={muted}
+          quality={quality}
+          onVolumeChange={handleVolumeChange}
+          onToggleMute={handleToggleMute}
+          onQualityChange={handleQualityChange}
+          onResume={handleResume}
+          onOpenTutorial={() => setShowTutorial(true)}
+          onReturnTitle={handleReturnTitle}
+        />
+      )}
+    </div>
+  );
+}
