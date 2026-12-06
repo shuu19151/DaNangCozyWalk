@@ -1,3 +1,4 @@
+import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { QualityLevel } from '../types/game';
@@ -1415,10 +1416,11 @@ export function buildFarHorizonRig(
   const rand = mulberry32(5112026);
   const existingTowers = getDistantSkylineSpecs(curveOffsetFn);
 
-  // River centerline follows coast smoothly about 2-3 blocks inland (cz - 67.5, width 12)
+  // River centerline follows coast smoothly behind the riverfront street
   const riverCurveFn = (x: number) => (x > 24 ? curveOffsetFn(x) : getSouthCoastCurveZ(x));
-  const riverNearOff = -61.5;
-  const riverFarOff = -73.5;
+  const riverNearOff = -72.5;
+  const riverFarOff = -84.5;
+  const riverMidOff = (riverNearOff + riverFarOff) / 2;
 
   // 2a. Dense Vietnamese tube-houses (nhà ống) in street grid (East bank + West bank)
   interface TubeHouseEntry {
@@ -1438,10 +1440,10 @@ export function buildFarHorizonRig(
   const cityTrees: Array<{ x: number; z: number; sc: number; lowKeep: boolean }> = [];
 
   const bankBands: Array<{ zMin: number; zMax: number; rowStep: number; xMin: number; xMax: number; colStep: number }> = [
-    // East bank: between existing shop-house row (-41.5) and Hàn River (-61.5)
-    { zMin: -59.2, zMax: -44.2, rowStep: 4.2, xMin: -118, xMax: 84, colStep: 3.1 },
-    // West bank mid: behind Hàn River (-73.5) around & behind distant skyline towers
-    { zMin: -112.0, zMax: -76.5, rowStep: 5.2, xMin: -136, xMax: 86, colStep: 3.8 },
+    // East bank: between existing shop-house row (-41.5) and Hàn River (-72.5)
+    { zMin: -70.2, zMax: -44.2, rowStep: 4.2, xMin: -118, xMax: 84, colStep: 3.1 },
+    // West bank mid: behind Hàn River (-84.5) around & behind distant skyline towers
+    { zMin: -112.0, zMax: -87.5, rowStep: 5.2, xMin: -136, xMax: 86, colStep: 3.8 },
     // West bank far: hazy urban sprawl stretching toward Bà Nà foothills
     { zMin: -154.0, zMax: -117.0, rowStep: 7.4, xMin: -156, xMax: 92, colStep: 5.4 },
   ];
@@ -1466,8 +1468,27 @@ export function buildFarHorizonRig(
         const cz = riverCurveFn(jx);
         const jz = cz + zOff + (rand() - 0.5) * 0.6;
 
-        // Keep clear of Cầu Trần Thị Lý approach road corridor (x ~ -12)
-        if (Math.abs(jx - -12) < 4.4 && zOff > -86 && zOff < -52) continue;
+        // Reserve the riverfront streets and the bridge approaches.
+        if (Math.abs(jx - EAST_SEA_PARK.bridgeX) < 4.4 && Math.abs(zOff - riverMidOff) < 16) continue;
+        if (bIdx === 0 && (
+          (Math.abs(jx) < 11 && jz > EAST_SEA_PARK.avenueEndZ - 4) ||
+          (jx > -64 && jx < 56 && Math.abs(jz - EAST_SEA_PARK.avenueEndZ) < 4.2) ||
+          (EAST_SEA_PARK.sideStreetXs.some((x) => Math.abs(jx - x) < 3.8) && jz > EAST_SEA_PARK.avenueEndZ)
+        )) continue;
+
+        const nearParkTower = EAST_SEA_PARK.towers.some((tower) =>
+          Math.abs(jx - tower.x) < tower.width / 2 + 2 &&
+          Math.abs(jz - tower.z) < tower.depth / 2 + 2,
+        );
+        const nearHotel = EAST_SEA_PARK.coastalHotels.some((tower) =>
+          Math.abs(jx - tower.x) < tower.width / 2 + 2 &&
+          Math.abs(jz - (curveOffsetFn(tower.x) - tower.setback)) < tower.depth / 2 + 2,
+        );
+        const nearBoulevardBlock = EAST_SEA_PARK.boulevardBlocks.some((block) =>
+          Math.abs(jx - block.x) < block.width / 2 + 1.6 &&
+          Math.abs(jz - block.z) < block.depth / 2 + 1.6,
+        );
+        if (nearParkTower || nearHotel || nearBoulevardBlock) continue;
 
         // Avoid clipping existing skyline tower footprints
         let hitsTower = false;
@@ -1646,7 +1667,7 @@ export function buildFarHorizonRig(
   group.add(cTreeInst);
 
   // 2b. Hàn River (wide silver-blue strip running parallel to the coast ~2-3 blocks inland)
-  const bridgeX = -12.0;
+  const bridgeX = EAST_SEA_PARK.bridgeX;
   const riverMat = trackMat(
     createHanRiverMaterial(
       bridgeX,
@@ -1687,10 +1708,10 @@ export function buildFarHorizonRig(
     lowKeep: boolean;
   }> = [];
   for (const [bx, zo, dir, spd, keep] of [
-    [-46, -66.5, 1, 0.85, true],
-    [14, -69.2, -1, 0.72, true],
-    [-82, -68.0, 1, 0.65, false],
-    [48, -66.2, -1, 0.78, false],
+    [-46, riverMidOff + 1, 1, 0.85, true],
+    [14, riverMidOff - 1.7, -1, 0.72, true],
+    [-82, riverMidOff - 0.5, 1, 0.65, false],
+    [48, riverMidOff + 1.3, -1, 0.78, false],
   ] as Array<[number, number, number, number, boolean]>) {
     const bg = new THREE.Group();
     const hull = new THREE.Mesh(rBoatHullGeo, rBoatMat);
@@ -1704,7 +1725,7 @@ export function buildFarHorizonRig(
 
   // 2c. Cầu Trần Thị Lý (slender tapered sail-shaped inclined concrete pylon with fanned cable stays)
   const bridgeGroup = new THREE.Group();
-  const bridgeCenterZ = riverCurveFn(bridgeX) - 67.5;
+  const bridgeCenterZ = riverCurveFn(bridgeX) + riverMidOff;
   bridgeGroup.position.set(bridgeX, 0.26, bridgeCenterZ);
 
   const bridgeConcreteParts: THREE.BufferGeometry[] = [];

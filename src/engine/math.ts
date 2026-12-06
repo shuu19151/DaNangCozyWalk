@@ -27,6 +27,10 @@ export const SWIM_SPEED_FACTOR = 0.6;
 export function groundHeightAt(x: number, z: number, bounds: RegionBounds): number {
   // Promenade raised stone curb (-15..-5.5)
   if (z <= bounds.promenadeZEnd) {
+    const isInlandPath = bounds.pedestrianPaths?.some((path) =>
+      x >= path.minX && x <= path.maxX && z >= path.minZ && z <= path.maxZ,
+    );
+    if (isInlandPath && z < -18.4) return z < -32.4 ? 0.35 : 0.30;
     return 0.24;
   }
   // Gentle slope from promenade edge down to wet shoreline
@@ -235,8 +239,30 @@ export function resolveMovementWithCollisions(
     allowSwimming && bounds.swimMaxZ !== undefined
       ? Math.max(bounds.playableMaxZ, bounds.swimMaxZ)
       : bounds.playableMaxZ;
-  let x = clamp(posX + deltaX, bounds.playableMinX + radius, bounds.playableMaxX - radius);
-  let z = clamp(posZ + deltaZ, bounds.playableMinZ + radius, effectiveMaxZ - radius);
+  let x = posX + deltaX;
+  let z = posZ + deltaZ;
+
+  function constrainToPaths() {
+    let nearestX = clamp(x, bounds.playableMinX + radius, bounds.playableMaxX - radius);
+    let nearestZ = clamp(z, bounds.playableMinZ + radius, effectiveMaxZ - radius);
+    let nearestDistance = (x - nearestX) ** 2 + (z - nearestZ) ** 2;
+    if (nearestDistance > 0 && bounds.pedestrianPaths) {
+      for (const path of bounds.pedestrianPaths) {
+        const pathX = clamp(x, path.minX + radius, path.maxX - radius);
+        const pathZ = clamp(z, path.minZ + radius, path.maxZ - radius);
+        const distance = (x - pathX) ** 2 + (z - pathZ) ** 2;
+        if (distance < nearestDistance) {
+          nearestX = pathX;
+          nearestZ = pathZ;
+          nearestDistance = distance;
+        }
+      }
+    }
+    x = nearestX;
+    z = nearestZ;
+  }
+
+  constrainToPaths();
 
   // Two passes stabilize corner sliding cleanly
   for (let pass = 0; pass < 2; pass++) {
@@ -268,8 +294,7 @@ export function resolveMovementWithCollisions(
         }
       }
     }
-    x = clamp(x, bounds.playableMinX + radius, bounds.playableMaxX - radius);
-    z = clamp(z, bounds.playableMinZ + radius, effectiveMaxZ - radius);
+    constrainToPaths();
   }
 
   return { x, z };

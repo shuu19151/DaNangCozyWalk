@@ -49,6 +49,8 @@ export function setSandWorldUVs(geo: THREE.BufferGeometry) {
 export interface ProceduralTextureSet {
   sand: THREE.CanvasTexture;
   promenadeTile: THREE.CanvasTexture;
+  plazaStone: THREE.CanvasTexture;
+  asphaltGrain: THREE.CanvasTexture;
   grassTile: THREE.CanvasTexture;
   plasterWall: THREE.CanvasTexture;
   terracottaRoof: THREE.CanvasTexture;
@@ -109,6 +111,30 @@ export function createProceduralTextures(): ProceduralTextureSet {
     }
   }
   const promenadeTile = makeCrispTexture(promC.canvas, 30, 5);
+
+  const plaza = createPixelCanvas(32, 32);
+  const roseStone = ['#ce8d80', '#d49b8e', '#c6867b', '#dba89a'];
+  for (let y = 0; y < 32; y++) {
+    for (let x = 0; x < 32; x++) {
+      const col = Math.floor(x / 8);
+      const row = Math.floor(y / 8);
+      const pale = ((row + col) % 2 === 0 ? x % 8 : 7 - x % 8) < y % 8;
+      plaza.ctx.fillStyle = x % 8 === 0 || y % 8 === 0 ? '#b48f85'
+        : pale ? '#ead6c7' : roseStone[Math.floor(hash2(x, y, 57) * roseStone.length)];
+      plaza.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const plazaStone = makeCrispTexture(plaza.canvas, 12, 4);
+
+  const asphalt = createPixelCanvas(24, 24);
+  const asphaltShades = ['#3d434c', '#444952', '#484d55', '#4e535c'];
+  for (let y = 0; y < 24; y++) {
+    for (let x = 0; x < 24; x++) {
+      asphalt.ctx.fillStyle = asphaltShades[Math.floor(hash2(x, y, 81) * asphaltShades.length)];
+      asphalt.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const asphaltGrain = makeCrispTexture(asphalt.canvas, 2, 2);
 
   // 3. Coastal grass / planter strip (16x16)
   const grassC = createPixelCanvas(16, 16);
@@ -294,6 +320,8 @@ export function createProceduralTextures(): ProceduralTextureSet {
   const allTextures = [
     sand,
     promenadeTile,
+    plazaStone,
+    asphaltGrain,
     grassTile,
     plasterWall,
     terracottaRoof,
@@ -312,6 +340,8 @@ export function createProceduralTextures(): ProceduralTextureSet {
   return {
     sand,
     promenadeTile,
+    plazaStone,
+    asphaltGrain,
     grassTile,
     plasterWall,
     terracottaRoof,

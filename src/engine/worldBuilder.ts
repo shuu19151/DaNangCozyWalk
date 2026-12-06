@@ -10,6 +10,8 @@ import {
   getBayCurveSlope,
   type CoastalSceneryRig,
 } from './coastalScenery';
+import { buildBeachActivities } from './beachActivities';
+import { buildEastSeaPark } from './eastSeaPark';
 import { generateCoastalLayout, getCoastalLayoutColliders } from './coastalTown';
 import {
   applyCameraOcclusionFade,
@@ -53,7 +55,7 @@ function createSandGeometry(region: RegionDefinition): THREE.BufferGeometry {
     const x = pos.getX(i);
     const z = pos.getZ(i);
     let y = groundHeightAt(x, z, bounds);
-    if (z < -5.8) y -= 0.05;
+    if (z < bounds.promenadeZEnd - 0.3) y = Math.min(y - 0.05, 0.19);
     pos.setY(i, y);
   }
   geo.computeVertexNormals();
@@ -404,6 +406,10 @@ export function buildRegionWorld(
   curbMesh.receiveShadow = true;
   root.add(curbMesh);
 
+  if (region.id === 'my-khe-beach') {
+    colliders.push(...buildBeachActivities(root, region.bounds, trackGeo, trackMat));
+  }
+
   // Inland lawn ground under the city skyline towers (behind far sidewalk z = -34)
   const grassGeo = trackGeo(new THREE.BoxGeometry(118, 0.12, 88));
   const grassMat = trackMat(
@@ -436,7 +442,7 @@ export function buildRegionWorld(
   backdropTrees.receiveShadow = true;
   const bDummy = new THREE.Object3D();
   for (let i = 0; i < backdropCount; i++) {
-    const bx = -16 + i * 2.95 + Math.sin(i * 1.9) * 0.4;
+    const bx = -51 + i * 2.95 + Math.sin(i * 1.9) * 0.4;
     const bz = -15.0 - (i % 2) * 0.4;
     const sc = 0.72 + (i % 3) * 0.18;
     bDummy.position.set(bx, 0.24 + sc * 0.55, bz);
@@ -470,6 +476,12 @@ export function buildRegionWorld(
       roughness: 0.15,
     }),
   );
+
+  if (region.id === 'my-khe-beach') {
+    colliders.push(...buildEastSeaPark(
+      root, region.bounds, textures, getBayCurveOffsetZ, windowGlowMaterial, trackGeo, trackMat,
+    ));
+  }
 
   // Collect AO contact shadow blob placements under buildings & props
   const aoBlobs: Array<{ x: number; y: number; z: number; sx: number; sz: number }> = [];
@@ -963,6 +975,7 @@ export function buildRegionWorld(
       disposableGeos.forEach((g) => g.dispose());
       disposableMats.forEach((m) => m.dispose());
       root.traverse((obj) => {
+        if (obj instanceof THREE.InstancedMesh) obj.dispose();
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
           m.geometry?.dispose();

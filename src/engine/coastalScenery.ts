@@ -1,3 +1,5 @@
+import { buildCityBoulevard } from './cityBoulevard';
+import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { QualityLevel, RegionBounds } from '../types/game';
@@ -526,11 +528,12 @@ export function buildCoastalSceneryRig(
     new THREE.MeshStandardMaterial({ color: '#cfc4b2', roughness: 0.82 }),
   );
 
+  const { avenueHalfWidth } = EAST_SEA_PARK;
   // Near sidewalk, seaward 2-lane carriageway, green median, inland 2-lane carriageway, far sidewalk
-  const nearWalkGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -16.2, -18.4, 0.31, 44));
-  const roadSeaGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -18.4, -24.4, 0.28, 28));
-  const medianGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -24.4, -26.4, 0.33, 24));
-  const roadLandGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -32.4, -26.4, 0.28, 28));
+  const nearWalkGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -16.2, -18.4, 0.24, 44));
+  const roadSeaGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -18.4, -24.4, 0.28));
+
+  const roadLandGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -32.4, -26.4, 0.28));
   const farWalkGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -32.4, -34.4, 0.31, 44));
   // Inland ground extending beneath the distant city skyline towers along the curved boulevard
   const farLandGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax + 14, roadSegs, -34.0, -126.0, 0.22, 16));
@@ -557,7 +560,7 @@ export function buildCoastalSceneryRig(
   group.add(
     new THREE.Mesh(nearWalkGeo, sidewalkMat),
     new THREE.Mesh(roadSeaGeo, asphaltMat),
-    new THREE.Mesh(medianGeo, medianGrassMat),
+
     new THREE.Mesh(roadLandGeo, asphaltMat),
     new THREE.Mesh(farWalkGeo, sidewalkMat),
     new THREE.Mesh(farLandGeo, medianGrassMat),
@@ -565,14 +568,20 @@ export function buildCoastalSceneryRig(
     new THREE.Mesh(farCurbGeo, curbMat),
   );
 
-  // Median curb edges
-  for (const cz of [-18.4, -24.4, -26.4, -32.4]) {
-    const cGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, cz - 0.14, cz + 0.14, 0.34, 1));
-    group.add(new THREE.Mesh(cGeo, curbMat));
+  buildCityBoulevard(group, textures.asphaltGrain, sidewalkMat, medianGrassMat, trackGeo, trackMat);
+
+  // Leave the junction open through the median and its kerbs.
+  for (const [from, to] of [[roadXMin, -avenueHalfWidth], [avenueHalfWidth, roadXMax]]) {
+    const medianGeo = trackGeo(createCurvedStripGeometry(from, to, roadSegs, -24.4, -26.4, 0.33, 24));
+    group.add(new THREE.Mesh(medianGeo, medianGrassMat));
+    for (const cz of [-18.4, -24.4, -26.4, -32.4]) {
+      const edge = trackGeo(createCurvedStripGeometry(from, to, roadSegs, cz - 0.14, cz + 0.14, 0.34));
+      group.add(new THREE.Mesh(edge, curbMat));
+    }
   }
 
   // Crosswalks at regular intervals
-  const crosswalkXs = [-26, -2, 22, 48];
+  const crosswalkXs = [-26, 0, 22, 48];
   const cwMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: getCrosswalkTexture(),
@@ -588,7 +597,7 @@ export function buildCoastalSceneryRig(
     const rot = -Math.atan(getBayCurveSlope(cx));
     for (const laneMid of [-21.4, -29.4]) {
       const cw = new THREE.Mesh(cwGeo, cwMat);
-      cw.position.set(cx, 0.295, czBase + laneMid);
+      cw.position.set(cx, cx === 0 ? 0.315 : 0.295, czBase + laneMid);
       cw.rotation.y = rot;
       group.add(cw);
     }
@@ -625,8 +634,11 @@ export function buildCoastalSceneryRig(
   const medPalmCoords: Array<[number, number, number]> = [];
   for (let px = -64; px <= 84; px += 7.4) {
     const cz = getBayCurveOffsetZ(px);
-    medPalmCoords.push([px, cz - 24.85, 0.96]);
-    medPalmCoords.push([px + 3.4, cz - 25.95, 1.04]);
+    if (Math.abs(px) > avenueHalfWidth + 0.5) medPalmCoords.push([px, cz - 24.85, 0.96]);
+    const offsetX = px + 3.4;
+    if (Math.abs(offsetX) > avenueHalfWidth + 0.5) {
+      medPalmCoords.push([offsetX, getBayCurveOffsetZ(offsetX) - 25.95, 1.04]);
+    }
   }
   const medTrunks = new THREE.InstancedMesh(medTrunkGeo, medTrunkMat, medPalmCoords.length);
   const medCanopies = new THREE.InstancedMesh(medCanopyGeo, medCanopyMat, medPalmCoords.length);
@@ -664,7 +676,13 @@ export function buildCoastalSceneryRig(
   for (let lx = -58; lx <= 82; lx += 11) {
     const cz = getBayCurveOffsetZ(lx);
     rLampCoords.push([lx, cz - 17.8]);
-    rLampCoords.push([lx + 5.5, cz - 32.9]);
+    const inlandX = lx + 5.5;
+    if (Math.abs(inlandX) > avenueHalfWidth + 0.8) {
+      rLampCoords.push([inlandX, getBayCurveOffsetZ(inlandX) - 32.9]);
+    }
+  }
+  for (const z of [-41, -51, -61]) {
+    rLampCoords.push([-9.7, z], [9.7, z - 1.4]);
   }
   const rLampPosts = new THREE.InstancedMesh(rLampPostGeo, rLampPostMat, rLampCoords.length);
   const rLampBulbs = new THREE.InstancedMesh(rLampBulbGeo, rLampBulbMat, rLampCoords.length);
@@ -688,8 +706,10 @@ export function buildCoastalSceneryRig(
     rLampPosts.setMatrixAt(idx, dummy.matrix);
     rLampBulbs.setMatrixAt(idx, dummy.matrix);
 
-    const poolZ = lz < -25 ? lz + 2.1 : lz - 2.1;
-    dummy.position.set(lx, 0.305, poolZ);
+    const avenueLamp = Math.abs(lx) === 9.7 && lz < -38;
+    const poolX = avenueLamp ? lx * 0.74 : lx;
+    const poolZ = avenueLamp ? lz : lz < -25 ? lz + 2.1 : lz - 2.1;
+    dummy.position.set(poolX, avenueLamp ? 0.365 : 0.305, poolZ);
     dummy.updateMatrix();
     lightPools.setMatrixAt(idx, dummy.matrix);
   });
@@ -705,7 +725,7 @@ export function buildCoastalSceneryRig(
   const shelterFrameMat = trackMat(
     new THREE.MeshStandardMaterial({ color: '#c4cdd6', roughness: 0.4, metalness: 0.6 }),
   );
-  for (const bx of [-16, 15, 45]) {
+  for (const bx of [26, 45]) {
     const bz = getBayCurveOffsetZ(bx) - 17.3;
     const rot = -Math.atan(getBayCurveSlope(bx));
     const sGroup = new THREE.Group();

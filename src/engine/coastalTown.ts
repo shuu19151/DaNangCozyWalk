@@ -1,3 +1,4 @@
+import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ColliderAABB, QualityLevel, RegionBounds } from '../types/game';
@@ -299,7 +300,7 @@ export function generateCoastalLayout(
   }
 
   // Landscaped flower beds behind the 4 foreground promenade houses (z = -15.4, strictly non-colliding)
-  for (const fx of [-15.2, -9.2, -0.8, 7.6, 15.4]) {
+  for (const fx of [-46.8, -40.2, -33.4, -25.5]) {
     props.push({
       x: fx,
       z: -15.45,
@@ -518,7 +519,19 @@ export function generateCoastalLayout(
   // Ensure bounds parameter is acknowledged for shore height references if needed
   void bounds;
 
-  return { buildings, props, specials };
+  // Leave the avenue and the tower forecourts clear of generated storefronts.
+  const isHotelFrontage = (x: number) => EAST_SEA_PARK.coastalHotels.some(
+    (hotel) => Math.abs(x - hotel.x) < hotel.width / 2 + 2,
+  );
+  const isShopRow = (x: number) => x > -50 && x < -19;
+  return {
+    buildings: buildings.filter((building) =>
+      building.side === 'land' ? Math.abs(building.x) >= 53 && !isHotelFrontage(building.x) : !isShopRow(building.x),
+    ),
+    props: props.filter((prop) => Math.abs(prop.x) >= EAST_SEA_PARK.avenueHalfWidth + 2.8 ||
+      prop.z > curveOffsetFn(prop.x) - 34.4),
+    specials: specials.filter((prop) => prop.kind !== 'flagpole' || !isShopRow(prop.x)),
+  };
 }
 
 // Footprint half-extents (local x, z) taken from the meshes built below. Tents & umbrellas block only
