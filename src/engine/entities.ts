@@ -178,6 +178,7 @@ export class PlayerEntity {
   public locatorVisible = true;
   public movementState: PlayerMovementState = 'WALKING';
   public waterDepth = 0;
+  public readonly worldFacing: { x: number; z: number };
 
   private readonly radius = 0.42;
   private readonly maxSpeed = WALK_SPEED;
@@ -201,6 +202,10 @@ export class PlayerEntity {
   ) {
     const sheet = createCharacterSpriteSheet('player', appearance);
     this.actor = createActor('player', sheet, textures.contactShadow, x, z, facing, bounds);
+    this.worldFacing = {
+      x: facing === 'right' ? 1 : facing === 'left' ? -1 : 0,
+      z: facing === 'down' ? 1 : facing === 'up' ? -1 : 0,
+    };
     this.locatorVisible = initialLocatorVisible;
     this.visualY = this.actor.y;
     this.cameraFocusY = this.actor.y;
@@ -237,6 +242,11 @@ export class PlayerEntity {
     this.locatorMesh = new THREE.Mesh(locGeo, this.locatorMaterial);
     this.locatorMesh.renderOrder = 999;
     this.locatorMesh.visible = this.locatorVisible;
+  }
+
+  public canOccupy(x: number, z: number, bounds: RegionBounds, colliders: ColliderAABB[]): boolean {
+    const resolved = resolveMovementWithCollisions(x, z, 0, 0, this.radius, colliders, bounds, true);
+    return Math.hypot(resolved.x - x, resolved.z - z) < 0.001;
   }
 
   public setAppearance(appearance: PlayerAppearance) {
@@ -325,6 +335,8 @@ export class PlayerEntity {
       this.actor.z = next.z;
       this.actor.walkDistance += movedDist;
 
+      this.worldFacing.x = this.actor.vx / speed;
+      this.worldFacing.z = this.actor.vz / speed;
       this.actor.facing = worldVelocityToScreenDirection(
         this.actor.vx,
         this.actor.vz,

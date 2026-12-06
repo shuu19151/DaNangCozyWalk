@@ -1,3 +1,4 @@
+import { Map as MapIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { GameHudSnapshot } from '../types/game';
 
@@ -9,6 +10,7 @@ interface HudOverlayProps {
   onToggleMute: () => void;
   onOpenTutorial: () => void;
   onOpenPause: () => void;
+  onOpenMap: () => void;
   onInteract: () => void;
   onJoystickMove: (x: number, y: number) => void;
 }
@@ -21,6 +23,7 @@ export function HudOverlay({
   onToggleMute,
   onOpenTutorial,
   onOpenPause,
+  onOpenMap,
   onInteract,
   onJoystickMove,
 }: HudOverlayProps) {
@@ -80,7 +83,7 @@ export function HudOverlay({
       </div>
 
       {/* Top-right compact utility icon cluster */}
-      <div className="absolute top-3 right-3 sm:top-4 sm:right-4 flex items-center gap-2 pointer-events-auto">
+      <div className="absolute top-[76px] right-3 sm:top-4 sm:right-4 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
         <button
           type="button"
           tabIndex={-1}
@@ -110,8 +113,8 @@ export function HudOverlay({
         <button
           type="button"
           tabIndex={-1}
-          aria-label={muted ? 'Bật âm thanh (M)' : 'Tắt âm thanh (M)'}
-          title={muted ? 'Bật tiếng (M)' : 'Tắt tiếng (M)'}
+          aria-label={muted ? 'Bật âm thanh (V)' : 'Tắt âm thanh (V)'}
+          title={muted ? 'Bật tiếng (V)' : 'Tắt tiếng (V)'}
           onClick={(e) => {
             e.currentTarget.blur();
             onToggleMute();
@@ -136,6 +139,15 @@ export function HudOverlay({
               />
             )}
           </svg>
+        </button>
+        <button
+          type="button"
+          aria-label="Mở bản đồ (M)"
+          title="Bản đồ (M)"
+          onClick={onOpenMap}
+          className="hd2d-btn w-9 h-9 rounded-sm flex items-center justify-center cursor-pointer"
+        >
+          <MapIcon size={19} aria-hidden="true" />
         </button>
         <button
           type="button"

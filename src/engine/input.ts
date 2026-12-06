@@ -9,8 +9,10 @@ export class InputManager {
   private joystickX = 0;
   private joystickY = 0;
   private wheelDelta = 0;
+  private suspended = false;
 
   private readonly handleKeyDown = (e: KeyboardEvent) => {
+    if (this.suspended) return;
     const code = e.code;
     if (
       code === 'ArrowUp' ||
@@ -42,7 +44,7 @@ export class InputManager {
   };
 
   private readonly handleWheel = (e: WheelEvent) => {
-    this.wheelDelta += e.deltaY;
+    if (!this.suspended) this.wheelDelta += e.deltaY;
   };
 
   constructor(private readonly wheelTarget: HTMLElement | Window = window) {
@@ -55,11 +57,17 @@ export class InputManager {
     });
   }
 
+  public setSuspended(suspended: boolean) {
+    this.suspended = suspended;
+    this.clearAll();
+  }
+
   public clearAll() {
     this.heldKeys.clear();
     this.justPressedKeys.clear();
     this.joystickX = 0;
     this.joystickY = 0;
+    this.wheelDelta = 0;
   }
 
   public setVirtualJoystick(x: number, y: number) {

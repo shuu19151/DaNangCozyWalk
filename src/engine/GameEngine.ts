@@ -7,6 +7,7 @@ import type {
   GamePhase,
   InteractableInfo,
   PlayerAppearance,
+  PlayerWorldPose,
   QualityLevel,
   RegionDefinition,
 } from '../types/game';
@@ -33,6 +34,7 @@ import { buildRegionWorld, type BuiltWorld } from './worldBuilder';
 export interface EngineCallbacks {
   onPhaseChange: (phase: GamePhase) => void;
   onHudUpdate: (snapshot: GameHudSnapshot) => void;
+  onPlayerPose?: (pose: PlayerWorldPose) => void;
   onDialogueChange: (dialogue: DialogueState | null) => void;
   onMuteChange: (muted: boolean) => void;
   onCameraDistanceChange?: (distance: number) => void;
@@ -83,6 +85,7 @@ export class GameEngine {
   private clock = new THREE.Clock();
   private elapsed = 0;
   private hudTimer = 0;
+  private worldSuspended = false;
 
   // Pre-allocated scratch math objects (zero GC in loop)
   private readonly _projVec = new THREE.Vector3();
@@ -297,7 +300,7 @@ export class GameEngine {
     document.body.dataset.state = nextPhase;
 
     if (nextPhase === 'playing') {
-      this.audio.setPaused(false);
+      this.audio.setPaused(this.worldSuspended);
       this.input.clearAll();
       if (prev === 'title') {
         this.cameraRig.resetAfterTitle(
@@ -307,6 +310,7 @@ export class GameEngine {
         );
       }
       this.pushHudSnapshot();
+      this.publishPlayerPose();
     } else if (nextPhase === 'paused') {
       this.audio.setPaused(true);
       this.input.clearAll();
@@ -319,6 +323,18 @@ export class GameEngine {
       this.input.clearAll();
     }
     this.callbacks.onPhaseChange(nextPhase);
+  }
+
+  public setWorldSuspended(suspended: boolean) {
+    if (this.worldSuspended === suspended) return;
+    this.worldSuspended = suspended;
+    this.input.setSuspended(suspended);
+    this.audio.setPaused(suspended || this.phase === 'paused');
+    if (suspended) this.publishPlayerPose();
+  }
+
+  public canPlayerOccupy(regionId: string, x: number, z: number): boolean {
+    return this.region.id !== regionId || this.player.canOccupy(x, z, this.region.bounds, this.world.colliders);
   }
 
   public setQuality(q: QualityLevel) {
@@ -687,11 +703,16 @@ export class GameEngine {
     const rawDt = this.clock.getDelta();
     const dt = Math.min(rawDt, 0.05);
 
+    if (this.worldSuspended) {
+      this.frameId = requestAnimationFrame(this.tick);
+      return;
+    }
+
     // Handle global shortcut inputs
-    if (this.input.consumeAnyJustPressed(['KeyM'])) {
+    if (this.input.consumeJustPressed('KeyV')) {
       this.toggleMute();
     }
-    if (this.input.consumeAnyJustPressed(['KeyL']) && this.phase !== 'title') {
+    if (this.phase !== 'title' && this.input.consumeJustPressed('KeyL')) {
       this.toggleLocator();
       this.audio.playUiChime(this.locatorVisible);
     }
@@ -710,7 +731,7 @@ export class GameEngine {
       }
     }
 
-    if (this.phase !== 'paused') {
+    if (this.phase === 'playing' || this.phase === 'title') {
       this.elapsed += dt;
       this.updateSimulation(dt);
     }
@@ -965,7 +986,17 @@ export class GameEngine {
     if (this.hudTimer >= 0.08) {
       this.hudTimer = 0;
       this.pushHudSnapshot(nearby);
+      this.publishPlayerPose();
     }
+  }
+
+  private publishPlayerPose() {
+    const { x, y, z } = this.player.actor;
+    const facing = this.player.worldFacing;
+    this.callbacks.onPlayerPose?.({
+      regionId: this.region.id, regionName: this.region.name,
+      x, y, z, facingX: facing.x, facingZ: facing.z,
+    });
   }
 
   private pushHudSnapshot(precomputedNearby?: InteractableInfo | null) {

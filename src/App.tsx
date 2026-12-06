@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CameraDebugPanel } from './components/CameraDebugPanel';
 import { DialogueBox } from './components/DialogueBox';
 import { HudOverlay } from './components/HudOverlay';
+import { WorldMap } from './components/WorldMap';
+import { mapToWorld, playableRegionAt } from './data/worldMap';
+import { loadWorldMap, saveWorldMap } from './data/worldMapSave';
+import { discoverLandmarks, getWorldMapPlayer, type WorldMapPlayer } from './data/worldMapState';
 import { PauseModal } from './components/PauseModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TutorialModal } from './components/TutorialModal';
@@ -166,6 +170,9 @@ export default function App() {
   const [volume, setVolume] = useState<number>(0.65);
   const [muted, setMuted] = useState<boolean>(false);
   const [hud, setHud] = useState<GameHudSnapshot>(INITIAL_HUD);
+  const [mapProgress, setMapProgress] = useState(loadWorldMap);
+  const [mapPlayer, setMapPlayer] = useState<WorldMapPlayer | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
   const [dialogue, setDialogue] = useState<DialogueState | null>(null);
   const [showTutorial, setShowTutorial] = useState<boolean>(false);
   const [showCameraDebug, setShowCameraDebug] = useState<boolean>(false);
@@ -198,7 +205,11 @@ export default function App() {
       'low',
       {
         onPhaseChange: (next) => setPhase(next),
-        onHudUpdate: (snapshot) => setHud(snapshot),
+        onHudUpdate: setHud,
+        onPlayerPose: (pose) => {
+          setMapPlayer(getWorldMapPlayer(pose));
+          setMapProgress((current) => discoverLandmarks(current, pose));
+        },
         onDialogueChange: (d) => setDialogue(d),
         onMuteChange: (m) => setMuted(m),
         onCameraDistanceChange: (dist) => {
@@ -236,16 +247,32 @@ export default function App() {
     };
   }, []);
 
+  const changeMapVisibility = useCallback((open: boolean) => {
+    if (open && (phase !== 'playing' || showTutorial)) return;
+    engineRef.current?.setWorldSuspended(open);
+    setMapOpen(open);
+  }, [phase, showTutorial]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'F2') {
+      const mapKey = e.code === 'KeyM';
+      if ((mapOpen && (mapKey || e.code === 'Escape')) ||
+          (phase === 'playing' && !showTutorial && mapKey)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) changeMapVisibility(!mapOpen);
+        return;
+      }
+      if (e.code === 'F2' && !mapOpen) {
         e.preventDefault();
         setShowCameraDebug((prev) => !prev);
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [changeMapVisibility, mapOpen, phase, showTutorial]);
+
+  useEffect(() => { saveWorldMap(mapProgress); }, [mapProgress]);
 
   const handleCameraTuningChange = useCallback((next: CameraTuning) => {
     setCameraTuning(next);
@@ -336,7 +363,7 @@ export default function App() {
         />
       )}
 
-      {phase === 'playing' && (
+      {phase === 'playing' && !mapOpen && (
         <HudOverlay
           hud={hud}
           muted={muted}
@@ -345,12 +372,13 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onOpenTutorial={() => setShowTutorial(true)}
           onOpenPause={() => engineRef.current?.setPhase('paused')}
+          onOpenMap={() => changeMapVisibility(true)}
           onInteract={() => engineRef.current?.triggerInteract()}
           onJoystickMove={(x, y) => engineRef.current?.setVirtualJoystick(x, y)}
         />
       )}
 
-      {showCameraDebug && (
+      {showCameraDebug && !mapOpen && (
         <CameraDebugPanel
           tuning={cameraTuning}
           onChange={handleCameraTuningChange}
@@ -359,11 +387,25 @@ export default function App() {
         />
       )}
 
-      {phase === 'playing' && dialogue && (
+      {phase === 'playing' && !mapOpen && dialogue && (
         <DialogueBox
           dialogue={dialogue}
           onAdvance={() => engineRef.current?.triggerInteract()}
           onClose={() => engineRef.current?.closeDialogue()}
+        />
+      )}
+
+      {mapOpen && mapPlayer && (
+        <WorldMap
+          player={mapPlayer}
+          progress={mapProgress}
+          isWaypointClear={(point) => {
+            const regionId = playableRegionAt(point);
+            const position = regionId && mapToWorld(regionId, point);
+            return Boolean(regionId && position && engineRef.current?.canPlayerOccupy(regionId, position.x, position.z));
+          }}
+          onWaypoint={(waypoint) => setMapProgress((current) => ({ ...current, waypoint }))}
+          onClose={() => changeMapVisibility(false)}
         />
       )}
 

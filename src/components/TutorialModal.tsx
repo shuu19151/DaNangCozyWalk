@@ -43,6 +43,12 @@ export function TutorialModal({ onClose }: TutorialModalProps) {
             </span>
             <span>Mở menu tạm dừng để chỉnh âm lượng và chất lượng đồ họa.</span>
           </li>
+          <li className="flex items-start gap-3">
+            <span className="px-2 py-0.5 rounded-[2px] bg-[#1c3863] border border-[#d4af37] text-xs font-bold text-[#ffe28c] shrink-0">
+              M
+            </span>
+            <span>Mở bản đồ Đà Nẵng để xem vị trí và đánh dấu một điểm đến.</span>
+          </li>
         </ul>
 
         <div className="flex justify-end">

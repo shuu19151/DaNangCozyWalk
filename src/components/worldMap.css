@@ -1,0 +1,215 @@
+.world-map-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(1130px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border: 1px solid #927648;
+  border-radius: 9px;
+  color: #f1e4c4;
+  background: #152228;
+  box-shadow: 0 20px 70px #071113b5, inset 0 0 0 3px #253338;
+  font-family: system-ui, sans-serif;
+  touch-action: pan-y;
+}
+
+.world-map-dialog::backdrop {
+  background: #081318c9;
+}
+
+.world-map-frame {
+  padding: clamp(12px, 2vw, 22px);
+}
+
+.world-map-header, .world-map-title, .world-map-footer {
+  display: flex;
+  align-items: center;
+}
+
+.world-map-header {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.world-map-title {
+  gap: 10px;
+  color: #e5c784;
+}
+
+.world-map-title h1 {
+  margin: 0;
+  font: 700 clamp(25px, 3vw, 34px)/1 "Pixelify Sans", system-ui, sans-serif;
+  color: #fff0cf;
+}
+
+.world-map-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 222px;
+  gap: 16px;
+}
+
+.world-map-field {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #47666c;
+  border-radius: 5px;
+  background: #225669;
+}
+
+.world-map-viewport {
+  height: clamp(315px, 68dvh, 720px);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.world-map-viewport:active { cursor: grabbing; }
+.world-map-viewport.is-placing { cursor: crosshair; }
+.world-map-viewport > svg { display: block; width: 100%; height: 100%; overflow: hidden; }
+
+.world-map-tools {
+  position: absolute;
+  top: 12px;
+}
+
+.world-map-tools { right: 12px; display: grid; gap: 5px; }
+
+.world-map-icon {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  padding: 0;
+  color: #fff0cd;
+  background: #1d343b;
+  border: 1px solid #9d8860;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.world-map-icon:hover, .world-map-icon:focus-visible {
+  background: #375458;
+  border-color: #f3d997;
+}
+
+.world-map-icon:disabled { opacity: .4; cursor: default; }
+
+.world-map-landmark { cursor: pointer; outline: none; }
+.world-map-landmark-inactive { pointer-events: none; }
+
+.world-map-landmark-target {
+  fill: transparent;
+  stroke: transparent;
+  stroke-width: 2px;
+}
+
+.world-map-landmark:hover .world-map-landmark-target,
+.world-map-landmark:focus-visible .world-map-landmark-target,
+.world-map-landmark[aria-pressed="true"] .world-map-landmark-target {
+  fill: #ffdb8222;
+  stroke: #ffe1a0;
+}
+
+.world-map-details {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.world-map-current {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  background: #243941;
+  border: 1px solid #547784;
+  border-radius: 5px;
+}
+
+.world-map-current-dot {
+  flex: none;
+  border-radius: 50%;
+  width: 11px;
+  height: 11px;
+  margin-top: 4px;
+  background: #42baf3;
+  border: 1px solid #dbf6ff;
+  box-shadow: 0 0 0 3px #42baf338;
+}
+
+.world-map-current div { display: grid; gap: 3px; }
+.world-map-current span:not(.world-map-current-dot) { color: #c8e5e9; font-size: 12px; }
+.world-map-current strong { color: #fff0ca; font-size: 15px; }
+
+.world-map-landmark-details {
+  padding: 12px;
+  background: #1e2f31;
+  border: 1px solid #3c514c;
+  border-radius: 5px;
+}
+
+.world-map-landmark-details h2 { margin: 0 0 5px; font-size: 15px; }
+.world-map-landmark-details p { margin: 7px 0 0; color: #ddd1b4; font-size: 13px; line-height: 1.45; }
+.world-map-landmark-details .world-map-status { color: #f0cd8a; font-size: 11px; margin: 0; }
+
+.world-map-legend { display: grid; gap: 7px; color: #d6ccb2; font-size: 12px; }
+.world-map-legend span { display: flex; align-items: center; gap: 8px; }
+.world-map-legend i { width: 10px; height: 10px; display: inline-block; border-radius: 2px; }
+.legend-open { background: #a8bb7e; border: 1px solid #edda9b; }
+.legend-locked { background: #65716a; border: 1px solid #929e89; }
+.legend-waypoint { background: #f5b75c; transform: scale(.8) rotate(45deg); }
+
+.world-map-waypoint-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.world-map-waypoint-actions .hd2d-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.world-map-waypoint-actions .hd2d-btn[aria-pressed="true"] { background: #45563b; }
+
+.world-map-remove {
+  border: 0;
+  padding: 3px;
+  text-decoration: underline;
+  color: #f2cd93;
+  background: none;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.world-map-notice { margin: 0; color: #eed8ac; font-size: 12px; }
+.world-map-notice:empty { display: none; }
+
+.world-map-footer {
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  color: #c8c3ac;
+  font-size: 12px;
+}
+
+.world-map-footer kbd {
+  border: 1px solid #566565;
+  border-radius: 3px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  color: #eadfbd;
+}
+
+@media (max-width: 720px) {
+  .world-map-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+  .world-map-content { grid-template-columns: 1fr; gap: 10px; }
+  .world-map-viewport { height: clamp(260px, 55dvh, 480px); }
+  .world-map-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 9px; }
+  .world-map-landmark-details, .world-map-notice { grid-column: 1 / -1; }
+  .world-map-current { padding: 8px; }
+  .world-map-legend { font-size: 11px; }
+}

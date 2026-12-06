@@ -170,6 +170,16 @@ export interface DialogueState {
   isCompanion?: boolean;
 }
 
+export interface PlayerWorldPose {
+  regionId: string;
+  regionName: string;
+  x: number;
+  y: number;
+  z: number;
+  facingX: number;
+  facingZ: number;
+}
+
 export interface GameHudSnapshot {
   regionName: string;
   regionSubtitle: string;
