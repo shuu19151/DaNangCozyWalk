@@ -1,8 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { QualityLevel, RegionBounds } from '../types/game';
-import { computeDuskFactor, type DayCycleSample } from './math';
-import type { ProceduralTextureSet } from './textures';
+import { computeDuskFactor, hash2, type DayCycleSample } from './math';
+import {
+  createPixelCanvas,
+  makeCrispTexture,
+  setSandWorldUVs,
+  type ProceduralTextureSet,
+} from './textures';
 import { buildDistantSkylineRig } from './skyline';
 import { buildCoastalTownRig } from './coastalTown';
 import { buildFarHorizonRig } from './farHorizon';
@@ -30,40 +35,6 @@ export function getBayCurveSlope(x: number): number {
 
 const sceneryTexCache = new Map<string, THREE.CanvasTexture>();
 
-function createCanvas(w: number, h: number): {
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
-} {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
-  return { canvas, ctx };
-}
-
-function toNearestTex(
-  canvas: HTMLCanvasElement,
-  repeatX = 1,
-  repeatY = 1,
-): THREE.CanvasTexture {
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = repeatX > 1 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-  tex.wrapT = repeatY > 1 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function hash2(x: number, y: number, seed = 42): number {
-  const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
-  return n - Math.floor(n);
-}
-
 function getMountainLayerTexture(layer: 0 | 1 | 2 | 3): THREE.CanvasTexture {
   const key = `mtn-layer-${layer}`;
   const existing = sceneryTexCache.get(key);
@@ -71,7 +42,7 @@ function getMountainLayerTexture(layer: 0 | 1 | 2 | 3): THREE.CanvasTexture {
 
   const w = 320;
   const h = 96;
-  const { canvas, ctx } = createCanvas(w, h);
+  const { canvas, ctx } = createPixelCanvas(w, h);
 
   // Atmospheric perspective palette: dark forest near layer -> misty blue-gray -> pale horizon blue
   const palettes: Record<
@@ -123,7 +94,7 @@ function getMountainLayerTexture(layer: 0 | 1 | 2 | 3): THREE.CanvasTexture {
     }
   }
 
-  const tex = toNearestTex(canvas, 1, 1);
+  const tex = makeCrispTexture(canvas, 1, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -133,7 +104,7 @@ function getMountainMistTexture(): THREE.CanvasTexture {
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(64, 16);
+  const { canvas, ctx } = createPixelCanvas(64, 16);
   for (let y = 0; y < 16; y++) {
     const vFade = Math.sin((y / 15) * Math.PI);
     for (let x = 0; x < 64; x++) {
@@ -145,7 +116,7 @@ function getMountainMistTexture(): THREE.CanvasTexture {
       }
     }
   }
-  const tex = toNearestTex(canvas, 2, 1);
+  const tex = makeCrispTexture(canvas, 2, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -155,7 +126,7 @@ function getSummitWispTexture(): THREE.CanvasTexture {
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(48, 12);
+  const { canvas, ctx } = createPixelCanvas(48, 12);
   for (let y = 2; y < 10; y++) {
     for (let x = 4; x < 44; x++) {
       const dx = (x - 24) / 20;
@@ -167,7 +138,7 @@ function getSummitWispTexture(): THREE.CanvasTexture {
       }
     }
   }
-  const tex = toNearestTex(canvas, 1, 1);
+  const tex = makeCrispTexture(canvas, 1, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -177,7 +148,7 @@ function getLadyBuddhaTexture(): THREE.CanvasTexture {
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(20, 44);
+  const { canvas, ctx } = createPixelCanvas(20, 44);
   // Subtle halo glow behind statue
   const grad = ctx.createRadialGradient(10, 18, 2, 10, 20, 12);
   grad.addColorStop(0, 'rgba(255, 252, 240, 0.42)');
@@ -202,7 +173,7 @@ function getLadyBuddhaTexture(): THREE.CanvasTexture {
   ctx.fillRect(8, 9, 4, 6);
   ctx.fillRect(9, 6, 2, 3);
 
-  const tex = toNearestTex(canvas, 1, 1);
+  const tex = makeCrispTexture(canvas, 1, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -213,7 +184,7 @@ function getAsphaltRoadTexture(): THREE.CanvasTexture {
   if (existing) return existing;
 
   // One 2-lane carriageway tile (width X = 32 repeated along road, depth V = 32 across road)
-  const { canvas, ctx } = createCanvas(32, 32);
+  const { canvas, ctx } = createPixelCanvas(32, 32);
   for (let y = 0; y < 32; y++) {
     for (let x = 0; x < 32; x++) {
       const n = hash2(x, y, 303);
@@ -232,7 +203,7 @@ function getAsphaltRoadTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#d8dee6';
   ctx.fillRect(0, 29, 32, 1);
 
-  const tex = toNearestTex(canvas, 28, 1);
+  const tex = makeCrispTexture(canvas, 28, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -242,13 +213,13 @@ function getCrosswalkTexture(): THREE.CanvasTexture {
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(16, 32);
+  const { canvas, ctx } = createPixelCanvas(16, 32);
   ctx.clearRect(0, 0, 16, 32);
   ctx.fillStyle = '#eef2f7';
   for (let y = 2; y < 30; y += 5) {
     ctx.fillRect(2, y, 12, 3);
   }
-  const tex = toNearestTex(canvas, 1, 1);
+  const tex = makeCrispTexture(canvas, 1, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -258,7 +229,7 @@ function getSidewalkTexture(): THREE.CanvasTexture {
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(16, 16);
+  const { canvas, ctx } = createPixelCanvas(16, 16);
   ctx.fillStyle = '#999286';
   ctx.fillRect(0, 0, 16, 16);
   for (let r = 0; r < 2; r++) {
@@ -267,7 +238,7 @@ function getSidewalkTexture(): THREE.CanvasTexture {
       ctx.fillRect(c * 8 + 1, r * 8 + 1, 6, 6);
     }
   }
-  const tex = toNearestTex(canvas, 44, 1);
+  const tex = makeCrispTexture(canvas, 44, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -277,7 +248,7 @@ function getBeachTentTexture(variant: 'blue' | 'green'): THREE.CanvasTexture {
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(16, 16);
+  const { canvas, ctx } = createPixelCanvas(16, 16);
   const c1 = variant === 'blue' ? '#2c7eb5' : '#2f8a68';
   const c2 = '#f2ece1';
   for (let y = 0; y < 16; y++) {
@@ -286,7 +257,7 @@ function getBeachTentTexture(variant: 'blue' | 'green'): THREE.CanvasTexture {
       ctx.fillRect(x, y, 1, 1);
     }
   }
-  const tex = toNearestTex(canvas, 1, 1);
+  const tex = makeCrispTexture(canvas, 1, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -296,7 +267,7 @@ function getStrawUmbrellaTexture(): THREE.CanvasTexture {
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(16, 16);
+  const { canvas, ctx } = createPixelCanvas(16, 16);
   for (let y = 0; y < 16; y++) {
     for (let x = 0; x < 16; x++) {
       const n = hash2(x, y, 505);
@@ -304,7 +275,7 @@ function getStrawUmbrellaTexture(): THREE.CanvasTexture {
       ctx.fillRect(x, y, 1, 1);
     }
   }
-  const tex = toNearestTex(canvas, 2, 1);
+  const tex = makeCrispTexture(canvas, 2, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -314,14 +285,14 @@ function getLightPoolTexture(): THREE.CanvasTexture {
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(32, 32);
+  const { canvas, ctx } = createPixelCanvas(32, 32);
   const g = ctx.createRadialGradient(16, 16, 2, 16, 16, 15);
   g.addColorStop(0, 'rgba(255, 205, 112, 0.72)');
   g.addColorStop(0.5, 'rgba(255, 178, 74, 0.30)');
   g.addColorStop(1, 'rgba(255, 165, 60, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 32, 32);
-  const tex = toNearestTex(canvas, 1, 1);
+  const tex = makeCrispTexture(canvas, 1, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -331,7 +302,7 @@ function getMotoSpriteTexture(variant: 0 | 1 | 2): THREE.CanvasTexture {
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(24, 20);
+  const { canvas, ctx } = createPixelCanvas(24, 20);
   const jacket = variant === 0 ? '#2b82b8' : variant === 1 ? '#d45842' : '#4a9e67';
   const bike = variant === 0 ? '#222833' : variant === 1 ? '#8a2b2b' : '#d4d8e0';
   const hasPassenger = variant !== 2;
@@ -371,7 +342,7 @@ function getMotoSpriteTexture(variant: 0 | 1 | 2): THREE.CanvasTexture {
     ctx.fillRect(6, 2, 4, 2);
   }
 
-  const tex = toNearestTex(canvas, 1, 1);
+  const tex = makeCrispTexture(canvas, 1, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -381,7 +352,7 @@ function getCycloSpriteTexture(): THREE.CanvasTexture {
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(28, 22);
+  const { canvas, ctx } = createPixelCanvas(28, 22);
   // 3 wheels
   ctx.fillStyle = '#1d2026';
   ctx.fillRect(3, 15, 5, 5);
@@ -398,7 +369,7 @@ function getCycloSpriteTexture(): THREE.CanvasTexture {
   ctx.fillRect(4, 4, 7, 2);
   ctx.fillRect(6, 3, 3, 1);
 
-  const tex = toNearestTex(canvas, 1, 1);
+  const tex = makeCrispTexture(canvas, 1, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -408,7 +379,7 @@ function getBeachgoerTexture(variant: 0 | 1 | 2): THREE.CanvasTexture {
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(16, 24);
+  const { canvas, ctx } = createPixelCanvas(16, 24);
   const topCol = variant === 0 ? '#e86a56' : variant === 1 ? '#3ba8b8' : '#f2c85b';
   const hatCol = variant === 0 ? '#f0dfbd' : '#d6b26f';
   ctx.fillStyle = hatCol;
@@ -422,7 +393,7 @@ function getBeachgoerTexture(variant: 0 | 1 | 2): THREE.CanvasTexture {
   ctx.fillRect(6, 16, 2, 6);
   ctx.fillRect(9, 16, 2, 6);
 
-  const tex = toNearestTex(canvas, 1, 1);
+  const tex = makeCrispTexture(canvas, 1, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -572,7 +543,15 @@ export function buildCoastalSceneryRig(
       metalness: 0.03,
     }),
   );
-  const farPromGeo = trackGeo(createCurvedStripGeometry(22, 98, 20, -16.2, bounds.promenadeZEnd, 0.24, 18));
+  const farPromGeo = trackGeo(createCurvedStripGeometry(22, 98, 20, -16.2, bounds.promenadeZEnd, 0.24));
+  // Same paver size as the straight promenade box (118 wide from x=-95.5, 11 deep), rows following the bay curve
+  const farPromPos = farPromGeo.attributes.position;
+  const farPromUv = farPromGeo.attributes.uv;
+  for (let i = 0; i < farPromPos.count; i++) {
+    const x = farPromPos.getX(i);
+    const zAlongCurve = farPromPos.getZ(i) - getBayCurveOffsetZ(x);
+    farPromUv.setXY(i, (x + 95.5) / 118, (bounds.promenadeZEnd - zAlongCurve) / 11);
+  }
   const farCurbGeo = trackGeo(createCurvedStripGeometry(22, 98, 20, bounds.promenadeZEnd - 0.11, bounds.promenadeZEnd + 0.23, 0.28, 1));
 
   group.add(
@@ -893,6 +872,7 @@ export function buildCoastalSceneryRig(
     farBeachPos.setY(i, 0.14 - t * 0.18);
   }
   farBeachGeo.computeVertexNormals();
+  setSandWorldUVs(farBeachGeo);
   const farSandMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: textures.sand,

@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { QualityLevel, RegionBounds } from '../types/game';
-import type { DayCycleSample } from './math';
-import type { ProceduralTextureSet } from './textures';
+import type { ColliderAABB, QualityLevel, RegionBounds } from '../types/game';
+import { mulberry32, type DayCycleSample } from './math';
+import {
+  createPixelCanvas,
+  makeCrispTexture,
+  type ProceduralTextureSet,
+} from './textures';
 
 export type ShopHouseVariant =
   | 'seafood'
@@ -93,17 +97,6 @@ export interface CoastalLayout {
   buildings: CoastalBuildingPlacement[];
   props: CoastalPropPlacement[];
   specials: CoastalSpecialPlacement[];
-}
-
-export function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 export function getChunkIndexForX(x: number): number {
@@ -528,35 +521,44 @@ export function generateCoastalLayout(
   return { buildings, props, specials };
 }
 
+// Footprint half-extents (local x, z) taken from the meshes built below. Tents & umbrellas block only
+// at the pole so the player can walk under the canopy. Kinds not listed are never placed on reachable sand.
+const PROP_HALF_EXTENTS: Partial<Record<CoastalPropPlacement['kind'], [number, number]>> = {
+  blueTent: [0.2, 0.2],
+  greenTent: [0.2, 0.2],
+  strawUmbrella: [0.2, 0.2],
+  lounger: [0.38, 0.83],
+  thung: [1.0, 1.0],
+};
+const SPECIAL_HALF_EXTENTS: Partial<Record<CoastalSpecialPlacement['kind'], [number, number]>> = {
+  lifeguardTower: [0.88, 0.88],
+  volleyball: [2.05, 0.12],
+  kayakRack: [1.15, 0.25],
+  drinkShack: [1.2, 0.9],
+};
+
+/** Colliders for coastal layout props whose centre lies inside the playable bounds. */
+export function getCoastalLayoutColliders(layout: CoastalLayout, bounds: RegionBounds): ColliderAABB[] {
+  const colliders: ColliderAABB[] = [];
+  const add = (id: string, x: number, z: number, rotY: number, half: [number, number] | undefined, scale = 1) => {
+    if (!half) return;
+    if (x < bounds.playableMinX || x > bounds.playableMaxX || z < bounds.playableMinZ || z > bounds.playableMaxZ) return;
+    const c = Math.abs(Math.cos(rotY));
+    const s = Math.abs(Math.sin(rotY));
+    const ex = (c * half[0] + s * half[1]) * scale;
+    const ez = (s * half[0] + c * half[1]) * scale;
+    colliders.push({ id, minX: x - ex, maxX: x + ex, minZ: z - ez, maxZ: z + ez, tag: 'prop' });
+  };
+  layout.props.forEach((p, i) => add(`coast-${p.kind}-${i}`, p.x, p.z, p.rotY, PROP_HALF_EXTENTS[p.kind], p.scale));
+  layout.specials.forEach((sp, i) => add(`coast-${sp.kind}-${i}`, sp.x, sp.z, sp.rotY, SPECIAL_HALF_EXTENTS[sp.kind]));
+  return colliders;
+}
+
 // ============================================================================
 // Cached Pixel-Art Textures (Signboards Atlas + Far NPCs)
 // ============================================================================
 
 const townTexCache = new Map<string, THREE.CanvasTexture>();
-
-function createCanvas(w: number, h: number): {
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
-} {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
-  return { canvas, ctx };
-}
-
-function toNearestTex(canvas: HTMLCanvasElement): THREE.CanvasTexture {
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
 
 /**
  * Generates a crisp pixel-art texture per Vietnamese signboard label.
@@ -567,7 +569,7 @@ function getSignboardTexture(label: SignLabelId): THREE.CanvasTexture {
   const existing = townTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(96, 28);
+  const { canvas, ctx } = createPixelCanvas(96, 28);
   const bgColors: Record<SignLabelId, { bg: string; border: string; fg: string }> = {
     'QUÁN HẢI SẢN': { bg: '#9e2b25', border: '#f5d276', fg: '#fff5d6' },
     'CÀ PHÊ MUỐI': { bg: '#3b2c22', border: '#e3ba76', fg: '#f9ebd2' },
@@ -593,7 +595,7 @@ function getSignboardTexture(label: SignLabelId): THREE.CanvasTexture {
   ctx.textBaseline = 'middle';
   ctx.fillText(label, 48, 15);
 
-  const tex = toNearestTex(canvas);
+  const tex = makeCrispTexture(canvas);
   townTexCache.set(key, tex);
   return tex;
 }
@@ -603,7 +605,7 @@ function getFarNpcTexture(variant: 0 | 1 | 2 | 3): THREE.CanvasTexture {
   const existing = townTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(16, 24);
+  const { canvas, ctx } = createPixelCanvas(16, 24);
   const shirt =
     variant === 0
       ? '#e86a56' // beachgoer
@@ -638,7 +640,7 @@ function getFarNpcTexture(variant: 0 | 1 | 2 | 3): THREE.CanvasTexture {
   ctx.fillRect(6, headY + (variant === 3 ? 9 : 11), 2, variant === 3 ? 4 : 6);
   ctx.fillRect(9, headY + (variant === 3 ? 9 : 11), 2, variant === 3 ? 4 : 6);
 
-  const tex = toNearestTex(canvas);
+  const tex = makeCrispTexture(canvas);
   townTexCache.set(key, tex);
   return tex;
 }
@@ -1219,14 +1221,14 @@ export function buildCoastalTownRig(
   group.add(lanternInst);
 
   const lightPoolCanvas = (() => {
-    const { canvas, ctx } = createCanvas(32, 32);
+    const { canvas, ctx } = createPixelCanvas(32, 32);
     const g = ctx.createRadialGradient(16, 16, 2, 16, 16, 15);
     g.addColorStop(0, 'rgba(255, 200, 110, 0.75)');
     g.addColorStop(0.55, 'rgba(255, 168, 70, 0.30)');
     g.addColorStop(1, 'rgba(255, 150, 50, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 32, 32);
-    return toNearestTex(canvas);
+    return makeCrispTexture(canvas);
   })();
   const terracePoolGeo = trackGeo(new THREE.PlaneGeometry(4.4, 4.4));
   terracePoolGeo.rotateX(-Math.PI / 2);
@@ -1265,34 +1267,34 @@ export function buildCoastalTownRig(
   poleGeo.translate(0, 0.81, 0);
 
   const tentTexBlue = (() => {
-    const { canvas, ctx } = createCanvas(16, 16);
+    const { canvas, ctx } = createPixelCanvas(16, 16);
     for (let y = 0; y < 16; y++) {
       for (let x = 0; x < 16; x++) {
         ctx.fillStyle = Math.floor(x / 4) % 2 === 0 ? '#2b7cb3' : '#f2ece1';
         ctx.fillRect(x, y, 1, 1);
       }
     }
-    return toNearestTex(canvas);
+    return makeCrispTexture(canvas);
   })();
   const tentTexGreen = (() => {
-    const { canvas, ctx } = createCanvas(16, 16);
+    const { canvas, ctx } = createPixelCanvas(16, 16);
     for (let y = 0; y < 16; y++) {
       for (let x = 0; x < 16; x++) {
         ctx.fillStyle = Math.floor(x / 4) % 2 === 0 ? '#2f8a68' : '#f2ece1';
         ctx.fillRect(x, y, 1, 1);
       }
     }
-    return toNearestTex(canvas);
+    return makeCrispTexture(canvas);
   })();
   const strawTex = (() => {
-    const { canvas, ctx } = createCanvas(16, 16);
+    const { canvas, ctx } = createPixelCanvas(16, 16);
     for (let y = 0; y < 16; y++) {
       for (let x = 0; x < 16; x++) {
         ctx.fillStyle = y > 13 ? '#7a592b' : (x + y) % 3 === 0 ? '#d4ab68' : '#ba8f4d';
         ctx.fillRect(x, y, 1, 1);
       }
     }
-    const t = toNearestTex(canvas);
+    const t = makeCrispTexture(canvas);
     t.wrapS = THREE.RepeatWrapping;
     t.repeat.set(2, 1);
     return t;

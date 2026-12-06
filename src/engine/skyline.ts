@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { QualityLevel } from '../types/game';
-import type { DayCycleSample } from './math';
+import { hash2, type DayCycleSample } from './math';
 
 export interface DistantTowerSpec {
   x: number;
@@ -30,11 +30,6 @@ export interface DistantSkylineRig {
 }
 
 const skylineTexCache = new Map<string, THREE.CanvasTexture>();
-
-function hash2(x: number, y: number, seed: number): number {
-  const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
-  return n - Math.floor(n);
-}
 
 /**
  * Generates crisp architectural pixel-art facade + night window-mask textures.

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { hash2 } from './math';
 
-function createPixelCanvas(w: number, h: number): {
+export function createPixelCanvas(w: number, h: number): {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
 } {
@@ -12,7 +13,7 @@ function createPixelCanvas(w: number, h: number): {
   return { canvas, ctx };
 }
 
-function makeCrispTexture(
+export function makeCrispTexture(
   canvas: HTMLCanvasElement,
   repeatX = 1,
   repeatY = 1,
@@ -32,9 +33,17 @@ function makeCrispTexture(
   return tex;
 }
 
-function hash2(x: number, y: number, seed = 1337): number {
-  const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
-  return n - Math.floor(n);
+/**
+ * Sets UVs from world X/Z so every mesh using `textures.sand` shows the same grain size.
+ * Matches the playable sand plane (x -95.5..22.5, z -115..20), so seams line up.
+ */
+export function setSandWorldUVs(geo: THREE.BufferGeometry) {
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(i, (pos.getX(i) + 95.5) / 118, (20 - pos.getZ(i)) / 135);
+  }
+  uv.needsUpdate = true;
 }
 
 export interface ProceduralTextureSet {

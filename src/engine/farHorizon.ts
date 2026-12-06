@@ -1,8 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { QualityLevel } from '../types/game';
-import type { DayCycleSample } from './math';
-import type { ProceduralTextureSet } from './textures';
+import { hash2, mulberry32, type DayCycleSample } from './math';
+import {
+  createPixelCanvas,
+  makeCrispTexture,
+  setSandWorldUVs,
+  type ProceduralTextureSet,
+} from './textures';
 import { getDistantSkylineSpecs } from './skyline';
 
 // ============================================================================
@@ -28,52 +33,6 @@ export interface FarHorizonRig {
 }
 
 const horizonTexCache = new Map<string, THREE.CanvasTexture>();
-
-function createCanvas(w: number, h: number): {
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
-} {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingEnabled = false;
-  return { canvas, ctx };
-}
-
-function toNearestTex(
-  canvas: HTMLCanvasElement,
-  repeatX = 1,
-  repeatY = 1,
-  srgb = true,
-): THREE.CanvasTexture {
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = repeatX > 1 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-  tex.wrapT = repeatY > 1 ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function mulberry32(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function hash2(x: number, y: number, seed = 42): number {
-  const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
-  return n - Math.floor(n);
-}
 
 /** Gentle southward bay curve (x < -66) curving subtly seaward along the coast toward Hội An. */
 export function getSouthCoastCurveZ(x: number): number {
@@ -123,7 +82,7 @@ function getSonTraTexture(layer: 0 | 1 | 2 | 'tip'): THREE.CanvasTexture {
 
   const w = layer === 'tip' ? 256 : 512;
   const h = layer === 'tip' ? 96 : 192;
-  const { canvas, ctx } = createCanvas(w, h);
+  const { canvas, ctx } = createPixelCanvas(w, h);
 
   const palettes: Record<
     0 | 1 | 2 | 'tip',
@@ -285,7 +244,7 @@ function getSonTraTexture(layer: 0 | 1 | 2 | 'tip'): THREE.CanvasTexture {
     }
   }
 
-  const tex = toNearestTex(canvas);
+  const tex = makeCrispTexture(canvas);
   horizonTexCache.set(key, tex);
   return tex;
 }
@@ -296,7 +255,7 @@ function getVillaFacadeTexture(): THREE.CanvasTexture {
   const existing = horizonTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(24, 16);
+  const { canvas, ctx } = createPixelCanvas(24, 16);
   ctx.fillStyle = '#f2eadc';
   ctx.fillRect(0, 0, 24, 16);
   // Subtle roof eave shadow & floor band
@@ -315,7 +274,7 @@ function getVillaFacadeTexture(): THREE.CanvasTexture {
     ctx.fillStyle = '#5c7282';
     ctx.fillRect(wx, 10, 4, 3);
   }
-  const tex = toNearestTex(canvas);
+  const tex = makeCrispTexture(canvas);
   horizonTexCache.set(key, tex);
   return tex;
 }
@@ -326,7 +285,7 @@ function getBridgeConcreteTexture(): THREE.CanvasTexture {
   const existing = horizonTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(16, 64);
+  const { canvas, ctx } = createPixelCanvas(16, 64);
   ctx.fillStyle = '#e8edf2';
   ctx.fillRect(0, 0, 16, 64);
   // Subtle architectural formwork seams
@@ -340,7 +299,7 @@ function getBridgeConcreteTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#c5d0dc';
   ctx.fillRect(0, 0, 2, 64);
   ctx.fillRect(14, 0, 2, 64);
-  const tex = toNearestTex(canvas);
+  const tex = makeCrispTexture(canvas);
   tex.wrapT = THREE.RepeatWrapping;
   horizonTexCache.set(key, tex);
   return tex;
@@ -352,7 +311,7 @@ function getLadyBuddhaSpriteTexture(): THREE.CanvasTexture {
   const existing = horizonTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(20, 44);
+  const { canvas, ctx } = createPixelCanvas(20, 44);
   const px = (x: number, y: number, c: string, w = 1, h = 1) => {
     ctx.fillStyle = c;
     ctx.fillRect(x, y, w, h);
@@ -380,7 +339,7 @@ function getLadyBuddhaSpriteTexture(): THREE.CanvasTexture {
   px(9, 4, '#f7fafc', 2, 4);
   px(8, 6, '#eef3f7', 4, 2);
 
-  const tex = toNearestTex(canvas);
+  const tex = makeCrispTexture(canvas);
   horizonTexCache.set(key, tex);
   return tex;
 }
@@ -391,7 +350,7 @@ function getValleyMistTexture(): THREE.CanvasTexture {
   const existing = horizonTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(160, 28);
+  const { canvas, ctx } = createPixelCanvas(160, 28);
   for (let x = 0; x < 160; x++) {
     const u = x / 159;
     const edge = Math.sin(u * Math.PI);
@@ -406,7 +365,7 @@ function getValleyMistTexture(): THREE.CanvasTexture {
       }
     }
   }
-  const tex = toNearestTex(canvas);
+  const tex = makeCrispTexture(canvas);
   horizonTexCache.set(key, tex);
   return tex;
 }
@@ -417,7 +376,7 @@ function getPeakCloudTexture(): THREE.CanvasTexture {
   const existing = horizonTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createCanvas(96, 20);
+  const { canvas, ctx } = createPixelCanvas(96, 20);
   const drawPuff = (cx: number, cy: number, rx: number, ry: number, col: string) => {
     ctx.fillStyle = col;
     for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
@@ -434,7 +393,7 @@ function getPeakCloudTexture(): THREE.CanvasTexture {
   drawPuff(68, 12, 15, 4.2, 'rgba(222, 232, 244, 0.52)');
   drawPuff(46, 8, 15, 3.6, 'rgba(255, 255, 255, 0.72)');
 
-  const tex = toNearestTex(canvas);
+  const tex = makeCrispTexture(canvas);
   horizonTexCache.set(key, tex);
   return tex;
 }
@@ -447,7 +406,7 @@ function getBaNaMountainTexture(layer: 0 | 1): THREE.CanvasTexture {
 
   const w = 360;
   const h = 96;
-  const { canvas, ctx } = createCanvas(w, h);
+  const { canvas, ctx } = createPixelCanvas(w, h);
   const pal =
     layer === 0
       ? { crest: '#9eb6ca', mid: '#8fa9be', low: '#829db4' }
@@ -474,7 +433,7 @@ function getBaNaMountainTexture(layer: 0 | 1): THREE.CanvasTexture {
       ctx.fillRect(x, y, 1, 1);
     }
   }
-  const tex = toNearestTex(canvas);
+  const tex = makeCrispTexture(canvas);
   horizonTexCache.set(key, tex);
   return tex;
 }
@@ -487,7 +446,7 @@ function getMarbleMountainsTexture(layer: 0 | 1): THREE.CanvasTexture {
 
   const w = 320;
   const h = 112;
-  const { canvas, ctx } = createCanvas(w, h);
+  const { canvas, ctx } = createPixelCanvas(w, h);
   const pal =
     layer === 0
       ? {
@@ -614,7 +573,7 @@ function getMarbleMountainsTexture(layer: 0 | 1): THREE.CanvasTexture {
     }
   }
 
-  const tex = toNearestTex(canvas);
+  const tex = makeCrispTexture(canvas);
   horizonTexCache.set(key, tex);
   return tex;
 }
@@ -626,7 +585,7 @@ function getUrbanGridGroundTexture(): THREE.CanvasTexture {
   if (existing) return existing;
 
   const size = 128;
-  const { canvas, ctx } = createCanvas(size, size);
+  const { canvas, ctx } = createPixelCanvas(size, size);
 
   // Warm muted urban concrete / courtyard base
   ctx.fillStyle = '#c4beb2';
@@ -670,7 +629,7 @@ function getUrbanGridGroundTexture(): THREE.CanvasTexture {
     ctx.fillRect(0, p + 5, size, 1);
   }
 
-  const tex = toNearestTex(canvas, 1, 1);
+  const tex = makeCrispTexture(canvas, 1, 1);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   horizonTexCache.set(key, tex);
@@ -685,7 +644,7 @@ function getTubeHouseAtlas(kind: 'day' | 'night'): THREE.CanvasTexture {
 
   const pw = 32;
   const ph = 64;
-  const { canvas, ctx } = createCanvas(pw * 4, ph);
+  const { canvas, ctx } = createPixelCanvas(pw * 4, ph);
 
   const pals = [
     { wall: '#e8e0cf', band: '#d4cab6', win: '#5b6f80' }, // warm cream
@@ -722,7 +681,7 @@ function getTubeHouseAtlas(kind: 'day' | 'night'): THREE.CanvasTexture {
     }
   }
 
-  const tex = toNearestTex(canvas);
+  const tex = makeCrispTexture(canvas);
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   horizonTexCache.set(key, tex);
@@ -1968,6 +1927,7 @@ export function buildFarHorizonRig(
     sSandPos.setY(i, localZ > 7.8 ? -0.04 - (localZ - 7.8) * 0.14 : 0.14 - t * 0.18);
   }
   southSandGeo.computeVertexNormals();
+  setSandWorldUVs(southSandGeo);
 
   const southRoadMat = trackMat(
     new THREE.MeshStandardMaterial({ color: '#70757c', roughness: 0.9, fog: true }),

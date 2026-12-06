@@ -235,3 +235,21 @@ export function computeSunriseFactor(hour24: number): number {
   const h = ((hour24 % 24) + 24) % 24;
   return smoothstep01(5.1, 5.55, h) * (1 - smoothstep01(6.95, 7.55, h));
 }
+
+/** Deterministic 0..1 hash of a 2D integer cell, for procedural pixel textures. */
+export function hash2(x: number, y: number, seed: number): number {
+  const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+/** Small seeded PRNG returning 0..1 floats. */
+export function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}

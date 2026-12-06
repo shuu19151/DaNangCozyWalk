@@ -1,10 +1,16 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { BuildingSpec, ColliderAABB, RegionDefinition } from '../types/game';
-import type { ProceduralTextureSet } from './textures';
+import { setSandWorldUVs, type ProceduralTextureSet } from './textures';
 import { groundHeightAt } from './math';
 import { buildSeaAndSkyRig, type SeaAndSkyRig } from './seaAndSky';
-import { buildCoastalSceneryRig, type CoastalSceneryRig } from './coastalScenery';
+import {
+  buildCoastalSceneryRig,
+  getBayCurveOffsetZ,
+  getBayCurveSlope,
+  type CoastalSceneryRig,
+} from './coastalScenery';
+import { generateCoastalLayout, getCoastalLayoutColliders } from './coastalTown';
 import {
   applyCameraOcclusionFade,
   type OcclusionUniforms,
@@ -51,6 +57,7 @@ function createSandGeometry(region: RegionDefinition): THREE.BufferGeometry {
     pos.setY(i, y);
   }
   geo.computeVertexNormals();
+  setSandWorldUVs(geo);
   return geo;
 }
 
@@ -347,6 +354,13 @@ export function buildRegionWorld(
   // 1b. Đà Nẵng Real Coastline Scenery: Sơn Trà Ridge, City Skyline, Võ Nguyên Giáp Blvd & Far Beach
   const coastalScenery = buildCoastalSceneryRig(region.bounds, textures);
   root.add(coastalScenery.group);
+  // Same seeded layout the coastal town renders, so the props now inside the playable area block the player
+  colliders.push(
+    ...getCoastalLayoutColliders(
+      generateCoastalLayout(getBayCurveOffsetZ, getBayCurveSlope, region.bounds),
+      region.bounds,
+    ),
+  );
 
   // 2. Extended Sandy Beach & Inland Terrain
   const sandGeo = trackGeo(createSandGeometry(region));

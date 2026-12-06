@@ -599,7 +599,6 @@ function drawBoHeadAndHair(
     // Head oval (12x11 readable HD-2D proportions)
     px(ctx, ox + 10, hy + 2, sk[2], 12, 10);
     px(ctx, ox + 11, hy + 1, sk[3], 10, 2);
-    px(ctx, ox + 10, hy + 10, sk[1], 12, 2);
     px(ctx, ox + 11, hy + 11, sk[2], 10, 1);
     px(ctx, ox + 11, hy + 3, sk[3], 8, 5); // soft face light
 

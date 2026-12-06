@@ -8,7 +8,7 @@ export const MY_KHE_BEACH_REGION: RegionDefinition = {
     width: 40,
     depth: 30,
     tileSize: 1,
-    playableMinX: -18.5,
+    playableMinX: -60,
     playableMaxX: 18.5,
     playableMinZ: -10.0,
     playableMaxZ: 7.2,
