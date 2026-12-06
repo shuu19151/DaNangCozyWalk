@@ -2,12 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cameraRelativeMove,
+  computeWaterAccelLambda,
+  computeWaterMoveSpeed,
   groundHeightAt,
   resolveMovementWithCollisions,
+  resolvePlayerMovementState,
   sampleDayCycle,
+  SWIM_DEPTH_ENTER,
+  SWIM_DEPTH_EXIT,
+  SWIM_SPEED_FACTOR,
+  WADE_DEPTH_ENTER,
+  WADE_DEPTH_EXIT,
+  WALK_SPEED,
+  waterDepthAt,
+  waterSurfaceYAt,
   worldVelocityToScreenDirection,
 } from './math';
-import type { ColliderAABB, RegionBounds } from '../types/game';
+import type { ColliderAABB, PlayerMovementState, RegionBounds } from '../types/game';
 
 const bounds: RegionBounds = {
   width: 40,
@@ -20,6 +31,13 @@ const bounds: RegionBounds = {
   shoreZ: 7.8,
   promenadeZStart: -14,
   promenadeZEnd: -5.5,
+};
+
+const swimBounds: RegionBounds = {
+  ...bounds,
+  playableMaxZ: 7.2,
+  swimMaxZ: 24.0,
+  waterLevel: 0.02,
 };
 
 test('cameraRelativeMove moves along screen axes at 0 and 90 degree yaw', () => {
@@ -56,7 +74,7 @@ test('resolveMovementWithCollisions slides smoothly along AABB and clamps to bou
   assert.ok(res.z >= -5 + 0.45 - 1e-5, `expected z >= -4.55, got ${res.z}`);
   assert.ok(res.x > 0.2, `expected x slide > 0.2, got ${res.x}`);
 
-  // Water shoreline clamp prevents walking into deep ocean
+  // Water shoreline clamp prevents land entities from walking into deep ocean
   const clamped = resolveMovementWithCollisions(0, 6.8, 0, 2.0, 0.45, colliders, bounds);
   assert.ok(clamped.z <= bounds.playableMaxZ - 0.45 + 1e-5);
 });
@@ -83,4 +101,110 @@ test('sampleDayCycle produces valid Vietnamese periods, sunset golden hour, and 
   const noon = sampleDayCycle(12 / 24);
   assert.equal(noon.periodLabel, 'Buổi trưa');
   assert.equal(noon.nightFactor, 0);
+});
+
+test('waterDepthAt increases smoothly from dry sand to shoreline to offshore ocean', () => {
+  assert.equal(waterDepthAt(0, -8, swimBounds), 0);
+  assert.equal(waterDepthAt(0, 0, swimBounds), 0);
+
+  const shoreDepth = waterDepthAt(0, swimBounds.shoreZ + 0.1, swimBounds);
+  const shallowDepth = waterDepthAt(0, swimBounds.shoreZ + 2.0, swimBounds);
+  const deepDepth = waterDepthAt(0, swimBounds.shoreZ + 6.0, swimBounds);
+
+  assert.ok(shoreDepth >= WADE_DEPTH_ENTER, `expected shore depth >= ${WADE_DEPTH_ENTER}, got ${shoreDepth}`);
+  assert.ok(shallowDepth > shoreDepth && shallowDepth < SWIM_DEPTH_ENTER);
+  assert.ok(deepDepth > SWIM_DEPTH_ENTER);
+
+  const surfY = waterSurfaceYAt(0, swimBounds.shoreZ + 8.0, swimBounds, 2.5);
+  assert.ok(Math.abs(surfY - 0.02) < 0.2);
+});
+
+test('resolvePlayerMovementState transitions cleanly with hysteresis and returns to shore', () => {
+  let state: PlayerMovementState = 'WALKING';
+
+  // Dry land -> stays WALKING
+  state = resolvePlayerMovementState(state, 0);
+  assert.equal(state, 'WALKING');
+
+  // Inside deadband below WADE_DEPTH_ENTER -> still WALKING (no flicker)
+  state = resolvePlayerMovementState(state, (WADE_DEPTH_EXIT + WADE_DEPTH_ENTER) * 0.5);
+  assert.equal(state, 'WALKING');
+
+  // Cross shallow enter threshold -> WADING
+  state = resolvePlayerMovementState(state, WADE_DEPTH_ENTER + 0.01);
+  assert.equal(state, 'WADING');
+
+  // Slight dip inside deadband above WADE_DEPTH_EXIT -> stays WADING
+  state = resolvePlayerMovementState(state, (WADE_DEPTH_EXIT + WADE_DEPTH_ENTER) * 0.5);
+  assert.equal(state, 'WADING');
+
+  // Enter deep water -> SWIMMING
+  state = resolvePlayerMovementState(state, SWIM_DEPTH_ENTER + 0.02);
+  assert.equal(state, 'SWIMMING');
+
+  // Inside swim hysteresis deadband -> stays SWIMMING
+  state = resolvePlayerMovementState(state, (SWIM_DEPTH_EXIT + SWIM_DEPTH_ENTER) * 0.5);
+  assert.equal(state, 'SWIMMING');
+
+  // Swim back toward shallow water -> WADING
+  state = resolvePlayerMovementState(state, SWIM_DEPTH_EXIT - 0.02);
+  assert.equal(state, 'WADING');
+
+  // Walk back onto sandy beach -> WALKING
+  state = resolvePlayerMovementState(state, WADE_DEPTH_EXIT - 0.01);
+  assert.equal(state, 'WALKING');
+});
+
+test('swimming speed is 60% of walking speed and wading slows progressively with stronger water drag', () => {
+  const walkSpd = computeWaterMoveSpeed(WALK_SPEED, 'WALKING', 0);
+  const shallowWadeSpd = computeWaterMoveSpeed(WALK_SPEED, 'WADING', 0.1);
+  const deepWadeSpd = computeWaterMoveSpeed(WALK_SPEED, 'WADING', 0.55);
+  const swimSpd = computeWaterMoveSpeed(WALK_SPEED, 'SWIMMING', 1.1);
+
+  assert.equal(walkSpd, WALK_SPEED);
+  assert.ok(shallowWadeSpd < walkSpd && deepWadeSpd < shallowWadeSpd);
+  assert.ok(Math.abs(swimSpd - WALK_SPEED * SWIM_SPEED_FACTOR) < 1e-6);
+  assert.ok(Math.abs(swimSpd / walkSpd - 0.6) < 1e-6);
+
+  // Water resistance reduces accel/decel lambda smoothly
+  assert.ok(computeWaterAccelLambda('SWIMMING', true) < computeWaterAccelLambda('WADING', true));
+  assert.ok(computeWaterAccelLambda('WADING', true) < computeWaterAccelLambda('WALKING', true));
+  assert.ok(computeWaterAccelLambda('SWIMMING', false) < computeWaterAccelLambda('WALKING', false));
+});
+
+test('swimming allows crossing shore, respects offshore boundary, and preserves solid collisions', () => {
+  const colliders: ColliderAABB[] = [
+    { id: 'boat-0', minX: 7.5, maxX: 9.7, minZ: 4.2, maxZ: 6.3, tag: 'prop' },
+    { id: 'rock-sea', minX: -1.0, maxX: 1.0, minZ: 11.0, maxZ: 13.0, tag: 'prop' },
+  ];
+
+  // Player (allowSwimming=true) walks past playableMaxZ into ocean
+  const intoSea = resolveMovementWithCollisions(0, 6.8, 0, 3.0, 0.42, colliders, swimBounds, true);
+  assert.ok(intoSea.z > swimBounds.shoreZ, `expected z > shoreZ, got ${intoSea.z}`);
+
+  // Land entity (allowSwimming=false) stays clamped at playableMaxZ
+  const landBound = resolveMovementWithCollisions(0, 6.8, 0, 3.0, 0.42, colliders, swimBounds, false);
+  assert.ok(landBound.z <= swimBounds.playableMaxZ - 0.42 + 1e-5);
+
+  // Offshore rock still blocks swimming player
+  const hitRock = resolveMovementWithCollisions(0, 10.4, 0, 1.2, 0.42, colliders, swimBounds, true);
+  assert.ok(hitRock.z <= 11.0 - 0.42 + 1e-5, `expected blocked by rock, got z=${hitRock.z}`);
+
+  // Offshore boundary clamps player at swimMaxZ - radius
+  const farOut = resolveMovementWithCollisions(3, 23.0, 0, 5.0, 0.42, colliders, swimBounds, true);
+  assert.ok(farOut.z <= swimBounds.swimMaxZ! - 0.42 + 1e-5);
+
+  // Returning to shore transitions cleanly from SWIMMING -> WADING -> WALKING
+  let curZ = 15.0;
+  let state: PlayerMovementState = resolvePlayerMovementState('WALKING', waterDepthAt(3, curZ, swimBounds));
+  assert.equal(state, 'SWIMMING');
+  let sawWading = false;
+  while (curZ > 2.0) {
+    const next = resolveMovementWithCollisions(3, curZ, 0, -0.5, 0.42, colliders, swimBounds, true);
+    curZ = next.z;
+    state = resolvePlayerMovementState(state, waterDepthAt(3, curZ, swimBounds));
+    if (state === 'WADING') sawWading = true;
+  }
+  assert.ok(sawWading, 'expected to pass through WADING while returning to shore');
+  assert.equal(state, 'WALKING');
 });

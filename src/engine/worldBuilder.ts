@@ -40,13 +40,13 @@ function createSandGeometry(region: RegionDefinition): THREE.BufferGeometry {
   const { bounds } = region;
   // Straight western & playable coastal terrain spanning x = [-95.5 .. +22.5], joining curved farBeach at x=22
   const width = 118;
-  const depth = 135;
+  const depth = 143;
   const segX = 48;
-  const segZ = 44;
+  const segZ = 48;
   const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
   geo.rotateX(-Math.PI / 2);
-  // Span X [-95.5 .. +22.5], Z [-115 .. +20]
-  geo.translate(-36.5, 0, -47.5);
+  // Span X [-95.5 .. +22.5], Z [-115 .. +28] so seabed smoothly covers the entire swim zone
+  geo.translate(-36.5, 0, -43.5);
 
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -895,11 +895,12 @@ export function buildRegionWorld(
 
     aoBlobs.push({ x: r.x, y: gy + 0.015, z: r.z, sx: 1.7 * sc, sz: 1.5 * sc });
 
+    const maxColliderZ = region.bounds.swimMaxZ ?? region.bounds.playableMaxZ;
     if (
       r.x >= region.bounds.playableMinX &&
       r.x <= region.bounds.playableMaxX &&
       r.z >= region.bounds.playableMinZ &&
-      r.z <= region.bounds.playableMaxZ
+      r.z <= maxColliderZ
     ) {
       colliders.push({
         id: `rock-${idx}`,

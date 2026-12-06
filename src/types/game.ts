@@ -4,6 +4,8 @@ export type QualityLevel = 'low' | 'medium' | 'high';
 
 export type SpriteDirection = 'down' | 'up' | 'left' | 'right';
 
+export type PlayerMovementState = 'WALKING' | 'WADING' | 'SWIMMING';
+
 export type BoExpression = 'smile' | 'laugh' | 'surprised' | 'thoughtful';
 
 export type SpriteRole =
@@ -114,6 +116,8 @@ export interface RegionBounds {
   playableMaxX: number;
   playableMinZ: number;
   playableMaxZ: number;
+  swimMaxZ?: number; // Offshore swimming boundary (+Z into the sea)
+  waterLevel?: number; // Ocean base surface Y level (defaults to 0.02)
   shoreZ: number; // Z line where sand meets shallow water
   promenadeZStart: number; // Z where promenade starts (inland)
   promenadeZEnd: number; // Z where promenade meets beach sand

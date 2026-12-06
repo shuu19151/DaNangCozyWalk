@@ -6,14 +6,22 @@ import type {
   ColliderAABB,
   NpcSpec,
   PlayerAppearance,
+  PlayerMovementState,
   RegionBounds,
   SpriteDirection,
 } from '../types/game';
 import {
   cameraRelativeMove,
+  clamp,
+  computeWaterAccelLambda,
+  computeWaterMoveSpeed,
   damp,
   groundHeightAt,
   resolveMovementWithCollisions,
+  resolvePlayerMovementState,
+  WALK_SPEED,
+  waterDepthAt,
+  waterSurfaceYAt,
   worldVelocityToScreenDirection,
 } from './math';
 import {
@@ -24,6 +32,7 @@ import {
   createPlayerLocatorArrowTexture,
   createSeagullTexture,
   DEFAULT_PLAYER_APPEARANCE,
+  PLAYER_SWIM_WATERLINE_OFFSET,
   setSpriteCell,
   type SpriteSheetAsset,
 } from './sprites';
@@ -167,10 +176,16 @@ export class PlayerEntity {
   public readonly locatorMaterial: THREE.MeshBasicMaterial;
   public readonly locatorTexture: THREE.CanvasTexture;
   public locatorVisible = true;
+  public movementState: PlayerMovementState = 'WALKING';
+  public waterDepth = 0;
 
   private readonly radius = 0.42;
-  private readonly maxSpeed = 4.6;
+  private readonly maxSpeed = WALK_SPEED;
+  private readonly waterClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 100);
   private stepAccum = 0;
+  private swimStrokeAccum = 0;
+  private visualY = 0;
+  private cameraFocusY = 0;
   private readonly _tempPos = new THREE.Vector3();
   private readonly _worldPos = new THREE.Vector3();
   private readonly _yAxis = new THREE.Vector3(0, 1, 0);
@@ -187,6 +202,9 @@ export class PlayerEntity {
     const sheet = createCharacterSpriteSheet('player', appearance);
     this.actor = createActor('player', sheet, textures.contactShadow, x, z, facing, bounds);
     this.locatorVisible = initialLocatorVisible;
+    this.visualY = this.actor.y;
+    this.cameraFocusY = this.actor.y;
+    this.actor.material.clippingPlanes = [this.waterClipPlane];
 
     // Semi-transparent warm golden silhouette rendered ONLY when player is behind an occluder
     this.silhouetteMaterial = new THREE.MeshBasicMaterial({
@@ -198,6 +216,7 @@ export class PlayerEntity {
       depthFunc: THREE.GreaterDepth,
       depthWrite: false,
       side: THREE.DoubleSide,
+      clippingPlanes: [this.waterClipPlane],
     });
     this.silhouetteMesh = new THREE.Mesh(this.actor.spriteMesh.geometry, this.silhouetteMaterial);
     this.silhouetteMesh.renderOrder = 45;
@@ -243,15 +262,20 @@ export class PlayerEntity {
     this.actor.material.emissiveIntensity = 0.04 + nightFactor * 0.24;
   }
 
+  public getCameraFocusY(): number {
+    return this.cameraFocusY;
+  }
+
   public updateLocator(elapsed: number, cameraYaw: number, cameraDistance: number) {
     this.locatorMesh.visible = this.locatorVisible;
     if (!this.locatorVisible) return;
 
     const bob = Math.sin(elapsed * 3.8) * 0.11;
     const scale = Math.max(0.78, cameraDistance * 0.028);
+    const headOffset = this.movementState === 'SWIMMING' ? 1.88 : 2.46;
     this.locatorMesh.position.set(
       this.actor.x,
-      this.actor.y + 2.46 + bob,
+      this.visualY + headOffset + bob,
       this.actor.z,
     );
     this.locatorMesh.rotation.set(0, cameraYaw, 0, 'YXZ');
@@ -269,18 +293,23 @@ export class PlayerEntity {
     onFootstep?: (onSand: boolean) => void,
     isTalking = false,
     cameraPos?: THREE.Vector3,
+    onWaterEvent?: (event: 'enter' | 'exit' | 'wade_step' | 'swim_stroke', waterY: number) => void,
   ) {
+    const prevState = this.movementState;
+    const curDepth = waterDepthAt(this.actor.x, this.actor.z, bounds);
     const moveDir = cameraRelativeMove(inputX, inputY, cameraYaw);
-    const targetVx = moveDir.x * this.maxSpeed;
-    const targetVz = moveDir.z * this.maxSpeed;
+    const hasInput = Math.hypot(inputX, inputY) > 0.05;
+    const stateSpeed = computeWaterMoveSpeed(this.maxSpeed, prevState, curDepth);
+    const targetVx = moveDir.x * stateSpeed;
+    const targetVz = moveDir.z * stateSpeed;
 
-    // Smooth acceleration & deceleration
-    const accelLambda = Math.hypot(inputX, inputY) > 0.05 ? 14 : 18;
+    // Smooth acceleration & deceleration (stronger inertia/drag in water)
+    const accelLambda = computeWaterAccelLambda(prevState, hasInput);
     this.actor.vx = damp(this.actor.vx, targetVx, accelLambda, dt);
     this.actor.vz = damp(this.actor.vz, targetVz, accelLambda, dt);
 
     const speed = Math.hypot(this.actor.vx, this.actor.vz);
-    if (speed > 0.08) {
+    if (speed > 0.05) {
       const next = resolveMovementWithCollisions(
         this.actor.x,
         this.actor.z,
@@ -289,18 +318,12 @@ export class PlayerEntity {
         this.radius,
         colliders,
         bounds,
+        true,
       );
       const movedDist = Math.hypot(next.x - this.actor.x, next.z - this.actor.z);
       this.actor.x = next.x;
       this.actor.z = next.z;
       this.actor.walkDistance += movedDist;
-      this.stepAccum += movedDist;
-
-      if (this.stepAccum >= 0.92) {
-        this.stepAccum = 0;
-        const onSand = this.actor.z > bounds.promenadeZEnd;
-        onFootstep?.(onSand);
-      }
 
       this.actor.facing = worldVelocityToScreenDirection(
         this.actor.vx,
@@ -309,8 +332,59 @@ export class PlayerEntity {
         this.actor.facing,
       );
 
-      // 6-frame walk cycle synchronized tightly to traveled distance (no foot sliding)
-      const walkStep = Math.floor(this.actor.walkDistance * 3.6) % CLIP_OFFSETS.walk.count;
+      // Update water depth & state immediately after movement
+      this.waterDepth = waterDepthAt(this.actor.x, this.actor.z, bounds);
+      this.movementState = resolvePlayerMovementState(prevState, this.waterDepth);
+      const waterY = waterSurfaceYAt(this.actor.x, this.actor.z, bounds, elapsed);
+
+      if (this.movementState === 'WALKING') {
+        this.stepAccum += movedDist;
+        if (this.stepAccum >= 0.92) {
+          this.stepAccum = 0;
+          const onSand = this.actor.z > bounds.promenadeZEnd;
+          onFootstep?.(onSand);
+        }
+      } else if (this.movementState === 'WADING') {
+        this.stepAccum += movedDist;
+        if (this.stepAccum >= 1.05) {
+          this.stepAccum = 0;
+          onWaterEvent?.('wade_step', waterY);
+        }
+      } else {
+        this.swimStrokeAccum += movedDist;
+        if (this.swimStrokeAccum >= 1.35) {
+          this.swimStrokeAccum = 0;
+          onWaterEvent?.('swim_stroke', waterY);
+        }
+      }
+    } else {
+      this.waterDepth = waterDepthAt(this.actor.x, this.actor.z, bounds);
+      this.movementState = resolvePlayerMovementState(prevState, this.waterDepth);
+    }
+
+    const waterY = waterSurfaceYAt(this.actor.x, this.actor.z, bounds, elapsed);
+    // Emit splash event on entering or leaving the ocean (and transitioning into swimming)
+    if (prevState === 'WALKING' && (this.movementState === 'WADING' || this.movementState === 'SWIMMING')) {
+      onWaterEvent?.('enter', waterY);
+    } else if ((prevState === 'WADING' || prevState === 'SWIMMING') && this.movementState === 'WALKING') {
+      onWaterEvent?.('exit', waterY);
+    } else if (prevState === 'WADING' && this.movementState === 'SWIMMING') {
+      onWaterEvent?.('enter', waterY);
+    }
+
+    // Select animation frame based on movement state
+    if (this.movementState === 'SWIMMING') {
+      if (speed > 0.24) {
+        const swimStep = Math.floor(this.actor.walkDistance * 2.5) % CLIP_OFFSETS.swim.count;
+        this.actor.frameCol = CLIP_OFFSETS.swim.start + swimStep;
+      } else {
+        const floatStep = Math.floor(elapsed * 1.45) % CLIP_OFFSETS.float.count;
+        this.actor.frameCol = CLIP_OFFSETS.float.start + floatStep;
+      }
+    } else if (speed > 0.08) {
+      // 6-frame walk cycle synchronized tightly to traveled distance (slower cadence in water naturally)
+      const cadence = this.movementState === 'WADING' ? 3.2 : 3.6;
+      const walkStep = Math.floor(this.actor.walkDistance * cadence) % CLIP_OFFSETS.walk.count;
       this.actor.frameCol = CLIP_OFFSETS.walk.start + walkStep;
     } else if (isTalking) {
       const talkStep = Math.floor(elapsed * 4.5) % CLIP_OFFSETS.interact.count;
@@ -328,26 +402,63 @@ export class PlayerEntity {
       this.actor.sheet.rows,
     );
 
-    this.actor.y = groundHeightAt(this.actor.x, this.actor.z, bounds);
-    this.actor.group.position.set(this.actor.x, this.actor.y, this.actor.z);
+    const groundY = groundHeightAt(this.actor.x, this.actor.z, bounds);
+    this.actor.y = groundY;
+
+    // Smooth vertical anchor & gentle buoyancy bobbing (prevents snapping between wading and swimming)
+    let targetVisualY = groundY;
+    let bobOffset = 0;
+    if (this.movementState === 'SWIMMING') {
+      const buoyBob =
+        Math.sin(elapsed * 2.4) * 0.038 + Math.cos(elapsed * 1.55) * 0.018;
+      targetVisualY = waterY - PLAYER_SWIM_WATERLINE_OFFSET;
+      bobOffset = buoyBob;
+    } else if (speed > 0.35) {
+      const amp = this.movementState === 'WADING' ? 0.018 : 0.025;
+      bobOffset = Math.abs(Math.sin(this.actor.walkDistance * 5.2)) * amp;
+    }
+
+    this.visualY = damp(this.visualY, targetVisualY, 11, dt);
+    const targetCamY = this.movementState === 'SWIMMING' ? waterY - 0.12 : groundY;
+    this.cameraFocusY = damp(this.cameraFocusY, targetCamY, 6.5, dt);
+
+    // Clip submerged pixels cleanly at the animated water surface while wading
+    // (ocean shader uses depthWrite: false, so local clipping plane guarantees crisp submersion)
+    if (this.movementState === 'WADING') {
+      this.waterClipPlane.constant = -(waterY - 0.01);
+    } else if (this.movementState === 'SWIMMING') {
+      this.waterClipPlane.constant = -(waterY - 0.06);
+    } else {
+      this.waterClipPlane.constant = 100;
+    }
+
+    this.actor.group.position.set(this.actor.x, this.visualY, this.actor.z);
 
     // Strictly vertical Y-axis-only billboard facing the camera horizontally
     this.actor.spriteMesh.rotation.set(0, cameraYaw, 0, 'YXZ');
-    const walkBob = speed > 0.35 ? Math.abs(Math.sin(this.actor.walkDistance * 5.2)) * 0.025 : 0;
-    this.actor.spriteMesh.position.y = walkBob;
+    this.actor.spriteMesh.position.y = bobOffset;
     this._tempPos.set(0, 0, 0.12).applyAxisAngle(this._yAxis, cameraYaw);
     this.actor.spriteMesh.position.x = this._tempPos.x;
     this.actor.spriteMesh.position.z = this._tempPos.z;
+    this.actor.spriteMesh.castShadow = this.movementState !== 'SWIMMING';
 
     this.silhouetteMesh.rotation.copy(this.actor.spriteMesh.rotation);
     this.silhouetteMesh.position.copy(this.actor.spriteMesh.position);
 
-    this._worldPos.set(this.actor.x, this.actor.y + 1.0, this.actor.z);
+    // Fade contact shadow out smoothly as the player enters deeper water
+    const waterShadowFade =
+      this.movementState === 'SWIMMING'
+        ? 0
+        : clamp(1 - this.waterDepth / 0.35, 0, 1);
+    const effectiveShadowOpacity = 0.72 * waterShadowFade;
+    this.actor.shadowMesh.visible = effectiveShadowOpacity > 0.02;
+
+    this._worldPos.set(this.actor.x, this.visualY + 1.0, this.actor.z);
     applyCameraDistanceFade(
       this.actor.spriteMesh,
       this.actor.material,
       this.actor.shadowMesh.material as THREE.MeshBasicMaterial,
-      0.72,
+      effectiveShadowOpacity,
       this._worldPos,
       cameraPos,
       4.5,

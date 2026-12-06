@@ -485,7 +485,11 @@ export class CompanionEntity {
         this.teleportAlpha = 1;
         this.teleportState = 'none';
       }
-    } else if (!this.isTalking && distToPlayer > TELEPORT_DIST) {
+    } else if (
+      !this.isTalking &&
+      distToPlayer > TELEPORT_DIST &&
+      playerZ <= bounds.playableMaxZ + 0.6
+    ) {
       this.teleportState = 'fade_out';
     }
 
@@ -594,8 +598,13 @@ export class CompanionEntity {
       }
     }
 
-    // Stuck detection → fade-out teleport
-    if (wantedToMove && distToPlayer > 3.2 && moved < 0.08 * dt * 10) {
+    // Stuck detection → fade-out teleport (only when player is on land, not while swimming offshore)
+    if (
+      wantedToMove &&
+      playerZ <= bounds.playableMaxZ + 0.6 &&
+      distToPlayer > 3.2 &&
+      moved < 0.08 * dt * 10
+    ) {
       this.stuckTimer += dt;
       if (this.stuckTimer >= STUCK_TIMEOUT && this.teleportState === 'none') {
         this.stuckTimer = 0;

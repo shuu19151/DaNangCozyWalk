@@ -164,6 +164,72 @@ export class CozyAudioEngine {
     osc.stop(now + 0.09);
   }
 
+  private createNoiseBurst(durationSec: number): AudioBufferSourceNode | null {
+    if (!this.ctx) return null;
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * durationSec));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    return src;
+  }
+
+  public playWaterSplash(intensity: 'soft' | 'enter' | 'exit' = 'soft') {
+    if (!this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') return;
+    const duration = intensity === 'enter' ? 0.34 : intensity === 'exit' ? 0.26 : 0.16;
+    const src = this.createNoiseBurst(duration);
+    if (!src) return;
+
+    const now = this.ctx.currentTime;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = intensity === 'soft' ? 1.4 : 0.9;
+    const startFreq = (intensity === 'enter' ? 1150 : 920) * (0.9 + Math.random() * 0.2);
+    filter.frequency.setValueAtTime(startFreq, now);
+    filter.frequency.exponentialRampToValueAtTime(280, now + duration);
+
+    const gain = this.ctx.createGain();
+    const peak = intensity === 'enter' ? 0.085 : intensity === 'exit' ? 0.065 : 0.038;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + duration + 0.02);
+  }
+
+  public playSwimStroke() {
+    if (!this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') return;
+    const duration = 0.28;
+    const src = this.createNoiseBurst(duration);
+    if (!src) return;
+
+    const now = this.ctx.currentTime;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    const baseFreq = 580 + Math.random() * 140;
+    filter.frequency.setValueAtTime(baseFreq * 0.55, now);
+    filter.frequency.linearRampToValueAtTime(baseFreq, now + 0.09);
+    filter.frequency.exponentialRampToValueAtTime(210, now + duration);
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.048, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + duration + 0.02);
+  }
+
   public playUiChime(higher = false) {
     if (!this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') return;
     this.playPluck(higher ? 659.25 : 523.25, 0.09, 0.35);

@@ -12,6 +12,8 @@ export const MY_KHE_BEACH_REGION: RegionDefinition = {
     playableMaxX: 18.5,
     playableMinZ: -10.0,
     playableMaxZ: 7.2,
+    swimMaxZ: 24.0,
+    waterLevel: 0.02,
     shoreZ: 7.8,
     promenadeZStart: -15.0,
     promenadeZEnd: -5.5,

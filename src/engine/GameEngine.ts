@@ -27,6 +27,7 @@ import { groundHeightAt } from './math';
 import { PostProcessingPipeline } from './postProcessing';
 import { DEFAULT_PLAYER_APPEARANCE } from './sprites';
 import { createProceduralTextures, type ProceduralTextureSet } from './textures';
+import { PlayerWaterEffects } from './waterEffects';
 import { buildRegionWorld, type BuiltWorld } from './worldBuilder';
 
 export interface EngineCallbacks {
@@ -65,6 +66,7 @@ export class GameEngine {
   private companion!: CompanionEntity;
   private npcManager!: NpcManager;
   private ambientLife!: AmbientLifeManager;
+  private waterEffects!: PlayerWaterEffects;
 
   private phase: GamePhase = 'title';
   private quality: QualityLevel = 'low';
@@ -140,6 +142,7 @@ export class GameEngine {
     this.renderer.toneMappingExposure = 0.82;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.quality !== 'low';
+    this.renderer.localClippingEnabled = true;
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1));
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
@@ -232,11 +235,18 @@ export class GameEngine {
       this.scene.remove(this.ambientLife.group);
       this.ambientLife.dispose();
     }
+    if (this.waterEffects) {
+      this.scene.remove(this.waterEffects.group);
+      this.waterEffects.dispose();
+    }
 
     this.region = region;
     this.world = buildRegionWorld(region, this.textures);
     this.world.coastalScenery.setCamera(this.cameraRig.camera);
     this.scene.add(this.world.root);
+
+    this.waterEffects = new PlayerWaterEffects();
+    this.scene.add(this.waterEffects.group);
 
     this.player = new PlayerEntity(
       region.spawn.x,
@@ -857,6 +867,21 @@ export class GameEngine {
         (onSand) => this.audio.playFootstep(onSand),
         false,
         camPos,
+        (event, waterY) => {
+          if (event === 'enter') {
+            this.waterEffects.spawnSplash(this.player.actor.x, this.player.actor.z, waterY, 'enter');
+            this.audio.playWaterSplash('enter');
+          } else if (event === 'exit') {
+            this.waterEffects.spawnSplash(this.player.actor.x, this.player.actor.z, waterY, 'exit');
+            this.audio.playWaterSplash('exit');
+          } else if (event === 'wade_step') {
+            this.waterEffects.spawnSplash(this.player.actor.x, this.player.actor.z, waterY, 'soft');
+            this.audio.playWaterSplash('soft');
+          } else if (event === 'swim_stroke') {
+            this.waterEffects.spawnSplash(this.player.actor.x, this.player.actor.z, waterY, 'soft');
+            this.audio.playSwimStroke();
+          }
+        },
       );
     }
 
@@ -890,7 +915,7 @@ export class GameEngine {
     this.cameraRig.updateGameplay(
       dt,
       this.player.actor.x,
-      this.player.actor.y,
+      this.player.getCameraFocusY(),
       this.player.actor.z,
       this.player.actor.vx,
       this.player.actor.vz,
@@ -899,7 +924,7 @@ export class GameEngine {
     this.world.occlusionUniforms.uCamPos.value.copy(camPos);
     this.world.occlusionUniforms.uPlayerPos.value.set(
       this.player.actor.x,
-      this.player.actor.y + 0.9,
+      this.player.getCameraFocusY() + 0.9,
       this.player.actor.z,
     );
     const playerMoving = Math.hypot(this.player.actor.vx, this.player.actor.vz) > 0.35;
@@ -911,9 +936,25 @@ export class GameEngine {
       this.player.actor.z,
       yaw,
       this.quality,
-      playerMoving,
+      playerMoving && this.player.movementState === 'WALKING',
     );
     const nf = this.dayNight.getSample().nightFactor;
+    this.waterEffects.setDayNightColors(
+      this.world.oceanMaterial.uniforms.uFoamColor.value as THREE.Color,
+      this.world.oceanMaterial.uniforms.uShallowColor.value as THREE.Color,
+      nf,
+    );
+    this.waterEffects.update(
+      dt,
+      this.elapsed,
+      yaw,
+      this.player.actor.x,
+      this.player.actor.z,
+      this.player.actor.vx,
+      this.player.actor.vz,
+      this.player.movementState,
+      this.region.bounds,
+    );
     this.player.setNightBoost(nf);
     this.companion.setNightBoost(nf);
     this.npcManager.setNightBoost(nf);
@@ -1029,6 +1070,7 @@ export class GameEngine {
     this.companion?.dispose();
     this.npcManager.dispose();
     this.ambientLife.dispose();
+    this.waterEffects?.dispose();
     this.textures.dispose();
     this.envMapTexture.dispose();
     this.renderer.dispose();

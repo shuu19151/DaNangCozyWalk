@@ -1,9 +1,24 @@
-import type { ColliderAABB, RegionBounds, SpriteDirection } from '../types/game';
+import type {
+  ColliderAABB,
+  PlayerMovementState,
+  RegionBounds,
+  SpriteDirection,
+} from '../types/game';
 
 export interface Vec2 {
   x: number;
   z: number;
 }
+
+export const WATER_SURFACE_Y = 0.02;
+export const WADE_DEPTH_ENTER = 0.06;
+export const WADE_DEPTH_EXIT = 0.03;
+export const SWIM_DEPTH_ENTER = 0.62;
+export const SWIM_DEPTH_EXIT = 0.5;
+export const WALK_SPEED = 4.6;
+export const WADE_SPEED_MAX_FACTOR = 0.92;
+export const WADE_SPEED_MIN_FACTOR = 0.68;
+export const SWIM_SPEED_FACTOR = 0.6;
 
 /**
  * Computes terrain height at world (x, z) so every prop, NPC, and the player
@@ -26,6 +41,110 @@ export function groundHeightAt(x: number, z: number, bounds: RegionBounds): numb
     return -0.04 - waterDepth;
   }
   return baseBeachHeight + duneWave;
+}
+
+/**
+ * Matches the ocean vertex shader's gentle wave displacement in world space
+ * so character buoyancy, water clipping, and ripples track the rendered sea surface.
+ */
+export function oceanWaveHeightAt(
+  x: number,
+  z: number,
+  elapsed: number,
+  shoreZ: number,
+): number {
+  const curveT = clamp((x - 24.0) / 76.0, 0, 1);
+  const localShoreZ = shoreZ + curveT * curveT * 28.0;
+  const distFromShore = Math.max(0, z - localShoreZ);
+  const amp = Math.min(0.14, 0.02 + distFromShore * 0.006);
+  const w1 = Math.sin(x * 0.32 + elapsed * 1.2) * Math.cos(z * 0.42 - elapsed * 1.05);
+  const w2 = Math.sin(x * 0.14 - z * 0.55 + elapsed * 1.8);
+  return (w1 * 0.65 + w2 * 0.35) * amp;
+}
+
+/**
+ * Returns the animated ocean surface world Y at (x, z).
+ */
+export function waterSurfaceYAt(
+  x: number,
+  z: number,
+  bounds: RegionBounds,
+  elapsed = 0,
+): number {
+  const baseY = bounds.waterLevel ?? WATER_SURFACE_Y;
+  if (z < bounds.shoreZ - 0.5) return baseY;
+  return baseY + oceanWaveHeightAt(x, z, elapsed, bounds.shoreZ);
+}
+
+/**
+ * Returns calm water depth (meters/tiles) at world (x, z) using the base water surface
+ * and terrain height. Returns 0 on dry land above the water surface.
+ */
+export function waterDepthAt(x: number, z: number, bounds: RegionBounds): number {
+  const baseY = bounds.waterLevel ?? WATER_SURFACE_Y;
+  const groundY = groundHeightAt(x, z, bounds);
+  return Math.max(0, baseY - groundY);
+}
+
+/**
+ * Transitions between WALKING, WADING, and SWIMMING with hysteresis bands so
+ * walking near threshold depths never flickers between states.
+ */
+export function resolvePlayerMovementState(
+  prevState: PlayerMovementState,
+  depth: number,
+): PlayerMovementState {
+  if (prevState === 'SWIMMING') {
+    if (depth < WADE_DEPTH_EXIT) return 'WALKING';
+    if (depth < SWIM_DEPTH_EXIT) return 'WADING';
+    return 'SWIMMING';
+  }
+  if (prevState === 'WADING') {
+    if (depth >= SWIM_DEPTH_ENTER) return 'SWIMMING';
+    if (depth < WADE_DEPTH_EXIT) return 'WALKING';
+    return 'WADING';
+  }
+  // prevState === 'WALKING'
+  if (depth >= SWIM_DEPTH_ENTER) return 'SWIMMING';
+  if (depth >= WADE_DEPTH_ENTER) return 'WADING';
+  return 'WALKING';
+}
+
+/**
+ * Computes movement speed scaled by movement state and water depth.
+ * Swimming speed is 60% of normal walking speed; wading slows smoothly with depth.
+ */
+export function computeWaterMoveSpeed(
+  baseSpeed: number,
+  state: PlayerMovementState,
+  depth: number,
+): number {
+  if (state === 'SWIMMING') {
+    return baseSpeed * SWIM_SPEED_FACTOR;
+  }
+  if (state === 'WADING') {
+    const span = Math.max(0.001, SWIM_DEPTH_ENTER - WADE_DEPTH_EXIT);
+    const t = clamp((depth - WADE_DEPTH_EXIT) / span, 0, 1);
+    return baseSpeed * lerp(WADE_SPEED_MAX_FACTOR, WADE_SPEED_MIN_FACTOR, t);
+  }
+  return baseSpeed;
+}
+
+/**
+ * Returns exponential damping rate (lambda) simulating crisp ground traction on land,
+ * moderate drag while wading, and smooth buoyancy/resistance while swimming.
+ */
+export function computeWaterAccelLambda(
+  state: PlayerMovementState,
+  hasInput: boolean,
+): number {
+  if (state === 'SWIMMING') {
+    return hasInput ? 4.8 : 3.2;
+  }
+  if (state === 'WADING') {
+    return hasInput ? 9.5 : 12.5;
+  }
+  return hasInput ? 14 : 18;
 }
 
 export function clamp(value: number, min: number, max: number): number {
@@ -110,9 +229,14 @@ export function resolveMovementWithCollisions(
   radius: number,
   colliders: ColliderAABB[],
   bounds: RegionBounds,
+  allowSwimming = false,
 ): Vec2 {
+  const effectiveMaxZ =
+    allowSwimming && bounds.swimMaxZ !== undefined
+      ? Math.max(bounds.playableMaxZ, bounds.swimMaxZ)
+      : bounds.playableMaxZ;
   let x = clamp(posX + deltaX, bounds.playableMinX + radius, bounds.playableMaxX - radius);
-  let z = clamp(posZ + deltaZ, bounds.playableMinZ + radius, bounds.playableMaxZ - radius);
+  let z = clamp(posZ + deltaZ, bounds.playableMinZ + radius, effectiveMaxZ - radius);
 
   // Two passes stabilize corner sliding cleanly
   for (let pass = 0; pass < 2; pass++) {
@@ -145,7 +269,7 @@ export function resolveMovementWithCollisions(
       }
     }
     x = clamp(x, bounds.playableMinX + radius, bounds.playableMaxX - radius);
-    z = clamp(z, bounds.playableMinZ + radius, bounds.playableMaxZ - radius);
+    z = clamp(z, bounds.playableMinZ + radius, effectiveMaxZ - radius);
   }
 
   return { x, z };

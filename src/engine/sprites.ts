@@ -13,7 +13,7 @@ import type {
  */
 export type ShadeRamp = readonly [string, string, string, string, string];
 
-export type AnimClip = 'idle' | 'walk' | 'interact';
+export type AnimClip = 'idle' | 'walk' | 'interact' | 'swim' | 'float';
 
 export type HatStyle = 'non_la' | 'fisherman_hat' | 'sunhat' | 'headscarf' | 'none';
 export type PropStyle = 'none' | 'ganh' | 'camera' | 'kite' | 'apron_tray' | 'shaker';
@@ -226,13 +226,21 @@ const CELL_H = 48;
 const IDLE_FRAMES = 4;
 const WALK_FRAMES = 6;
 const INTERACT_FRAMES = 4;
-export const SHEET_COLS = IDLE_FRAMES + WALK_FRAMES + INTERACT_FRAMES; // 14
+const SWIM_FRAMES = 4;
+const FLOAT_FRAMES = 2;
+export const SHEET_COLS = IDLE_FRAMES + WALK_FRAMES + INTERACT_FRAMES; // 14 (NPCs)
+export const PLAYER_SHEET_COLS = SHEET_COLS + SWIM_FRAMES + FLOAT_FRAMES; // 20 (Player)
 export const SHEET_ROWS = 4; // down, up, left, right
+
+/** World-space height from the bottom of the 1.34x2.02 sprite plane to the swim waterline row (y=38 of 48). */
+export const PLAYER_SWIM_WATERLINE_OFFSET = ((CELL_H - 38) / CELL_H) * 2.02;
 
 export const CLIP_OFFSETS: Record<AnimClip, { start: number; count: number }> = {
   idle: { start: 0, count: IDLE_FRAMES },
   walk: { start: IDLE_FRAMES, count: WALK_FRAMES },
   interact: { start: IDLE_FRAMES + WALK_FRAMES, count: INTERACT_FRAMES },
+  swim: { start: SHEET_COLS, count: SWIM_FRAMES },
+  float: { start: SHEET_COLS + SWIM_FRAMES, count: FLOAT_FRAMES },
 };
 
 const scratchCanvas = document.createElement('canvas');
@@ -1097,6 +1105,195 @@ function drawHumanoidFrame(
   );
 }
 
+/**
+ * Renders a 32x48 pixel-art swimming or idle floating frame showing only the
+ * character's head, hat/hair, upper shoulders, directional swimming arms,
+ * and a crisp waterline foam collar (lower body cleanly submerged).
+ */
+function drawSwimFrame(
+  targetCtx: CanvasRenderingContext2D,
+  ox: number,
+  oy: number,
+  design: CharacterDesign,
+  dir: SpriteDirection,
+  clip: 'swim' | 'float',
+  localFrame: number,
+) {
+  scratchCtx.clearRect(0, 0, CELL_W, CELL_H);
+  const isFloat = clip === 'float';
+  const f = isFloat ? localFrame % FLOAT_FRAMES : localFrame % SWIM_FRAMES;
+  const waterY = 38;
+  const baseY = 12; // Shifts head to y~22..33, shoulders to y~33..37, right above waterY=38
+  const bobY = isFloat ? (f === 1 ? -1 : 0) : f === 1 || f === 3 ? -1 : 0;
+
+  const m: FrameMotion = {
+    clip,
+    bobY,
+    headBobY: 0,
+    swayPx: isFloat ? (f === 1 ? 1 : 0) : f === 0 ? -1 : f === 2 ? 1 : 0,
+    leftLegDx: 0,
+    leftLegDy: 0,
+    rightLegDx: 0,
+    rightLegDy: 0,
+    leftArmDy: 0,
+    rightArmDy: 0,
+    armSwing: 0,
+    blink: false,
+    happyEyes: !isFloat && f === 2,
+    waveArm: false,
+  };
+
+  const { skin, shirtRamp } = design;
+  const shoulderY = baseY + 21 + bobY;
+
+  // Back hair (clipped above waterline below)
+  drawBackHair(scratchCtx, design, dir, m, baseY);
+
+  // Far arm for profile freestyle stroke
+  if (!isFloat && (dir === 'left' || dir === 'right')) {
+    const facingRight = dir === 'right';
+    if (f === 2) {
+      // Far arm reaching forward over water surface
+      const rx = facingRight ? 20 : 6;
+      fillPx(scratchCtx, rx, shoulderY - 1, skin[1], 5, 2);
+      fillPx(scratchCtx, facingRight ? rx + 4 : rx - 1, shoulderY, skin[2], 2, 2);
+    }
+  }
+
+  // Upper shoulders & collar peeking cleanly above water surface
+  if (dir === 'down' || dir === 'up') {
+    fillPx(scratchCtx, 9, shoulderY, shirtRamp[1], 14, 5);
+    fillPx(scratchCtx, 10, shoulderY, shirtRamp[2], 12, 4);
+    fillPx(scratchCtx, 11, shoulderY, shirtRamp[3], 10, 2);
+    // Neck
+    fillPx(scratchCtx, 14, shoulderY - 1, skin[1], 4, 2);
+    if (dir === 'down') {
+      fillPx(scratchCtx, 14, shoulderY, skin[2], 4, 1);
+    }
+  } else {
+    const facingRight = dir === 'right';
+    fillPx(scratchCtx, 10, shoulderY, shirtRamp[1], 12, 5);
+    fillPx(scratchCtx, 11, shoulderY, shirtRamp[2], 10, 4);
+    fillPx(scratchCtx, facingRight ? 13 : 11, shoulderY, shirtRamp[3], 6, 2);
+    fillPx(scratchCtx, 14, shoulderY - 1, skin[1], 4, 2);
+  }
+
+  // Directional swimming / floating arms above water surface
+  if (dir === 'down' || dir === 'up') {
+    if (isFloat) {
+      // Relaxed arms gently buoyed at sides
+      const ay = shoulderY + 2;
+      fillPx(scratchCtx, 6, ay, shirtRamp[2], 3, 2);
+      fillPx(scratchCtx, 4, ay + 1, skin[2], 3, 2);
+      fillPx(scratchCtx, 23, ay, shirtRamp[2], 3, 2);
+      fillPx(scratchCtx, 25, ay + 1, skin[2], 3, 2);
+    } else if (f === 0) {
+      // Reach forward / inward
+      fillPx(scratchCtx, 7, shoulderY + 2, shirtRamp[2], 3, 2);
+      fillPx(scratchCtx, 9, shoulderY + 3, skin[3], 3, 2);
+      fillPx(scratchCtx, 22, shoulderY + 2, shirtRamp[2], 3, 2);
+      fillPx(scratchCtx, 20, shoulderY + 3, skin[3], 3, 2);
+    } else if (f === 1) {
+      // Wide outward breaststroke sweep
+      fillPx(scratchCtx, 6, shoulderY + 1, shirtRamp[3], 3, 2);
+      fillPx(scratchCtx, 3, shoulderY + 1, skin[3], 4, 2);
+      fillPx(scratchCtx, 23, shoulderY + 1, shirtRamp[3], 3, 2);
+      fillPx(scratchCtx, 25, shoulderY + 1, skin[3], 4, 2);
+    } else if (f === 2) {
+      // Pull back with lifted elbows
+      fillPx(scratchCtx, 5, shoulderY, shirtRamp[2], 4, 3);
+      fillPx(scratchCtx, 2, shoulderY + 2, skin[2], 3, 2);
+      fillPx(scratchCtx, 23, shoulderY, shirtRamp[2], 4, 3);
+      fillPx(scratchCtx, 27, shoulderY + 2, skin[2], 3, 2);
+    } else {
+      // Smooth glide recovery
+      fillPx(scratchCtx, 7, shoulderY + 2, shirtRamp[1], 3, 2);
+      fillPx(scratchCtx, 6, shoulderY + 3, skin[2], 2, 2);
+      fillPx(scratchCtx, 22, shoulderY + 2, shirtRamp[1], 3, 2);
+      fillPx(scratchCtx, 24, shoulderY + 3, skin[2], 2, 2);
+    }
+  } else {
+    const facingRight = dir === 'right';
+    if (isFloat) {
+      const fx = facingRight ? 20 : 8;
+      const bx = facingRight ? 7 : 21;
+      fillPx(scratchCtx, fx, shoulderY + 2, skin[2], 4, 2);
+      fillPx(scratchCtx, bx, shoulderY + 2, shirtRamp[2], 4, 2);
+    } else if (f === 0) {
+      // High arcing freestyle arm recovery
+      const ax = facingRight ? 15 : 10;
+      fillPx(scratchCtx, ax, shoulderY - 3, shirtRamp[3], 4, 3);
+      fillPx(scratchCtx, facingRight ? ax + 3 : ax - 3, shoulderY - 4, skin[3], 4, 2);
+    } else if (f === 1) {
+      // Forward hand entry into water
+      const ax = facingRight ? 20 : 5;
+      fillPx(scratchCtx, facingRight ? 18 : 10, shoulderY, shirtRamp[3], 4, 2);
+      fillPx(scratchCtx, ax, shoulderY + 1, skin[3], 6, 2);
+    } else if (f === 2) {
+      // Pulling stroke underneath shoulder
+      const ax = facingRight ? 13 : 15;
+      fillPx(scratchCtx, ax, shoulderY + 2, shirtRamp[2], 4, 2);
+    } else {
+      // Trailing arm lifting behind shoulder
+      const ax = facingRight ? 6 : 21;
+      fillPx(scratchCtx, facingRight ? 9 : 19, shoulderY + 1, shirtRamp[2], 4, 2);
+      fillPx(scratchCtx, ax, shoulderY, skin[2], 4, 2);
+    }
+  }
+
+  // Head, face, front hair, and signature nón lá hat
+  drawHeadAndFace(scratchCtx, design, dir, m, baseY);
+  drawFrontHair(scratchCtx, design, dir, m, baseY);
+  drawHatAndRibbons(scratchCtx, design, dir, m, baseY);
+
+  // Strictly clip any submerged pixels below waterline
+  scratchCtx.clearRect(0, waterY, CELL_W, CELL_H - waterY);
+
+  // Bake selective pixel-art outline & rim-light for the above-water body first
+  finalizeFrameWithOutlineAndRim(
+    targetCtx,
+    ox,
+    oy,
+    CELL_W,
+    CELL_H,
+    scratchCtx,
+    design.id === 'player',
+  );
+
+  // Paint crisp retro pixel-art waterline foam collar & tiny stroke droplets directly on top
+  const foamHi = '#f4fbfc';
+  const foamMid = '#9fe2e8';
+  const foamShade = '#4da9bf';
+  const collarW = isFloat ? (f === 1 ? 18 : 16) : f === 1 || f === 2 ? 22 : 18;
+  const collarX = Math.round(16 - collarW / 2);
+
+  fillPx(targetCtx, ox + collarX, oy + waterY - 1, foamHi, collarW, 1);
+  fillPx(targetCtx, ox + collarX + 1, oy + waterY, foamMid, collarW - 2, 1);
+  fillPx(targetCtx, ox + collarX + 3, oy + waterY + 1, foamShade, Math.max(4, collarW - 6), 1);
+
+  if (!isFloat) {
+    // Subtle splash pixel accents matching active arm stroke
+    if (f === 1) {
+      if (dir === 'down' || dir === 'up') {
+        fillPx(targetCtx, ox + 2, oy + waterY - 2, foamHi, 2, 1);
+        fillPx(targetCtx, ox + 28, oy + waterY - 2, foamHi, 2, 1);
+      } else {
+        const sx = dir === 'right' ? 26 : 4;
+        fillPx(targetCtx, ox + sx, oy + waterY - 3, foamHi, 2, 1);
+        fillPx(targetCtx, ox + sx + (dir === 'right' ? 1 : -1), oy + waterY - 4, foamMid, 1, 1);
+      }
+    } else if (f === 2) {
+      if (dir === 'down' || dir === 'up') {
+        fillPx(targetCtx, ox + 1, oy + waterY - 1, foamMid, 2, 1);
+        fillPx(targetCtx, ox + 29, oy + waterY - 1, foamMid, 2, 1);
+      } else {
+        const bx = dir === 'right' ? 4 : 26;
+        fillPx(targetCtx, ox + bx, oy + waterY - 2, foamHi, 2, 1);
+      }
+    }
+  }
+}
+
 // ============================================================================
 // Sprite Sheet Cache & Three.js CanvasTexture Creation
 // ============================================================================
@@ -1138,8 +1335,9 @@ function getOrBakeHumanoidCanvas(
       ? getPlayerDesign(appearance ?? DEFAULT_PLAYER_APPEARANCE)
       : CHARACTER_DESIGNS[role];
 
+  const cols = role === 'player' ? PLAYER_SHEET_COLS : SHEET_COLS;
   const canvas = document.createElement('canvas');
-  canvas.width = CELL_W * SHEET_COLS;
+  canvas.width = CELL_W * cols;
   canvas.height = CELL_H * SHEET_ROWS;
   const ctx = canvas.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
@@ -1165,6 +1363,14 @@ function getOrBakeHumanoidCanvas(
         f,
       );
     }
+    if (role === 'player') {
+      for (let f = 0; f < SWIM_FRAMES; f++) {
+        drawSwimFrame(ctx, (CLIP_OFFSETS.swim.start + f) * CELL_W, r * CELL_H, design, dir, 'swim', f);
+      }
+      for (let f = 0; f < FLOAT_FRAMES; f++) {
+        drawSwimFrame(ctx, (CLIP_OFFSETS.float.start + f) * CELL_W, r * CELL_H, design, dir, 'float', f);
+      }
+    }
   }
 
   bakedCanvasCache.set(key, canvas);
@@ -1175,6 +1381,7 @@ export function createCharacterSpriteSheet(
   role: SpriteRole,
   appearance?: PlayerAppearance,
 ): SpriteSheetAsset {
+  const cols = role === 'player' ? PLAYER_SHEET_COLS : SHEET_COLS;
   const canvas = getOrBakeHumanoidCanvas(role, appearance);
   const texture = new THREE.CanvasTexture(canvas);
   texture.minFilter = THREE.NearestFilter;
@@ -1183,11 +1390,11 @@ export function createCharacterSpriteSheet(
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.ClampToEdgeWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.repeat.set(1 / SHEET_COLS, 1 / SHEET_ROWS);
-  setSpriteCell(texture, 'down', 0, SHEET_COLS, SHEET_ROWS);
+  texture.repeat.set(1 / cols, 1 / SHEET_ROWS);
+  setSpriteCell(texture, 'down', 0, cols, SHEET_ROWS);
   texture.needsUpdate = true;
 
-  return { texture, canvas, cols: SHEET_COLS, rows: SHEET_ROWS };
+  return { texture, canvas, cols, rows: SHEET_ROWS };
 }
 
 export function setSpriteCell(
