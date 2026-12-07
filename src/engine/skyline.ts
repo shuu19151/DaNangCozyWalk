@@ -285,16 +285,13 @@ export function getDistantSkylineSpecs(
     // Cluster 1: Far West (x = -76..-56)
     { x: -74, z: -84, w: 3.1, h: 11.2, d: 3.0, palette: 0, seed: 1, tier: 'crown', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
     { x: -68.5, z: -92, w: 2.5, h: 8.8, d: 2.5, palette: 4, seed: 2, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
-    { x: -61, z: -88, w: 2.9, h: 13.0, d: 2.8, palette: 2, seed: 3, tier: 'stepped', lowQualityKeep: false, hasBeacon: false, hasAntenna: true },
 
     // Cluster 2: Mid-West Bayfront (cleared west of inland boulevard)
     { x: -49, z: -98, w: 2.8, h: 11.0, d: 2.8, palette: 4, seed: 13, tier: 'crown', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
-    { x: -41, z: -112, w: 3.0, h: 12.6, d: 2.9, palette: 0, seed: 14, tier: 'slim', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
 
     // Cluster 3: Flanking Far Avenue Vista (framing the straight boulevard corridor)
     { x: -54, z: -120, w: 2.5, h: 10.4, d: 2.5, palette: 2, seed: 22, tier: 'slim', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
     { x: 26, z: -128, w: 3.1, h: 12.2, d: 3.0, palette: 4, seed: 23, tier: 'crown', lowQualityKeep: true, hasBeacon: false, hasAntenna: false },
-    { x: 30, z: -110, w: 2.4, h: 8.6, d: 2.4, palette: 3, seed: 24, tier: 'slim', lowQualityKeep: false, hasBeacon: false, hasAntenna: false },
 
     // Cluster 4: Mid-East Bay Curve (x = 34..54)
     { x: 35, z: curveOffsetFn(35) - 82, w: 3.4, h: 15.8, d: 3.2, palette: 3, seed: 31, tier: 'stepped', lowQualityKeep: true, hasBeacon: true, hasAntenna: true },

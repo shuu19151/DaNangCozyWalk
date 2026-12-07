@@ -29,8 +29,8 @@ export const EAST_SEA_PARK = {
   ],
   coastalHotels: [
     // X follows the boulevard. Setbacks are measured from the same curve as the road.
-    { x: 55, setback: 48, width: 10, depth: 15, floors: 24, bays: 3, balcony: 0.12, glass: '#6295b4' },
-    { x: 70.5, setback: 52, width: 17, depth: 20, floors: 33, bays: 6, balcony: 0.46, glass: '#59818f' },
+    { x: 49.9, setback: 48, width: 10, depth: 15, floors: 24, bays: 3, balcony: 0.12, glass: '#6295b4' },
+    { x: 71, setback: 52, width: 15.5, depth: 20, floors: 33, bays: 6, balcony: 0.46, glass: '#59818f' },
     { x: 90, setback: 53, width: 18, depth: 21, floors: 36, bays: 7, balcony: 0.18, glass: '#516c7d' },
     { x: 102, setback: 81, width: 11, depth: 16, floors: 22, bays: 4, balcony: 0.32, glass: '#718ea1' },
   ],

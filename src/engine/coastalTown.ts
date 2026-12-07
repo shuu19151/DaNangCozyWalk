@@ -13,6 +13,8 @@ import {
   type ProceduralTextureSet,
 } from './textures';
 
+const SIDE_STREET_HALF_WIDTH = 3.1; // matches the 6.2-wide asphalt in cityBoulevard
+
 export type ShopHouseVariant =
   | 'seafood'
   | 'cafe'
@@ -167,6 +169,10 @@ export function generateCoastalLayout(
           : 2 + Math.floor(rand() * 2);
     const width = variant === 'miniHotel' ? 3.2 + rand() * 0.7 : 2.6 + rand() * 0.8;
     const depth = variant === 'miniHotel' ? 3.1 : 2.6;
+    // Keep clear of the inland side streets: hop to their east edge (lx only ever increases).
+    for (const sx of EAST_SEA_PARK.sideStreetXs) {
+      if (Math.abs(lx - sx) < SIDE_STREET_HALF_WIDTH + width / 2 + 0.5) lx = sx + SIDE_STREET_HALF_WIDTH + width / 2 + 0.5;
+    }
     const height = buildingHeight(floors);
     const setback = 38.4 + rand() * 1.6;
     const cz = curveOffsetFn(lx);
