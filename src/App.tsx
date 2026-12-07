@@ -3,6 +3,10 @@ import { CameraDebugPanel } from './components/CameraDebugPanel';
 import { DialogueBox } from './components/DialogueBox';
 import { HudOverlay } from './components/HudOverlay';
 import { WorldMap } from './components/WorldMap';
+import { TravelJournal } from './components/TravelJournal';
+import { loadPlayer } from './data/playerSave';
+import { addTravelPhoto, loadTravelJournal, saveTravelJournal } from './data/travelJournal';
+import { MY_KHE_ZONE } from './data/zones';
 import type { MapPoint } from './data/worldMap';
 import { loadWorldMap, saveWorldMap } from './data/worldMapSave';
 import { discoverLandmarks, getWorldMapPlayer, type WorldMapPlayer } from './data/worldMapState';
@@ -35,10 +39,11 @@ import type {
 } from './types/game';
 
 const INITIAL_HUD: GameHudSnapshot = {
-  regionName: 'Bãi biển Mỹ Khê',
-  regionSubtitle: 'Đà Nẵng · Lối dạo biển',
+  zone: MY_KHE_ZONE,
+  zoneEntry: null,
+  zoneDebug: false,
   timeText: '17:08',
-  periodLabel: 'Hoàng hôn',
+  periodLabel: MY_KHE_ZONE.wording.sunset,
   dayProgress: 17.13 / 24,
   cameraQuarterTurn: 0,
   nearbyPrompt: null,
@@ -183,6 +188,10 @@ export default function App() {
   const [mapPlayer, setMapPlayer] = useState<WorldMapPlayer | null>(null);
   const [bakedMap, setBakedMap] = useState<BakedWorldMap | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
+  const [journalOpen, setJournalOpen] = useState(false);
+  const [journal, setJournal] = useState(loadTravelJournal);
+  const [photoStatus, setPhotoStatus] = useState('');
+  const photoStatusTimer = useRef<number | undefined>(undefined);
   const [dialogue, setDialogue] = useState<DialogueState | null>(null);
   const [showTutorial, setShowTutorial] = useState<boolean>(false);
   const [showCameraDebug, setShowCameraDebug] = useState<boolean>(false);
@@ -209,9 +218,10 @@ export default function App() {
     const initialBoFriendship = loadSavedBoFriendship();
     document.body.dataset.locator = initialLocatorVisible ? 'on' : 'off';
 
+    const savedPlayer = loadPlayer();
     const engine = new GameEngine(
       container,
-      DEFAULT_REGION_ID,
+      savedPlayer?.regionId ?? DEFAULT_REGION_ID,
       'low',
       {
         onPhaseChange: (next) => setPhase(next),
@@ -246,6 +256,7 @@ export default function App() {
       initialBoEnabled,
       initialBoFriendship.points,
       initialBoFriendship.rewardedIds,
+      savedPlayer,
     );
     engineRef.current = engine;
     const initialMap = engine.getBakedMap();
@@ -256,19 +267,37 @@ export default function App() {
     }
 
     return () => {
+      window.clearTimeout(photoStatusTimer.current);
       engine.dispose();
       engineRef.current = null;
     };
   }, []);
 
   const changeMapVisibility = useCallback((open: boolean) => {
-    if (open && (phase !== 'playing' || showTutorial)) return;
+    if (open && (phase !== 'playing' || showTutorial || journalOpen)) return;
     engineRef.current?.setWorldSuspended(open);
     setMapOpen(open);
-  }, [phase, showTutorial]);
+  }, [phase, showTutorial, journalOpen]);
+
+  const changeJournalVisibility = (open: boolean) => {
+    if (open && (phase !== 'playing' || showTutorial || mapOpen || dialogue)) return;
+    engineRef.current?.setWorldSuspended(open);
+    setJournalOpen(open);
+  };
+
+  const handleCapturePhoto = () => {
+    const photo = engineRef.current?.capturePhoto();
+    if (!photo) return;
+    const next = addTravelPhoto(journal, photo);
+    setJournal(next);
+    setPhotoStatus(saveTravelJournal(next) ? 'Đã lưu ảnh vào album' : 'Ảnh chỉ lưu trong phiên này');
+    window.clearTimeout(photoStatusTimer.current);
+    photoStatusTimer.current = window.setTimeout(() => setPhotoStatus(''), 2000);
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (journalOpen) return;
       const target = e.target as HTMLElement | null;
       const isTyping =
         target !== null &&
@@ -288,7 +317,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [changeMapVisibility, mapOpen, phase, showTutorial]);
+  }, [changeMapVisibility, journalOpen, mapOpen, phase, showTutorial]);
 
   useEffect(() => { saveWorldMap(mapProgress); }, [mapProgress]);
 
@@ -445,7 +474,7 @@ export default function App() {
         />
       )}
 
-      {phase === 'playing' && !mapOpen && (
+      {phase === 'playing' && !mapOpen && !journalOpen && (
         <HudOverlay
           hud={hud}
           muted={muted}
@@ -459,6 +488,9 @@ export default function App() {
           onOpenTutorial={() => setShowTutorial(true)}
           onOpenPause={() => engineRef.current?.setPhase('paused')}
           onOpenMap={() => changeMapVisibility(true)}
+          onCapturePhoto={handleCapturePhoto}
+          onOpenJournal={() => changeJournalVisibility(true)}
+          photoStatus={photoStatus}
           onInteract={() => engineRef.current?.triggerInteract()}
           onJoystickMove={(x, y) => engineRef.current?.setVirtualJoystick(x, y)}
         />
@@ -495,6 +527,8 @@ export default function App() {
           onClose={() => changeMapVisibility(false)}
         />
       )}
+
+      {journalOpen && <TravelJournal journal={journal} onClose={() => changeJournalVisibility(false)} />}
 
       {showTutorial && <TutorialModal onClose={handleCloseTutorial} />}
 

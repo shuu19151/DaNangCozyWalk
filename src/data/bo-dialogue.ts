@@ -1,4 +1,5 @@
 import type { BoExpression } from '../types/game';
+import type { ZoneId } from './zones';
 
 export interface BoDialogueLine {
   text: string;
@@ -7,6 +8,7 @@ export interface BoDialogueLine {
 
 export interface BoDialogueEntry {
   id: string;
+  zoneId?: ZoneId;
   tags: ReadonlyArray<
     | 'morning'
     | 'midday'
@@ -26,6 +28,7 @@ export interface BoDialogueEntry {
 }
 
 export interface BoDialogueContext {
+  zoneId: ZoneId;
   hour24: number;
   isOnBeach: boolean;
   isNearShoreline: boolean;
@@ -40,6 +43,33 @@ export interface BoDialogueContext {
  * Tone: warm, cozy, observant, lightly playful (2-3 lines each).
  */
 export const BO_DIALOGUE_ENTRIES: ReadonlyArray<BoDialogueEntry> = [
+  {
+    id: 'avenue-morning',
+    zoneId: 'pham-van-dong',
+    tags: ['morning', 'midday'],
+    lines: [
+      { text: 'Đi thêm một đoạn trên Phạm Văn Đồng là gặp mấy quán cà phê rồi nè.', expression: 'smile' },
+      { text: 'Mình ghé mua hai ly rồi vừa đi vừa uống nha?', expression: 'laugh' },
+    ],
+  },
+  {
+    id: 'avenue-afternoon',
+    zoneId: 'pham-van-dong',
+    tags: ['afternoon', 'sunset'],
+    lines: [
+      { text: 'Bóng hàng cây đổ dài hết vỉa hè rồi kìa. Đi bên này mát hơn đó!', expression: 'smile' },
+      { text: 'Nếu đi thẳng theo biển xanh, mình sẽ về phía cầu Sông Hàn ha?', expression: 'thoughtful' },
+    ],
+  },
+  {
+    id: 'avenue-night',
+    zoneId: 'pham-van-dong',
+    tags: ['night'],
+    lines: [
+      { text: 'Đèn xe nối nhau trên đại lộ, nhìn từ vỉa hè giống một dải đom đóm quá.', expression: 'surprised' },
+      { text: 'Mình thong thả đi thôi, bên mấy mái hiên còn sáng đèn kìa.', expression: 'smile' },
+    ],
+  },
   // Morning / Sunrise
   {
     id: 'morning-shore',
@@ -263,7 +293,11 @@ export function pickBoDialogue(
             ? 'sunset'
             : 'night';
 
-  const scored = BO_DIALOGUE_ENTRIES.map((entry) => {
+  const zoneEntries = BO_DIALOGUE_ENTRIES.filter((entry) => entry.zoneId === ctx.zoneId);
+  const entries = zoneEntries.length > 0
+    ? zoneEntries
+    : BO_DIALOGUE_ENTRIES.filter((entry) => !entry.zoneId);
+  const scored = entries.map((entry) => {
     let score = 0;
     if (ctx.isRaining && entry.tags.includes('rain')) score += 10;
     if (!ctx.isRaining && entry.tags.includes('rain')) score -= 100;

@@ -1,3 +1,4 @@
+import { getVergeTexture } from './streetscape';
 import type { ColliderAABB } from '../types/game';
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { getBayCurveOffsetZ, getBayCurveSlope } from './bayCurve';
@@ -510,10 +511,12 @@ export function buildCoastalSceneryRig(
       roughness: 0.85,
     }),
   );
+  const vergeDay = new THREE.Color('#dde5d5');
+  const vergeNight = new THREE.Color('#819798');
   const medianGrassMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: textures.grassTile,
-      color: '#8db572',
+      map: getVergeTexture(),
+      color: vergeDay,
       roughness: 0.92,
     }),
   );
@@ -560,6 +563,11 @@ export function buildCoastalSceneryRig(
     group.add(road);
   }
 
+  function tileVerge(geometry: THREE.BufferGeometry) {
+    const { position, uv } = geometry.attributes;
+    for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / 3, position.getZ(i) / 3);
+  }
+  tileVerge(farLandGeo);
   group.add(
     new THREE.Mesh(nearWalkGeo, sidewalkMat),
     new THREE.Mesh(farWalkGeo, sidewalkMat),
@@ -585,6 +593,7 @@ export function buildCoastalSceneryRig(
   const crossingRight = AVENUE_COAST_CROSSING_X + AVENUE_COAST_CROSSING_HALF_WIDTH;
   for (const [from, to] of [[roadXMin, crossingLeft], [crossingRight, -junctionClearX], [junctionClearX, roadXMax]]) {
     const medianGeo = trackGeo(createCurvedStripGeometry(from, to, roadSegs, -24.4, -26.4, 0.33, 24));
+    tileVerge(medianGeo);
     group.add(new THREE.Mesh(medianGeo, medianGrassMat));
     for (const cz of [-18.4, -24.4, -26.4, -32.4]) {
       const edge = trackGeo(createCurvedStripGeometry(from, to, roadSegs, cz - 0.14, cz + 0.14, 0.34));
@@ -646,9 +655,9 @@ export function buildCoastalSceneryRig(
   const medPalmCoords: Array<[number, number, number]> = [];
   for (let px = -64; px <= 84; px += 7.4) {
     const cz = getBayCurveOffsetZ(px);
-    if (Math.abs(px) > junctionClearX + 0.6) medPalmCoords.push([px, cz - 24.85, 0.96]);
+    if (Math.abs(px) > junctionClearX + 0.6 && Math.abs(px - AVENUE_COAST_CROSSING_X) > 2.1) medPalmCoords.push([px, cz - 24.85, 0.96]);
     const offsetX = px + 3.4;
-    if (Math.abs(offsetX) > junctionClearX + 0.6) {
+    if (Math.abs(offsetX) > junctionClearX + 0.6 && Math.abs(offsetX - AVENUE_COAST_CROSSING_X) > 2.1) {
       medPalmCoords.push([offsetX, getBayCurveOffsetZ(offsetX) - 25.95, 1.04]);
     }
   }
@@ -695,7 +704,7 @@ export function buildCoastalSceneryRig(
   }
   const rLampPosts = new THREE.InstancedMesh(rLampPostGeo, rLampPostMat, rLampCoords.length);
   const rLampBulbs = new THREE.InstancedMesh(rLampBulbGeo, rLampBulbMat, rLampCoords.length);
-  const lightPoolGeo = trackGeo(new THREE.PlaneGeometry(5.5, 5.5));
+  const lightPoolGeo = trackGeo(new THREE.PlaneGeometry(4.2, 4.2));
   lightPoolGeo.rotateX(-Math.PI / 2);
   const lightPoolMat = trackMat(
     new THREE.MeshBasicMaterial({
@@ -718,7 +727,7 @@ export function buildCoastalSceneryRig(
     const avenueLamp = Math.abs(lx) === 9.7 && lz < -38;
     const poolX = avenueLamp ? lx * 0.74 : lx;
     const poolZ = avenueLamp ? lz : lz < -25 ? lz + 2.1 : lz - 2.1;
-    dummy.position.set(poolX, avenueLamp ? 0.365 : 0.305, poolZ);
+    dummy.position.set(poolX, avenueLamp ? 0.344 : 0.296, poolZ);
     dummy.updateMatrix();
     lightPools.setMatrixAt(idx, dummy.matrix);
   });
@@ -867,10 +876,12 @@ export function buildCoastalSceneryRig(
         coastalTown.update(dt, elapsed, activeCamera, cameraYaw, quality, sample, duskFactor);
       }
 
+      medianGrassMat.color.lerpColors(vergeDay, vergeNight, nightFactor);
+
       // Road lamps & asphalt light pools at dusk/night
       const lampGlow = Math.max(0, (nightFactor - 0.1) / 0.9 + goldenFactor * 0.35 + duskFactor * 0.35);
       rLampBulbMat.emissiveIntensity = 0.5 + lampGlow * 2.8;
-      lightPoolMat.opacity = Math.min(0.62, lampGlow * 0.55);
+      lightPoolMat.opacity = Math.min(0.31, lampGlow * 0.30);
 
       // Update grand inland boulevard traffic signals, pooled vehicles, pedestrians & night lighting
       const signalState = boulevard.update(dt, elapsed, quality, sample, horizonColor);
@@ -878,7 +889,7 @@ export function buildCoastalSceneryRig(
       // Ambient coastal road traffic synchronized with the T-junction signal phase
       const activeTrafficLimit = isLow ? 14 : vehicles.length;
       const stopActive = signalState.coastal !== 'green';
-      const junctionStopXs = [-24.8, 24.8];
+      const junctionStopX = 24.8;
 
       for (let i = 0; i < vehicles.length; i++) {
         const v = vehicles[i];
@@ -888,12 +899,9 @@ export function buildCoastalSceneryRig(
 
         let targetSpeed = v.baseSpeed;
         if (stopActive) {
-          for (const sx of junctionStopXs) {
-            const ahead = (sx - v.x) * v.dir - v.instance.length * 0.5;
-            if (ahead > -0.2 && ahead < 6.4) {
-              targetSpeed = 0;
-              break;
-            }
+          const ahead = -junctionStopX - v.x * v.dir - v.instance.length * 0.5;
+          if (ahead > -0.3 && ahead < 7) {
+            targetSpeed = Math.min(targetSpeed, Math.max(0, ahead - 0.15) * 1.6);
           }
         }
 

@@ -235,6 +235,11 @@ export class CozyAudioEngine {
     this.playPluck(higher ? 659.25 : 523.25, 0.09, 0.35);
   }
 
+  public playZoneChime() {
+    if (!this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') return;
+    this.playPluck(659.25, 0.045, 0.48);
+  }
+
   public setVolume(v: number) {
     this.volume = Math.max(0, Math.min(1, v));
     if (this.masterGain && this.ctx) {

@@ -17,6 +17,9 @@ import {
   type BoDialogueContext,
 } from '../data/bo-dialogue';
 import { getRegionById } from '../data/regions';
+import { savePlayer, type PlayerSave } from '../data/playerSave';
+import type { TravelPhoto } from '../data/travelJournal';
+import { getZonePeriod } from '../data/zones';
 import { CozyAudioEngine } from './audio';
 import { BO_PALETTE, createBoPortraitDataUrl } from './bo-sprite';
 import { CameraRig, DEFAULT_CAMERA_TUNING } from './cameraRig';
@@ -24,7 +27,9 @@ import { CompanionEntity } from './companion';
 import { DayNightController } from './dayNight';
 import { AmbientLifeManager, NpcManager, PlayerEntity } from './entities';
 import { InputManager } from './input';
-import { groundHeightAt } from './math';
+import { groundHeightAt, worldVelocityToScreenDirection } from './math';
+import { PlayerZoneTracker } from './playerZone';
+import { createZoneDebugOverlay } from './zoneDebug';
 import { PostProcessingPipeline } from './postProcessing';
 import { DEFAULT_PLAYER_APPEARANCE } from './sprites';
 import { createProceduralTextures, type ProceduralTextureSet } from './textures';
@@ -67,6 +72,11 @@ export class GameEngine {
   private region: RegionDefinition;
   private world!: BuiltWorld;
   private player!: PlayerEntity;
+  private playerZone!: PlayerZoneTracker;
+  private zoneEntry: number | null = null;
+  private zoneDebugOverlay: ReturnType<typeof createZoneDebugOverlay> | null = null;
+  private saveTimer = 0;
+  private lastSavedPlayer?: PlayerSave;
   private companion!: CompanionEntity;
   private npcManager!: NpcManager;
   private ambientLife!: AmbientLifeManager;
@@ -108,6 +118,7 @@ export class GameEngine {
     initialBoEnabled = true,
     initialBoFriendship = 0,
     rewardedIds: string[] = [],
+    savedPlayer?: PlayerSave,
   ) {
     this.container = container;
     this.callbacks = callbacks;
@@ -203,13 +214,14 @@ export class GameEngine {
 
     // 5. Load initial region
     this.region = getRegionById(regionId);
-    this.loadRegion(this.region);
+    this.loadRegion(this.region, savedPlayer);
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.cameraRig.camera);
     }
 
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('pagehide', this.persistPlayer);
     window.addEventListener('pointerdown', this.handleUserAudioUnlock, { once: true });
     window.addEventListener('keydown', this.handleUserAudioUnlock, { once: true });
     this.clock.start();
@@ -221,6 +233,7 @@ export class GameEngine {
   };
 
   private disposeRegion() {
+    this.clearZoneDebug();
     if (this.world) {
       this.scene.remove(this.world.root);
       this.world.dispose();
@@ -248,7 +261,7 @@ export class GameEngine {
     }
   }
 
-  public loadRegion(region: RegionDefinition) {
+  public loadRegion(region: RegionDefinition, savedPlayer?: PlayerSave) {
     this.disposeRegion();
     this.region = region;
     this.world = buildRegionWorld(region, this.textures);
@@ -262,15 +275,19 @@ export class GameEngine {
     this.waterEffects = new PlayerWaterEffects();
     this.scene.add(this.waterEffects.group);
 
-    this.player = new PlayerEntity(
-      region.spawn.x,
-      region.spawn.z,
-      region.spawn.facing,
-      region.bounds,
-      this.textures,
-      this.playerAppearance,
-      this.locatorVisible,
+    const createPlayer = ({ x, z, facing }: RegionDefinition['spawn']) => new PlayerEntity(
+      x, z, facing, region.bounds, this.textures, this.playerAppearance, this.locatorVisible,
     );
+    let restored = savedPlayer?.regionId === region.id ? savedPlayer : undefined;
+    this.player = createPlayer(restored ?? region.spawn);
+    if (restored && !this.player.canOccupy(restored.x, restored.z, region.bounds, this.world.colliders)) {
+      restored = undefined;
+      this.player.dispose();
+      this.player = createPlayer(region.spawn);
+    }
+    const start = restored ?? region.spawn;
+    this.playerZone = new PlayerZoneTracker(region.id, start.x, start.z, restored?.zoneId);
+    this.zoneEntry = null;
     this.scene.add(this.player.actor.group);
     this.locatorScene.add(this.player.locatorMesh);
 
@@ -278,9 +295,9 @@ export class GameEngine {
     this.scene.add(this.npcManager.group);
 
     this.companion = new CompanionEntity(
-      region.spawn.x,
-      region.spawn.z,
-      region.spawn.facing,
+      start.x,
+      start.z,
+      start.facing,
       region.bounds,
       this.world.colliders.concat(this.npcManager.getColliders()),
       this.textures,
@@ -308,9 +325,71 @@ export class GameEngine {
     return this.bakedMap;
   }
 
+  public getPlayerZone() {
+    return this.playerZone.current;
+  }
+
+  private clearZoneDebug() {
+    if (!this.zoneDebugOverlay) return;
+    this.locatorScene.remove(this.zoneDebugOverlay);
+    this.zoneDebugOverlay.geometry.dispose();
+    this.zoneDebugOverlay.material.dispose();
+    this.zoneDebugOverlay = null;
+  }
+
+  public toggleZoneDebug() {
+    if (this.phase !== 'playing') return;
+    if (this.zoneDebugOverlay) {
+      this.clearZoneDebug();
+    } else {
+      this.zoneDebugOverlay = createZoneDebugOverlay(this.region);
+      this.locatorScene.add(this.zoneDebugOverlay);
+    }
+    this.pushHudSnapshot();
+  }
+
+  private persistPlayer = () => {
+    if (this.phase === 'title') return;
+    const { x, z } = this.player.actor;
+    const direction = this.player.worldFacing;
+    const facing = worldVelocityToScreenDirection(direction.x, direction.z, 0, 'down');
+    const zoneId = this.getPlayerZone().id;
+    const previous = this.lastSavedPlayer;
+    if (previous?.regionId === this.region.id && previous.x === x && previous.z === z &&
+        previous.facing === facing && previous.zoneId === zoneId) return;
+    const next = { regionId: this.region.id, x, z, facing, zoneId };
+    savePlayer(next);
+    this.lastSavedPlayer = next;
+  };
+
+  public capturePhoto(): TravelPhoto | undefined {
+    if (this.phase !== 'playing' || this.worldSuspended || this.activeDialogue) return;
+    const zone = this.getPlayerZone();
+    const sample = this.dayNight.getSample();
+    const source = this.renderer.domElement;
+    if (!source.width || !source.height) return;
+    const preview = document.createElement('canvas');
+    const scale = Math.min(1, 480 / Math.max(source.width, source.height));
+    preview.width = Math.max(1, Math.round(source.width * scale));
+    preview.height = Math.max(1, Math.round(source.height * scale));
+    const ctx = preview.getContext('2d');
+    if (!ctx) return;
+    this.postProcessing.render();
+    ctx.drawImage(source, 0, 0, preview.width, preview.height);
+    this.audio.playUiChime(true);
+    return {
+      id: crypto.randomUUID?.() ?? `${Date.now()}-${performance.now()}`,
+      zoneId: zone.id,
+      time: sample.timeText,
+      period: getZonePeriod(sample.hour24),
+      image: preview.toDataURL('image/jpeg', 0.78),
+    };
+  }
+
   public setPhase(nextPhase: GamePhase) {
     if (this.phase === nextPhase) return;
     const prev = this.phase;
+    if (prev === 'playing') this.persistPlayer();
     this.phase = nextPhase;
     document.body.dataset.state = nextPhase;
 
@@ -330,6 +409,8 @@ export class GameEngine {
       this.audio.setPaused(true);
       this.input.clearAll();
     } else if (nextPhase === 'title') {
+      this.clearZoneDebug();
+      this.zoneEntry = null;
       this.activeBoDialogueId = null;
       this.activeDialogue = null;
       this.activeNpcId = null;
@@ -346,7 +427,10 @@ export class GameEngine {
     this.worldSuspended = suspended;
     this.input.setSuspended(suspended);
     this.audio.setPaused(suspended || this.phase === 'paused');
-    if (suspended) this.publishPlayerPose();
+    if (suspended) {
+      this.persistPlayer();
+      this.publishPlayerPose();
+    }
   }
 
   public canPlayerOccupy(regionId: string, x: number, z: number): boolean {
@@ -409,7 +493,8 @@ export class GameEngine {
     const px = this.player.actor.x;
     const pz = this.player.actor.z;
     const sample = this.dayNight.getSample();
-    const isOnBeach = pz > this.region.bounds.promenadeZEnd + 0.25;
+    const zone = this.getPlayerZone();
+    const isOnBeach = zone.ambience === 'beach' && pz > this.region.bounds.promenadeZEnd + 0.25;
     const isNearShoreline = pz > this.region.bounds.shoreZ - 3.6;
 
     let isNearFood = false;
@@ -450,6 +535,7 @@ export class GameEngine {
     }
 
     return {
+      zoneId: zone.id,
       hour24: sample.hour24,
       isOnBeach,
       isNearShoreline,
@@ -642,7 +728,7 @@ export class GameEngine {
 
   private renderAll() {
     this.postProcessing.render();
-    if (this.phase !== 'title' && this.player?.locatorVisible) {
+    if (this.phase !== 'title' && (this.player?.locatorVisible || this.zoneDebugOverlay)) {
       this.renderer.setRenderTarget(null);
       this.renderer.autoClear = false;
       this.renderer.clearDepth();
@@ -681,6 +767,7 @@ export class GameEngine {
     }
 
     if (this.phase === 'playing') {
+      if (this.input.consumeJustPressed('F3')) this.toggleZoneDebug();
       if (this.input.consumeAnyJustPressed(['Escape', 'KeyP'])) {
         if (this.activeDialogue) {
           this.closeDialogue();
@@ -696,7 +783,7 @@ export class GameEngine {
 
     if (this.phase === 'playing' || this.phase === 'title') {
       this.elapsed += dt;
-      this.updateSimulation(dt);
+      this.updateSimulation(dt, rawDt);
     }
 
     this.input.endFrame();
@@ -709,7 +796,7 @@ export class GameEngine {
     }
   };
 
-  private updateSimulation(dt: number) {
+  private updateSimulation(dt: number, realDt = dt) {
     const yaw = this.cameraRig.getYaw();
 
     this.world.animateProps(this.elapsed);
@@ -825,6 +912,18 @@ export class GameEngine {
       });
     }
 
+    const { x, z } = this.player.actor;
+    if (this.playerZone.update(realDt, x, z)) {
+      this.zoneEntry = performance.now();
+      this.audio.playZoneChime();
+      this.persistPlayer();
+    }
+    this.saveTimer += realDt;
+    if (this.saveTimer >= 1) {
+      this.saveTimer %= 1;
+      this.persistPlayer();
+    }
+
     this.npcManager.update(
       dt,
       this.elapsed,
@@ -869,7 +968,6 @@ export class GameEngine {
       this.player.actor.z,
     );
     const playerMoving = Math.hypot(this.player.actor.vx, this.player.actor.vz) > 0.35;
-    const { x, z } = this.player.actor;
     const frame = this.dayNight.update(dt, x, z);
     this.world.updateEnvironment(
       frame, dt, this.elapsed, yaw, this.quality, x, z,
@@ -908,7 +1006,7 @@ export class GameEngine {
     const facing = this.player.worldFacing;
     this.callbacks.onPlayerPose?.({
       regionId: this.region.id,
-      regionName: this.region.name,
+      zone: this.getPlayerZone(),
       x,
       y,
       z,
@@ -976,10 +1074,11 @@ export class GameEngine {
     }
 
     this.callbacks.onHudUpdate({
-      regionName: this.region.name,
-      regionSubtitle: this.region.subtitle,
+      zone: this.getPlayerZone(),
+      zoneEntry: this.zoneEntry !== null && performance.now() - this.zoneEntry < 2000 ? this.zoneEntry : null,
+      zoneDebug: this.zoneDebugOverlay !== null,
       timeText: sample.timeText,
-      periodLabel: sample.periodLabel,
+      periodLabel: this.getPlayerZone().wording[getZonePeriod(sample.hour24)],
       dayProgress: this.dayNight.getProgress(),
       cameraQuarterTurn: this.cameraRig.getQuarterTurn(),
       nearbyPrompt,
@@ -1019,6 +1118,8 @@ export class GameEngine {
       (this.renderer.getContext() as WebGL2RenderingContext).deleteSync(this.frameSync);
       this.frameSync = null;
     }
+    this.persistPlayer();
+    window.removeEventListener('pagehide', this.persistPlayer);
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('pointerdown', this.handleUserAudioUnlock);
     window.removeEventListener('keydown', this.handleUserAudioUnlock);

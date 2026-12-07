@@ -1409,29 +1409,32 @@ export function buildCoastalTownRig(
   const planterGeo = trackGeo(new THREE.BoxGeometry(1.75, 0.34, 0.72));
   planterGeo.translate(0, 0.17, 0);
   const planterMat = trackMat(new THREE.MeshStandardMaterial({ color: '#b56045', roughness: 0.85 }));
-  const flowerTopGeo = trackGeo(new THREE.BoxGeometry(1.55, 0.24, 0.56));
-  flowerTopGeo.translate(0, 0.44, 0);
-  const flowerTopMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8 }));
+  const flowerSoil = trackGeo(new THREE.BoxGeometry(1.55, 0.07, 0.56).translate(0, 0.34, 0));
+  const soilMat = trackMat(new THREE.MeshStandardMaterial({ color: '#514138', roughness: 1 }));
   const flowerList = byKind('flowerBed');
   makeSimpleInst(flowerList, planterGeo, planterMat, 0.22);
-  makeSimpleInst(
-    flowerList,
-    flowerTopGeo,
-    flowerTopMat,
-    0.22,
-    undefined,
-    (i) => ['#e66c8c', '#f2b84b', '#d95848'][i % 3],
-  );
+  makeSimpleInst(flowerList, flowerSoil, soilMat, 0.22);
+  const blooms = [-0.56, -0.28, 0, 0.28, 0.56].map((x, index) =>
+    new THREE.IcosahedronGeometry(0.13, 0).translate(x, 0.44 + index % 2 * 0.04, index % 2 * 0.19 - 0.09));
+  const flowers = trackGeo(mergeGeometries(blooms));
+  blooms.forEach((geometry) => geometry.dispose());
+  makeSimpleInst(flowerList, flowers, trackMat(new THREE.MeshStandardMaterial({ roughness: 0.85 })),
+    0.22, undefined, (i) => ['#d77682', '#e4b866', '#d96c55'][i % 3]);
 
-  // Road benches
-  const bSeat = new THREE.BoxGeometry(1.4, 0.1, 0.48);
-  bSeat.translate(0, 0.4, 0);
-  const bBack = new THREE.BoxGeometry(1.4, 0.36, 0.08);
-  bBack.translate(0, 0.62, -0.2);
+  const bSeat = new THREE.BoxGeometry(1.4, 0.1, 0.48).translate(0, 0.4, 0);
+  const bBack = new THREE.BoxGeometry(1.4, 0.29, 0.08).translate(0, 0.65, -0.2);
   const benchGeo = trackGeo(mergeGeometries([bSeat, bBack]));
   bSeat.dispose();
   bBack.dispose();
-  makeSimpleInst(byKind('bench'), benchGeo, loungerMat, 0.28);
+  const bLegs = [-0.53, 0.53].flatMap((x) => [
+    new THREE.BoxGeometry(0.09, 0.38, 0.40).translate(x, 0.19, 0),
+    new THREE.BoxGeometry(0.06, 0.39, 0.08).translate(x, 0.54, -0.2),
+  ]);
+  const benchLegs = trackGeo(mergeGeometries(bLegs));
+  bLegs.forEach((geometry) => geometry.dispose());
+  const benches = byKind('bench');
+  makeSimpleInst(benches, benchGeo, trackMat(new THREE.MeshStandardMaterial({ color: '#805535', roughness: 0.87 })), 0.22);
+  makeSimpleInst(benches, benchLegs, trackMat(new THREE.MeshStandardMaterial({ color: '#3c4242', roughness: 0.79 })), 0.22);
 
   // Landscaped extra palms along the road green strip
   const pTrunkParts: THREE.BufferGeometry[] = [];

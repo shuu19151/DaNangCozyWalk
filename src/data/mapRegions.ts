@@ -1,4 +1,3 @@
-import { AVENUE_WALK_END_Z, AVENUE_SIDEWALK_WIDTH, EAST_SEA_PARK } from './eastSeaPark';
 import { MY_KHE_BEACH_REGION } from './regions/myKheBeach';
 import type { RegionBounds } from '../types/game';
 
@@ -68,7 +67,6 @@ export interface MapRegion {
   shoreZ: number;
   locked?: boolean;
   areas: ReadonlyArray<WorldArea>;
-  locations: ReadonlyArray<WorldArea & { name: string }>;
 }
 
 /**
@@ -193,28 +191,5 @@ export const mapRegions: Readonly<Record<string, MapRegion>> = {
     name: beach.name,
     shoreZ: beach.bounds.shoreZ,
     areas: regionAreas(beach.bounds),
-    locations: [
-      {
-        name: 'Công viên Biển Đông',
-        minX: -EAST_SEA_PARK.halfWidth,
-        maxX: EAST_SEA_PARK.halfWidth,
-        minZ: EAST_SEA_PARK.rearZ,
-        maxZ: beach.bounds.promenadeZEnd,
-      },
-      {
-        name: 'Đại lộ Phạm Văn Đồng',
-        minX: -EAST_SEA_PARK.avenueHalfWidth - AVENUE_SIDEWALK_WIDTH,
-        maxX: EAST_SEA_PARK.avenueHalfWidth + AVENUE_SIDEWALK_WIDTH,
-        minZ: AVENUE_WALK_END_Z,
-        maxZ: EAST_SEA_PARK.rearZ,
-      },
-      {
-        name: 'Vùng bơi Mỹ Khê',
-        minX: beach.bounds.playableMinX,
-        maxX: beach.bounds.playableMaxX,
-        minZ: beach.bounds.shoreZ,
-        maxZ: beach.bounds.swimMaxZ ?? 24,
-      },
-    ],
   },
 };

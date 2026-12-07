@@ -1,4 +1,4 @@
-import { Map as MapIcon } from 'lucide-react';
+import { Camera, Images, Map as MapIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { WorldMapPlayer, WorldMapProgress } from '../data/worldMapState';
 import type { BakedWorldMap } from '../map/mapRenderer';
@@ -18,6 +18,9 @@ interface HudOverlayProps {
   onOpenTutorial: () => void;
   onOpenPause: () => void;
   onOpenMap: () => void;
+  onCapturePhoto: () => void;
+  onOpenJournal: () => void;
+  photoStatus: string;
   onInteract: () => void;
   onJoystickMove: (x: number, y: number) => void;
 }
@@ -35,6 +38,9 @@ export function HudOverlay({
   onOpenTutorial,
   onOpenPause,
   onOpenMap,
+  onCapturePhoto,
+  onOpenJournal,
+  photoStatus,
   onInteract,
   onJoystickMove,
 }: HudOverlayProps) {
@@ -82,7 +88,7 @@ export function HudOverlay({
           </svg>
           <div>
             <div className="text-sm sm:text-base font-bold text-[#fff3d1] leading-tight">
-              {hud.regionName}
+              {hud.zone.name}
             </div>
             <div className="text-xs text-[#d6c28f] flex items-center gap-2 tabular-nums">
               <span>{hud.timeText}</span>
@@ -93,8 +99,26 @@ export function HudOverlay({
         </div>
       </div>
 
+      {hud.zoneEntry !== null && (
+        <div key={hud.zoneEntry} role="status"
+          className="zone-entry-banner hd2d-panel-soft absolute top-32 sm:top-16 left-1/2 -translate-x-1/2 rounded-sm px-4 py-2 text-center text-[#fff3d1]">
+          <div className="text-sm font-bold">{hud.zone.name}</div>
+          <div className="text-xs text-[#d6c28f]">{hud.zone.subtitle}</div>
+        </div>
+      )}
+      {hud.zoneDebug && (
+        <output className="absolute left-4 bottom-4 rounded bg-black/80 px-2 py-1 font-mono text-sm text-white">
+          F3 · {hud.zone.id}
+        </output>
+      )}
+      {photoStatus && (
+        <output className="hd2d-panel-soft absolute right-3 top-48 sm:top-28 rounded-sm px-3 py-2 text-sm text-[#fff3d1]">
+          {photoStatus}
+        </output>
+      )}
+
       {/* Top-right compact utility icon cluster */}
-      <div className="absolute top-[76px] right-3 sm:top-4 sm:right-4 flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
+      <div className="absolute top-[76px] right-3 sm:top-4 sm:right-4 flex items-center gap-1 sm:gap-2 pointer-events-auto max-sm:[&>button]:w-8">
         <button
           type="button"
           tabIndex={-1}
@@ -159,6 +183,16 @@ export function HudOverlay({
           className="hd2d-btn w-9 h-9 rounded-sm flex items-center justify-center cursor-pointer"
         >
           <MapIcon size={19} aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="Chụp ảnh" title="Chụp ảnh"
+          onClick={onCapturePhoto} disabled={dialogueOpen}
+          className="hd2d-btn w-9 h-9 rounded-sm flex items-center justify-center cursor-pointer disabled:opacity-50">
+          <Camera size={18} aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="Mở sổ ảnh" title="Sổ ảnh"
+          onClick={onOpenJournal} disabled={dialogueOpen}
+          className="hd2d-btn w-9 h-9 rounded-sm flex items-center justify-center cursor-pointer disabled:opacity-50">
+          <Images size={18} aria-hidden="true" />
         </button>
         <button
           type="button"

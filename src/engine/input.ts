@@ -19,6 +19,7 @@ export class InputManager {
       code === 'ArrowDown' ||
       code === 'ArrowLeft' ||
       code === 'ArrowRight' ||
+      code === 'F3' ||
       code === 'Space'
     ) {
       e.preventDefault();

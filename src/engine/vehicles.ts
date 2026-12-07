@@ -238,7 +238,7 @@ export class VehicleAssetLibrary {
         const a = Math.max(0, Math.min(1, alphaY * alphaX));
         if (a < 0.01) continue;
         ctx.fillStyle = `rgba(255, 232, 178, ${a.toFixed(3)})`;
-        ctx.fillRect(x, 47 - y, 1, 1);
+        ctx.fillRect(x, y, 1, 1);
       }
     }
     const tex = new THREE.CanvasTexture(c);
@@ -568,7 +568,8 @@ export class VehicleAssetLibrary {
     let baseConeOpacity = 0.5;
 
     const addHeadlightCone = (w: number, len: number, zFront: number, maxOp = 0.5) => {
-      baseConeOpacity = maxOp;
+      len *= 0.72;
+      baseConeOpacity = maxOp * 0.72;
       const cone = new THREE.Mesh(this.unitPlane, coneMat);
       cone.scale.set(w, 1, len);
       cone.position.set(0, 0.032, zFront + len * 0.5);

@@ -8,7 +8,7 @@ import {
   type CustomFrameOverlay,
   type ShadeRamp,
 } from './sprites';
-import type { SignalState } from './boulevardTraffic';
+import type { SignalState } from './trafficSignals';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -877,7 +877,7 @@ export function buildAmbientPeopleRig(
     spawnPed({
       lookIdx: (i * 2 + 1) % 12,
       mode: 'cross_avenue',
-      axisPos: dir === 1 ? -boulevardHalfWidth - 1.3 : boulevardHalfWidth + 1.3,
+      axisPos: dir === 1 ? -boulevardHalfWidth - 1.5 : boulevardHalfWidth + 1.5,
       fixedOffset: -35.8 + (i - 2.5) * 0.45,
       minPos: -boulevardHalfWidth - 1.5,
       maxPos: boulevardHalfWidth + 1.5,
@@ -896,7 +896,7 @@ export function buildAmbientPeopleRig(
     spawnPed({
       lookIdx: (i * 3 + 4) % 12,
       mode: 'cross_coastal',
-      axisPos: dir === 1 ? -33.2 : -17.6,
+      axisPos: dir === 1 ? -33.4 : -17.4,
       fixedOffset: cwX + (i % 2 === 0 ? -0.52 : 0.52),
       minPos: -33.4,
       maxPos: -17.4,
@@ -908,14 +908,14 @@ export function buildAmbientPeopleRig(
   }
 
   // 4. Inland boulevard wide outer sidewalk walkers & joggers (well clear of lamp posts)
-  for (let i = 0; i < 6; i++) {
-    const side = i % 2 === 0 ? -1 : 1;
+  for (let i = 0; i < 8; i++) {
+    const side = i % 2 === 0 && i < 6 ? -1 : 1;
     const dir: -1 | 1 = i < 3 ? -1 : 1;
     const isJog = i === 0 || i === 3;
     spawnPed({
       lookIdx: isJog ? (i === 0 ? 4 : 5) : (i * 2 + 7) % 12,
       mode: 'sidewalk_boulevard',
-      axisPos: -44 - i * 14,
+      axisPos: -44 - (i * 14) % 75,
       fixedOffset: side * (boulevardHalfWidth + 1.85),
       minPos: -128,
       maxPos: -39,
@@ -923,8 +923,8 @@ export function buildAmbientPeopleRig(
       speed: isJog ? 2.85 + rng() * 0.4 : 1.15 + rng() * 0.4,
       baseY: 0.42,
       isJogger: isJog,
-      lowKeep: i < 3,
-      eveningOnly: i >= 4,
+      lowKeep: i < 4,
+      eveningOnly: i === 4 || i === 5,
     });
   }
 
@@ -1082,8 +1082,9 @@ export function buildAmbientPeopleRig(
           p.x = p.fixedOffset;
           p.z = p.axisPos;
         } else if (p.mode === 'cross_avenue') {
-          const onRoad = p.axisPos > p.minPos + 0.7 && p.axisPos < p.maxPos - 0.7;
-          moving = signalState.pedCrossAvenue || onRoad;
+          const crossing = p.axisPos > p.minPos && p.axisPos < p.maxPos;
+          const crossingTime = (p.maxPos - p.minPos) / p.speed + 0.75;
+          moving = crossing || (signalState.pedCrossAvenue && signalState.secondsRemaining >= crossingTime);
           if (moving) {
             p.axisPos += p.dir * p.speed * clampedDt;
             if (p.axisPos >= p.maxPos) {
@@ -1111,8 +1112,9 @@ export function buildAmbientPeopleRig(
           p.x = p.axisPos;
           p.z = p.fixedOffset;
         } else if (p.mode === 'cross_coastal') {
-          const onRoad = p.axisPos > p.minPos + 0.7 && p.axisPos < p.maxPos - 0.7;
-          moving = signalState.pedCrossCoastal || onRoad;
+          const crossing = p.axisPos > p.minPos && p.axisPos < p.maxPos;
+          const crossingTime = (p.maxPos - p.minPos) / p.speed + 0.75;
+          moving = crossing || (signalState.pedCrossCoastal && signalState.secondsRemaining >= crossingTime);
           if (moving) {
             p.axisPos += p.dir * p.speed * clampedDt;
             if (p.axisPos >= p.maxPos) {

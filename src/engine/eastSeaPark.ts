@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import type { ColliderAABB, RegionBounds } from '../types/game';
 import { hash2 } from './math';
+import { roadSignTexture } from './signs';
 import type { ProceduralTextureSet } from './textures';
 
 export function buildEastSeaPark(
@@ -91,9 +92,14 @@ export function buildEastSeaPark(
     ...hotel,
     z: curveOffset(hotel.x) - hotel.setback,
     isAvenueTower: false,
+    featureLobby: false,
   }));
-  const plazaTowers = towers.map((tower) => ({
+  const plazaTowers = towers.map((tower, index) => ({
     ...tower,
+    x: index === 0 ? -46 : tower.x,
+    z: index === 0 ? tower.z - 12 : tower.z,
+    floors: index === 0 ? 15 : tower.floors,
+    featureLobby: index === 0,
     bays: tower.width < 17 ? 5 : 7,
     balcony: tower.width < 17 ? 0.16 : 0.46,
     isAvenueTower: true,
@@ -105,7 +111,7 @@ export function buildEastSeaPark(
     emissive: '#294252',
     emissiveIntensity: 0.24,
   }));
-  for (const { x, z, width, depth: towerDepth, floors, glass, bays, balcony, isAvenueTower } of [...plazaTowers, ...hotelTowers]) {
+  for (const { x, z, width, depth: towerDepth, floors, glass, bays, balcony, isAvenueTower, featureLobby } of [...plazaTowers, ...hotelTowers]) {
     const floorHeight = isAvenueTower ? 1.45 : 2.9;
     const height = floors * floorHeight;
     const baseY = 0.24;
@@ -123,7 +129,17 @@ export function buildEastSeaPark(
     box(width, shaftHeight, towerDepth, x, baseY + shaftHeight / 2, z, concrete);
     box(width * crownScale, height - shaftHeight, towerDepth * crownScale,
       x, baseY + (height + shaftHeight) / 2, z, concrete);
+    box(width + 1.9, 0.28, towerDepth + 1.8, x, baseY + 0.14, z, stone);
     box(width + 1.6, floorHeight * 2, towerDepth + 1.4, x, baseY + floorHeight, z, glazing);
+    if (featureLobby) {
+      const lobby = trackMat(new THREE.MeshStandardMaterial({
+        color: '#b58e58', emissive: '#8c5b2c', emissiveIntensity: 0.55, roughness: 0.34,
+      }));
+      box(4.8, 1.9, 0.10, x, baseY + 1.18, z + towerDepth / 2 + 0.75, lobby);
+      box(width * 0.48, 0.65, towerDepth * 0.43, x, baseY + height + 0.85, z, concrete);
+      const plaque = trackMat(new THREE.MeshStandardMaterial({ map: roadSignTexture(['BIỂN ĐÔNG'], '#344b54') }));
+      box(3.5, 0.48, 0.09, x, baseY + 2.65, z + towerDepth / 2 + 0.77, plaque);
+    }
 
     for (const offset of [-0.42, -0.14, 0.14, 0.42]) {
       box(0.29, floorHeight * 2, towerDepth + 1.54,

@@ -106,3 +106,16 @@ input[type="range"].hd2d-slider::-moz-range-thumb {
   border-radius: 2px;
   cursor: pointer;
 }
+
+.zone-entry-banner {
+  animation: zone-entry 2s ease-in-out both;
+}
+
+@keyframes zone-entry {
+  0%, 100% { opacity: 0; }
+  12%, 82% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zone-entry-banner { animation-timing-function: steps(1, jump-end); }
+}

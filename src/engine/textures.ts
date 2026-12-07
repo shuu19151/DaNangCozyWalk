@@ -127,7 +127,7 @@ export function createProceduralTextures(): ProceduralTextureSet {
   const plazaStone = makeCrispTexture(plaza.canvas, 12, 4);
 
   const asphalt = createPixelCanvas(24, 24);
-  const asphaltShades = ['#3d434c', '#444952', '#484d55', '#4e535c'];
+  const asphaltShades = ['#3e444d', '#414750', '#444a53', '#474d56'];
   for (let y = 0; y < 24; y++) {
     for (let x = 0; x < 24; x++) {
       asphalt.ctx.fillStyle = asphaltShades[Math.floor(hash2(x, y, 81) * asphaltShades.length)];

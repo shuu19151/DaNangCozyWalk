@@ -5,7 +5,10 @@ import {
   AVENUE_SIDEWALK_START_Z, AVENUE_SIDEWALK_WIDTH, EAST_SEA_PARK,
 } from '../data/eastSeaPark';
 import type { ColliderAABB, QualityLevel } from '../types/game';
-import { buildBoulevardTraffic, type SignalState } from './boulevardTraffic';
+import { buildBoulevardTraffic } from './boulevardTraffic';
+import { buildTrafficSignals, type SignalState } from './trafficSignals';
+import { buildAvenueStreetscape } from './streetscape';
+import { avenueSigns, roadSignTexture } from './signs';
 import { hash2, type DayCycleSample } from './math';
 
 type TrackGeometry = <T extends THREE.BufferGeometry>(geometry: T) => T;
@@ -78,59 +81,7 @@ function makeLaneArrowTexture(kind: 'straight' | 'left' | 'right' | 'leftStraigh
   return tex;
 }
 
-function makeDirectionSignTexture(lines: string[], bg = '#0f5c96', accent = '#ffffff'): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 96;
-  const ctx = c.getContext('2d')!;
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 256, 96);
-  ctx.strokeStyle = accent;
-  ctx.lineWidth = 6;
-  ctx.strokeRect(5, 5, 246, 86);
-  ctx.fillStyle = accent;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const fontSize = lines.length >= 3 ? 20 : 25;
-  ctx.font = `bold ${fontSize}px system-ui, sans-serif`;
-  const step = 74 / Math.max(1, lines.length);
-  lines.forEach((line, idx) => {
-    ctx.fillText(line, 128, 12 + step * (idx + 0.5), 232);
-  });
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
 
-function makeSpeedSignTexture(limit: string): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
-  const ctx = c.getContext('2d')!;
-  ctx.clearRect(0, 0, 64, 64);
-  ctx.beginPath();
-  ctx.arc(32, 32, 29, 0, Math.PI * 2);
-  ctx.fillStyle = '#f8f6ee';
-  ctx.fill();
-  ctx.lineWidth = 7;
-  ctx.strokeStyle = '#cf2e2a';
-  ctx.stroke();
-  ctx.fillStyle = '#1d2226';
-  ctx.font = 'bold 26px system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(limit, 32, 34);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-/**
- * Generates a crisp regular-grid facade texture with floor bands, spandrels,
- * and calm 28-32% lit windows (no per-pixel random noise).
- */
 function makeFacadeTextures(
   cols: number,
   rows: number,
@@ -312,6 +263,9 @@ export function buildCityBoulevard(
   const fenceBlueMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2b6da3', roughness: 0.55, metalness: 0.2 }));
   const craneYellowMat = trackMat(new THREE.MeshStandardMaterial({ color: '#e2a72b', roughness: 0.5, metalness: 0.35 }));
   const darkRoofMat = trackMat(new THREE.MeshStandardMaterial({ color: '#535c63', roughness: 0.85 }));
+  const lobbyGlowMat = trackMat(new THREE.MeshStandardMaterial({
+    color: '#9a7c51', emissive: '#a06533', emissiveIntensity: 0.38, roughness: 0.4,
+  }));
   const glassTintMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4e7891', roughness: 0.28, metalness: 0.3 }));
 
   const groundUnit = trackGeo(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
@@ -325,8 +279,9 @@ export function buildCityBoulevard(
     material: THREE.Material,
     rotY = 0,
   ) {
-    const geometry = material === asphalt ? trackGeo(groundUnit.clone()) : groundUnit;
-    if (material === asphalt) {
+    const tiled = material === asphalt || material === grass;
+    const geometry = tiled ? trackGeo(groundUnit.clone()) : groundUnit;
+    if (tiled) {
       mapAsphaltUVs(geometry, x, z, width, length);
     }
     const mesh = new THREE.Mesh(geometry, material);
@@ -374,6 +329,7 @@ export function buildCityBoulevard(
   // Dead-straight grand boulevard asphalt (27 tiles wide, extending far inland)
   strip(0, (coastalEdgeZ + farHorizonZ) / 2, halfW * 2, coastalEdgeZ - farHorizonZ, 0.34, asphalt);
 
+  const tactileStud = trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 6));
   // Flared corner aprons under the smooth quarter-circle curb returns & right-turn slip lanes
   for (const side of [-1, 1]) {
     const flareShape = new THREE.Shape();
@@ -405,24 +361,37 @@ export function buildCityBoulevard(
       strip((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, len + 0.18, 0.34, 0.375, curbMat, ang);
     }
 
-    // Channelized triangular grass corner traffic island (with pedestrian refuge & slip lane!)
-    const islShape = new THREE.Shape();
-    islShape.moveTo(side * (halfW + 0.3), 0.2);
-    islShape.lineTo(side * (halfW + 5.6), 0.2);
-    islShape.quadraticCurveTo(side * (halfW + 1.8), 2.1, side * (halfW + 0.3), 5.6);
-    islShape.closePath();
-    const islCurbGeo = trackGeo(
-      new THREE.ExtrudeGeometry(islShape, { depth: 0.14, bevelEnabled: false }).rotateX(-Math.PI / 2),
-    );
-    const islCurb = new THREE.Mesh(islCurbGeo, curbMat);
-    islCurb.position.set(0, 0.33, coastalEdgeZ - 1.1);
-    islCurb.receiveShadow = true;
-    blvdGroup.add(islCurb);
+    const islandX = side * (halfW + 5.5);
+    const islandZ = coastalEdgeZ - 1.8;
+    const islandShape = (inset: number) => {
+      const shape = new THREE.Shape();
+      shape.moveTo(side * inset, inset);
+      shape.lineTo(side * (3.1 - inset), inset);
+      shape.quadraticCurveTo(side * (1.5 + inset), 1.06, side * inset, 2.9 - inset);
+      shape.closePath();
+      return shape;
+    };
+    const curb = new THREE.Mesh(trackGeo(new THREE.ExtrudeGeometry(islandShape(0), {
+      depth: 0.13, bevelEnabled: false,
+    }).rotateX(-Math.PI / 2)), curbMat);
+    curb.position.set(islandX, 0.33, islandZ);
+    curb.receiveShadow = true;
+    const lawnGeometry = trackGeo(new THREE.ShapeGeometry(islandShape(0.20)).rotateX(-Math.PI / 2));
+    mapAsphaltUVs(lawnGeometry, islandX, islandZ);
+    const lawn = new THREE.Mesh(lawnGeometry, grass);
+    lawn.position.set(islandX, 0.464, islandZ);
+    lawn.receiveShadow = true;
+    blvdGroup.add(curb, lawn);
 
-    const islGrass = new THREE.Mesh(trackGeo(new THREE.ShapeGeometry(islShape, 8).rotateX(-Math.PI / 2)), grass);
-    islGrass.position.set(side * -0.15, 0.478, coastalEdgeZ - 1.25);
-    islGrass.scale.set(0.84, 1, 0.84);
-    blvdGroup.add(islGrass);
+    // Depressed tactile apron beside the refuge and clear of the through sidewalk.
+    strip(islandX - side * 0.5, islandZ - 0.8, 0.94, 1.5, 0.349, setbackConcreteMat);
+    for (const dx of [-0.26, 0, 0.26]) {
+      for (const dz of [-0.27, 0, 0.27]) {
+        const stud = new THREE.Mesh(tactileStud, markingYellow);
+        stud.position.set(islandX - side * 0.5 + dx, 0.355, islandZ - 0.8 + dz);
+        blvdGroup.add(stud);
+      }
+    }
 
     // Slip-lane mini zebra crosswalk connecting sidewalk to triangular refuge island
     for (let k = -2; k <= 2; k++) {
@@ -566,7 +535,7 @@ export function buildCityBoulevard(
   // 2) T-junction coastal arms (x = -22.5 and x = +22.5) + stop lines
   for (const cwX of [AVENUE_COAST_CROSSING_X, 22.5]) {
     for (let z = -31.8; z <= -19.0; z += 0.92) {
-      if (cwX > 0 && Math.abs(z + 25.4) < 1.3) continue;
+      if (cwX > 0 && z > -26.4 && z < -24.4) continue;
       strip(cwX, z, 2.4, 0.44, 0.318, markingWhite);
     }
     const stopX = cwX < 0 ? cwX - 2.3 : cwX + 2.3;
@@ -689,15 +658,15 @@ export function buildCityBoulevard(
   }
   // Corner triangular traffic island palms & shrubs
   for (const side of [-1, 1]) {
-    palmCoords.push([side * (halfW + sidewalkW + 0.45), coastalEdgeZ - 2.6, 0.78]);
-    shrubCoords.push([side * (halfW + 3.4), coastalEdgeZ - 1.9, 0.65]);
-    shrubCoords.push([side * (halfW + sidewalkW + 0.45), coastalEdgeZ - 4.4, 0.6]);
+    palmCoords.push([side * (halfW + 6.1), coastalEdgeZ - 2.8, 0.78]);
+    shrubCoords.push([side * (halfW + 7.1), coastalEdgeZ - 2.3, 0.65]);
+    shrubCoords.push([side * (halfW + 5.95), coastalEdgeZ - 3.8, 0.6]);
   }
   // Outer sidewalk palms along both sides of the boulevard
   for (const side of [-1, 1]) {
     for (const [zStart, zEnd] of sidewalkSegments) {
       for (let z = zStart - 3; z > zEnd + 3; z -= 11.5) {
-        palmCoords.push([side * (halfW + sidewalkW - 0.6), z, 0.92 + hash2(Math.round(z), side + 4, 33) * 0.2]);
+        palmCoords.push([side * (halfW + sidewalkW + 0.72), z, 0.92 + hash2(Math.round(z), side + 4, 33) * 0.2]);
       }
     }
   }
@@ -706,18 +675,34 @@ export function buildCityBoulevard(
   const palmCanopies = new THREE.InstancedMesh(palmCanopyGeo, palmCanopyMat, palmCoords.length);
   const tmpColor = new THREE.Color();
   palmCoords.forEach(([px, pz, sc], i) => {
-    dummy.position.set(px, 0.42, pz);
+    const base = Math.abs(px) > halfW && pz < -37 ? 0.29 : 0.46;
+    dummy.position.set(px, base, pz);
     dummy.rotation.set(0, i * 1.37, 0);
     dummy.scale.setScalar(sc);
     dummy.updateMatrix();
     palmTrunks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(px, 0.42 + 3.25 * sc, pz);
+    dummy.position.set(px, base + 3.25 * sc, pz);
     dummy.updateMatrix();
     palmCanopies.setMatrixAt(i, dummy.matrix);
     const shade = 0.88 + hash2(i, 3, 91) * 0.24;
     palmCanopies.setColorAt(i, tmpColor.setRGB(shade * 0.95, shade, shade * 0.88));
   });
+  const edgePalms = palmCoords.filter(([x, z]) => Math.abs(x) > halfW && z < -37);
+  const treePit = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(1.12, 0.12, 1.12)), curbMat, edgePalms.length);
+  const treeSoil = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(0.92, 0.06, 0.92)),
+    trackMat(new THREE.MeshStandardMaterial({ color: '#504437', roughness: 1 })), edgePalms.length);
+  edgePalms.forEach(([x, z], index) => {
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.setScalar(1);
+    dummy.position.set(x, 0.27, z);
+    dummy.updateMatrix();
+    treePit.setMatrixAt(index, dummy.matrix);
+    dummy.position.y = 0.31;
+    dummy.updateMatrix();
+    treeSoil.setMatrixAt(index, dummy.matrix);
+  });
+  blvdGroup.add(treePit, treeSoil);
   palmTrunks.instanceMatrix.needsUpdate = true;
   palmCanopies.instanceMatrix.needsUpdate = true;
   blvdGroup.add(palmTrunks, palmCanopies);
@@ -800,8 +785,8 @@ export function buildCityBoulevard(
       dummy.updateMatrix();
       bulbInst.setMatrixAt(bIdx, dummy.matrix);
 
-      dummy.position.set(dir * 3.8, 0.365, lz);
-      dummy.scale.set(8.6, 1, 8.6);
+      dummy.position.set(dir * 3.8, 0.344, lz);
+      dummy.scale.set(6.4, 1, 6.4);
       dummy.updateMatrix();
       poolInst.setMatrixAt(bIdx, dummy.matrix);
       bIdx++;
@@ -823,8 +808,8 @@ export function buildCityBoulevard(
     dummy.updateMatrix();
     bulbInst.setMatrixAt(bIdx, dummy.matrix);
 
-    dummy.position.set(lx + armDir * 3.2, 0.365, lz);
-    dummy.scale.set(7.2, 1, 7.2);
+    dummy.position.set(lx + armDir * 3.2, 0.344, lz);
+    dummy.scale.set(5.5, 1, 5.5);
     dummy.updateMatrix();
     poolInst.setMatrixAt(bIdx, dummy.matrix);
     bIdx++;
@@ -838,88 +823,15 @@ export function buildCityBoulevard(
   // ============================================================================
   // 4. MAST-ARM TRAFFIC SIGNALS, POLICE BOOTH, BUS SHELTERS & VIETNAMESE SIGNS
   // ============================================================================
-  const makeLensMat = (hex: string) =>
-    trackMat(new THREE.MeshBasicMaterial({ color: hex, toneMapped: false }));
-  const lensOffMat = trackMat(new THREE.MeshBasicMaterial({ color: '#1d2224' }));
-
-  const sigCoastalR = makeLensMat('#ff3b30');
-  const sigCoastalY = makeLensMat('#ffd034');
-  const sigCoastalG = makeLensMat('#34e06c');
-  const sigAveR = makeLensMat('#ff3b30');
-  const sigAveY = makeLensMat('#ffd034');
-  const sigAveG = makeLensMat('#34e06c');
-  const pedAveWalk = makeLensMat('#4ef088');
-  const pedAveStop = makeLensMat('#ff4c40');
-  const pedCoastWalk = makeLensMat('#4ef088');
-  const pedCoastStop = makeLensMat('#ff4c40');
-
-  function addMastArmSignal(
-    x: number,
-    z: number,
-    yaw: number,
-    armLen: number,
-    isCoastal: boolean,
-  ) {
-    const rig = new THREE.Group();
-    rig.position.set(x, 0.36, z);
-    rig.rotation.y = yaw;
-
-    const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.14, 5.4, 8)), steelMat);
-    pole.position.y = 2.7;
-    // In right-hand traffic, when local +Z faces oncoming drivers, the road lies to local -X.
-    const arm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(armLen, 0.14, 0.14)), steelMat);
-    arm.position.set(-armLen / 2, 5.25, 0);
-    rig.add(pole, arm);
-
-    const headGeo = trackGeo(new THREE.BoxGeometry(0.38, 1.05, 0.3));
-    const lensGeo = trackGeo(new THREE.CircleGeometry(0.12, 10));
-    const rMat = isCoastal ? sigCoastalR : sigAveR;
-    const yMat = isCoastal ? sigCoastalY : sigAveY;
-    const gMat = isCoastal ? sigCoastalG : sigAveG;
-
-    for (const frac of [0.55, 0.92]) {
-      const hx = -armLen * frac;
-      const box = new THREE.Mesh(headGeo, darkRoofMat);
-      box.position.set(hx, 4.95, 0);
-      rig.add(box);
-      const lR = new THREE.Mesh(lensGeo, rMat);
-      lR.position.set(hx, 5.28, 0.16);
-      const lY = new THREE.Mesh(lensGeo, yMat);
-      lY.position.set(hx, 4.95, 0.16);
-      const lG = new THREE.Mesh(lensGeo, gMat);
-      lG.position.set(hx, 4.62, 0.16);
-      rig.add(lR, lY, lG);
-    }
-
-    // Pedestrian signal head mounted lower on the vertical pole, facing across the crosswalk (-X)
-    const pedGroup = new THREE.Group();
-    pedGroup.position.set(-0.16, 2.55, 0);
-    pedGroup.rotation.y = -Math.PI / 2;
-    const pedBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.56, 0.22)), darkRoofMat);
-    const pTop = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(0.16, 0.16)),
-      isCoastal ? pedCoastStop : pedAveStop,
-    );
-    pTop.position.set(0, 0.13, 0.12);
-    const pBot = new THREE.Mesh(
-      trackGeo(new THREE.PlaneGeometry(0.16, 0.16)),
-      isCoastal ? pedCoastWalk : pedAveWalk,
-    );
-    pBot.position.set(0, -0.13, 0.12);
-    pedGroup.add(pedBox, pTop, pBot);
-    rig.add(pedGroup);
-
-    blvdGroup.add(rig);
-  }
-
-  // Primary T-junction mast arms
-  addMastArmSignal(-halfW - 1.2, -33.2, Math.PI, 6.2, false); // Faces seaward avenue traffic
-  addMastArmSignal(halfW + 1.2, -33.2, 0, 5.4, false); // Secondary avenue head
-  addMastArmSignal(-21.2, -17.6, -Math.PI / 2, 5.2, true); // Coastal north-bound
-  addMastArmSignal(21.2, -33.2, Math.PI / 2, 5.2, true); // Coastal south-bound
-  // Secondary intersection mast arms (z = -108)
-  addMastArmSignal(-halfW - 1.0, secondJunctionZ - 6.5, Math.PI, 5.6, false);
-  addMastArmSignal(halfW + 1.0, secondJunctionZ + 6.5, 0, 5.6, false);
+  const updateSignals = buildTrafficSignals(blvdGroup, [
+    { x: -17, z: -36.8, yaw: Math.PI, arm: 6.2, road: 'avenue', ground: 0.21 },
+    { x: -21, z: -18.1, yaw: -Math.PI / 2, arm: 5.2, road: 'coastal', ground: 0.24 },
+    { x: -24, z: -32.9, yaw: Math.PI / 2, arm: 5.2, road: 'coastal', ground: 0.31 },
+    { x: 24, z: -18.1, yaw: -Math.PI / 2, arm: 5.2, road: 'coastal', ground: 0.24 },
+    { x: 21.2, z: -33.2, yaw: Math.PI / 2, arm: 5.2, road: 'coastal', ground: 0.31 },
+    { x: -17, z: secondJunctionZ - 6.5, yaw: Math.PI, arm: 5.6, road: 'avenue', ground: 0.342, phaseOffset: 9 },
+    { x: 17, z: secondJunctionZ + 6.5, yaw: 0, arm: 5.6, road: 'avenue', ground: 0.342, phaseOffset: 9 },
+  ], trackGeo, trackMat);
 
   // Small blue-and-white Police Booth (Chốt CSGT) on the north-west corner setback
   const boothX = halfW + 6.6;
@@ -950,83 +862,37 @@ export function buildCityBoulevard(
     addBox(0.08, 2.6, 0.08, bx + faceDir * 0.5, 1.65, bz + 2.1, steelMat);
   }
 
-  // Vietnamese Direction Signs (VÕ NGUYÊN GIÁP, ĐÀ NẴNG, SƠN TRÀ, CẦU SÔNG HÀN)
   const signLitMats: THREE.MeshStandardMaterial[] = [];
-  function addDirectionSign(
-    x: number,
-    z: number,
-    yaw: number,
-    lines: string[],
-    w = 3.8,
-    h = 1.45,
-    bg = '#0f5c96',
-  ) {
-    const tex = trackTex(makeDirectionSignTexture(lines, bg));
-    const mat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: tex,
-        emissiveMap: tex,
-        emissive: new THREE.Color('#ffffff'),
-        emissiveIntensity: 0.08,
-        roughness: 0.45,
-      }),
-    );
-    signLitMats.push(mat);
-    const g = new THREE.Group();
-    g.position.set(x, 0.36, z);
-    g.rotation.y = yaw;
-    const p1 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.07, 0.08, 4.1, 6)), steelMat);
-    p1.position.set(-w * 0.32, 2.05, 0);
-    const p2 = p1.clone();
-    p2.position.x = w * 0.32;
-    const board = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, 0.12)), mat);
-    board.position.set(0, 3.85, 0);
-    g.add(p1, p2, board);
-    blvdGroup.add(g);
+  for (const sign of avenueSigns(halfW)) {
+    const { x, z, yaw, ground, width, height, lines, mount, speed, background } = sign;
+    const rig = new THREE.Group();
+    rig.position.set(x, ground, z);
+    rig.rotation.y = yaw;
+    const boardY = mount === 'posts' ? 3.55 : 2.45;
+    const postHeight = boardY + height * 0.3;
+    for (const postX of mount === 'posts' ? [-width * 0.32, width * 0.32] : [0]) {
+      const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.13, 0.42)), curbMat);
+      base.position.set(postX, 0.065, -0.15);
+      const post = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.17, postHeight, 0.17)), steelMat);
+      post.position.set(postX, postHeight / 2, -0.15);
+      const bracket = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.22, 0.14, 0.18)), steelMat);
+      bracket.position.set(postX, boardY, -0.07);
+      rig.add(base, post, bracket);
+    }
+    const map = roadSignTexture(lines, background ?? '#0f5c96', speed);
+    const face = trackMat(new THREE.MeshStandardMaterial({
+      map, emissiveMap: map, emissive: '#ffffff', emissiveIntensity: 0.08,
+      alphaTest: speed ? 0.5 : 0, side: THREE.DoubleSide, roughness: 0.65,
+    }));
+    signLitMats.push(face);
+    const board = new THREE.Mesh(trackGeo(speed ? new THREE.PlaneGeometry(width, height)
+      : new THREE.BoxGeometry(width, height, 0.10)), face);
+    board.position.set(0, boardY, 0.015);
+    rig.add(board);
+    blvdGroup.add(rig);
   }
 
-  addDirectionSign(-halfW - 2.3, -44.5, Math.PI, ['← SƠN TRÀ', 'VÕ NGUYÊN GIÁP', 'MỸ KHÊ →'], 4.2, 1.65);
-  addDirectionSign(halfW + 2.3, -42.0, 0, ['↑ CẦU SÔNG HÀN', 'TT TP. ĐÀ NẴNG'], 4.0, 1.45);
-  addDirectionSign(-24.5, -34.2, 0, ['ĐÀ NẴNG ↑', 'VÕ NGUYÊN GIÁP'], 3.4, 1.25, '#196f4b');
-  addDirectionSign(24.5, -34.2, 0, ['SƠN TRÀ →', 'CHÙA LINH ỨNG'], 3.4, 1.25, '#196f4b');
-
-  // Speed limit signs (50 / 60)
-  const spd50Mat = trackMat(
-    new THREE.MeshBasicMaterial({ map: trackTex(makeSpeedSignTexture('50')), transparent: true, side: THREE.DoubleSide }),
-  );
-  const spd60Mat = trackMat(
-    new THREE.MeshBasicMaterial({ map: trackTex(makeSpeedSignTexture('60')), transparent: true, side: THREE.DoubleSide }),
-  );
-  const spdGeo = trackGeo(new THREE.PlaneGeometry(0.9, 0.9));
-  for (const [sx, sz, yaw, is60] of [
-    [halfW + 1.8, -50, 0, true],
-    [-halfW - 1.8, -52, Math.PI, false],
-    [halfW + 1.8, -94, 0, true],
-  ] as const) {
-    const p = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.045, 0.05, 2.6, 6)), steelMat);
-    p.position.set(sx, 1.66, sz);
-    const plate = new THREE.Mesh(spdGeo, is60 ? spd60Mat : spd50Mat);
-    plate.position.set(sx, 2.95, sz);
-    plate.rotation.y = yaw;
-    blvdGroup.add(p, plate);
-  }
-
-  // Street vendors on outer corners (colorful parasol + cart)
-  const parasolGeo = trackGeo(new THREE.ConeGeometry(1.15, 0.45, 7));
-  for (const [vx, vz, col] of [
-    [-halfW - 4.2, -39.5, '#d95843'],
-    [halfW + 4.4, -40.5, '#2b88a8'],
-    [-halfW - 3.8, -64.0, '#e3a535'],
-  ] as const) {
-    addBox(1.1, 0.85, 0.65, vx, 0.82, vz, boothWhite);
-    addBox(0.06, 2.1, 0.06, vx, 1.4, vz, steelMat);
-    const para = new THREE.Mesh(
-      parasolGeo,
-      trackMat(new THREE.MeshStandardMaterial({ color: col, roughness: 0.78 })),
-    );
-    para.position.set(vx, 2.55, vz);
-    blvdGroup.add(para);
-  }
+  const updateStreetscape = buildAvenueStreetscape(blvdGroup, halfW, trackGeo, trackMat);
 
   // ============================================================================
   // 5. SETBACK BUILDINGS ALONG THE AVENUE (ALL SET BACK >= 6-8 TILES FROM ROAD!)
@@ -1067,7 +933,8 @@ export function buildCityBoulevard(
   strip(-23.5, hotelZ, 14, 18, 0.35, setbackConcreteMat); // Paved forecourt & driveway
   // Driveway grass planter & awning canopy
   addBox(3.2, 0.25, 6.2, -21.2, 0.48, hotelZ, grass);
-  addBox(14.0, 2.8, 16.0, hotelX, 1.75, hotelZ, glassTintMat, true); // Wide lobby podium
+  addBox(14.0, 2.8, 16.0, hotelX, 1.75, hotelZ, glassTintMat, true);
+  addBox(0.08, 1.7, 4.4, hotelX + 7.06, 1.35, hotelZ, lobbyGlowMat); // Wide lobby podium
   addBox(4.8, 0.32, 8.6, hotelX + 8.5, 3.05, hotelZ, curbMat, true); // Porte-cochère canopy
   addBox(0.28, 2.6, 0.28, hotelX + 10.4, 1.65, hotelZ - 3.6, curbMat);
   addBox(0.28, 2.6, 0.28, hotelX + 10.4, 1.65, hotelZ + 3.6, curbMat);
@@ -1087,7 +954,12 @@ export function buildCityBoulevard(
     strip(-20.2, sh.z, 7.6, sh.d + 1.2, 0.35, setbackConcreteMat);
     const shH = sh.floors * 1.95;
     const mat = makeBuildingMat(3, sh.floors, sh.wall, '#cfc7b6', '#465e6e', sh.seed);
+    addBox(sh.w + 0.45, 0.22, sh.d + 0.45, sx, 0.35, sh.z, curbMat);
     addBox(sh.w, shH, sh.d, sx, 0.35 + shH / 2, sh.z, mat, true);
+    addBox(0.08, 1.55, 1.7, sx + sh.w / 2 + 0.05, 1.12, sh.z, lobbyGlowMat);
+    for (let floor = 1; floor < sh.floors; floor++) {
+      addBox(0.58, 0.13, sh.d * 0.72, sx + sh.w / 2, 0.35 + floor * 1.95, sh.z, curbMat);
+    }
     addBox(sh.w + 0.4, 0.35, sh.d + 0.4, sx, 0.35 + shH + 0.16, sh.z, trackMat(new THREE.MeshStandardMaterial({ color: sh.roof, roughness: 0.8 })));
     addBox(1.5, 0.16, sh.d * 0.88, sx + sh.w / 2 + 0.7, 2.25, sh.z, fenceBlueMat);
   }
@@ -1099,7 +971,10 @@ export function buildCityBoulevard(
   addBox(10.0, 0.35, 9.0, 29.8, 4.1, -47.5, trackMat(new THREE.MeshStandardMaterial({ color: '#6e4f34', roughness: 0.85 })));
   // Low timber fence along setback edge
   addBox(0.18, 0.65, 11.5, 17.6, 0.68, -47.5, curbMat);
+  const parasolGeo = trackGeo(new THREE.ConeGeometry(1.15, 0.45, 8));
   for (const uz of [-44.5, -50.2]) {
+    addBox(0.09, 2.1, 0.09, 22.8, 1.45, uz, steelMat);
+    addBox(0.45, 0.12, 0.45, 22.8, 0.41, uz, curbMat);
     const p = new THREE.Mesh(parasolGeo, trackMat(new THREE.MeshStandardMaterial({ color: '#f0dfc2', roughness: 0.8 })));
     p.position.set(22.8, 2.35, uz);
     blvdGroup.add(p);
@@ -1258,26 +1133,14 @@ export function buildCityBoulevard(
       const { nightFactor, goldenFactor } = sample;
       const sig = traffic.update(dt, elapsed, quality, nightFactor);
 
-      // Update live traffic signal lenses (dim inactive, bright glowing active)
-      sigCoastalR.color.setHex(sig.coastal === 'red' ? 0xff3b30 : 0x261515);
-      sigCoastalY.color.setHex(sig.coastal === 'yellow' ? 0xffd034 : 0x262010);
-      sigCoastalG.color.setHex(sig.coastal === 'green' ? 0x34e06c : 0x112418);
-
-      sigAveR.color.setHex(sig.avenue === 'red' ? 0xff3b30 : 0x261515);
-      sigAveY.color.setHex(sig.avenue === 'yellow' ? 0xffd034 : 0x262010);
-      sigAveG.color.setHex(sig.avenue === 'green' ? 0x34e06c : 0x112418);
-
-      pedAveWalk.color.setHex(sig.pedCrossAvenue ? 0x4ef088 : 0x112418);
-      pedAveStop.color.setHex(sig.pedCrossAvenue ? 0x261515 : 0xff4c40);
-      pedCoastWalk.color.setHex(sig.pedCrossCoastal ? 0x4ef088 : 0x112418);
-      pedCoastStop.color.setHex(sig.pedCrossCoastal ? 0x261515 : 0xff4c40);
-      void lensOffMat;
+      updateSignals(sig, nightFactor, elapsed);
+      updateStreetscape(nightFactor);
 
       // Soft wet-looking sheen on asphalt at night & warm lamp light pools
       const lampGlow = Math.max(0, (nightFactor - 0.08) / 0.92 + goldenFactor * 0.35);
       asphalt.roughness = 0.88 - nightFactor * 0.12;
       lampBulbMat.emissiveIntensity = 0.25 + lampGlow * 2.4;
-      poolMat.opacity = Math.min(0.48, lampGlow * 0.44);
+      poolMat.opacity = Math.min(0.28, lampGlow * 0.29);
       poolInst.visible = lampGlow > 0.06;
 
       // Calm lit windows (28-32% baked into nightTex) & backlit Vietnamese street signs

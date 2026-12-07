@@ -8,7 +8,6 @@ import {
 } from '../map/discovery';
 import type { CustomMapMarker, MarkerCategory } from '../map/mapMarkers';
 import { mapLandmarks } from './mapLandmarks';
-import { mapRegions } from './mapRegions';
 import { mapHeading, worldToMap, type MapPoint } from './worldMap';
 
 export interface WorldMapProgress {
@@ -34,19 +33,11 @@ export interface WorldMapPlayer {
 }
 
 export function getWorldMapPlayer(pose: PlayerWorldPose): WorldMapPlayer {
-  const region = mapRegions[pose.regionId];
-  const local = region?.locations.find(
-    (area) =>
-      pose.x >= area.minX &&
-      pose.x <= area.maxX &&
-      pose.z >= area.minZ &&
-      pose.z <= area.maxZ,
-  );
   return {
     pose,
     point: worldToMap(pose.regionId, pose.x, pose.z),
     heading: mapHeading(pose),
-    location: local?.name ?? region?.name ?? pose.regionName,
+    location: pose.zone.mapLabel,
   };
 }
 

@@ -168,6 +168,10 @@ export function Minimap({
         <div className="absolute inset-0 rounded-md ring-1 ring-inset ring-[#fff1cc]/25 shadow-[inset_0_0_14px_rgba(9,20,25,0.55)] pointer-events-none" />
       </button>
 
+      <div className="hd2d-panel-soft mt-1 w-[112px] sm:w-[138px] rounded-sm px-1 text-center text-[10px] leading-tight text-[#fff3d1]">
+        {player.location}
+      </div>
+
       {/* North-up / Rotate-with-camera toggle button */}
       <button
         type="button"

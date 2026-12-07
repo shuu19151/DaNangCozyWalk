@@ -7,47 +7,7 @@ import {
   type VehicleType,
 } from './vehicles';
 
-export type SignalColor = 'green' | 'yellow' | 'red';
-
-export interface SignalState {
-  coastal: SignalColor;
-  avenue: SignalColor;
-  /** True when pedestrians may safely cross the inland avenue arm (avenue traffic is RED). */
-  pedCrossAvenue: boolean;
-  /** True when pedestrians may safely cross the coastal road (coastal traffic is RED). */
-  pedCrossCoastal: boolean;
-}
-
-const CYCLE_TOTAL = 26.0;
-
-/**
- * Deterministic 26-second T-junction traffic signal cycle:
- * - 0..11s:   Coastal GREEN,  Avenue RED
- * - 11..13s:  Coastal YELLOW, Avenue RED
- * - 13..14s:  All-RED clearance
- * - 14..23s:  Coastal RED,    Avenue GREEN
- * - 23..25s:  Coastal RED,    Avenue YELLOW
- * - 25..26s:  All-RED clearance
- */
-export function sampleSignalState(elapsed: number): SignalState {
-  const t = ((elapsed % CYCLE_TOTAL) + CYCLE_TOTAL) % CYCLE_TOTAL;
-  if (t < 11.0) {
-    return { coastal: 'green', avenue: 'red', pedCrossAvenue: true, pedCrossCoastal: false };
-  }
-  if (t < 13.0) {
-    return { coastal: 'yellow', avenue: 'red', pedCrossAvenue: false, pedCrossCoastal: false };
-  }
-  if (t < 14.0) {
-    return { coastal: 'red', avenue: 'red', pedCrossAvenue: false, pedCrossCoastal: false };
-  }
-  if (t < 23.0) {
-    return { coastal: 'red', avenue: 'green', pedCrossAvenue: false, pedCrossCoastal: true };
-  }
-  if (t < 25.0) {
-    return { coastal: 'red', avenue: 'yellow', pedCrossAvenue: false, pedCrossCoastal: false };
-  }
-  return { coastal: 'red', avenue: 'red', pedCrossAvenue: false, pedCrossCoastal: false };
-}
+import { sampleSignalState, type SignalState } from './trafficSignals';
 
 interface PooledVehicle {
   instance: VehicleInstance;
@@ -115,7 +75,7 @@ export function buildBoulevardTraffic(
   const vehicles: PooledVehicle[] = [];
   const span = Math.max(40, Math.abs(endZ) - 56);
 
-  // Curated Vietnamese traffic mix (32 pooled vehicles total, 18 active on Low quality)
+  // Curated Vietnamese traffic mix (36 pooled vehicles total, 18 active on Low quality)
   const motoTypes: VehicleType[] = [
     'moto_solo',
     'moto_two',
@@ -135,6 +95,10 @@ export function buildBoulevardTraffic(
     'moto_solo',
     'bicycle',
     'moto_be',
+    'moto_two',
+    'moto_grab',
+    'moto_solo',
+    'moto_cargo',
   ];
 
   motoTypes.forEach((vType, i) => {
@@ -181,8 +145,8 @@ export function buildBoulevardTraffic(
     'suv',
     'mpv',
     'pickup',
-    'taxi_mailinh',
     'minibus',
+    'taxi_mailinh',
     'truck',
     'bus',
     'xeloi',
@@ -318,10 +282,7 @@ export function buildBoulevardTraffic(
           if (v.dirZ === 1 && sig.avenue !== 'green') {
             const distToStop = STOP_LINE_SEAWARD - (v.z + v.length * 0.5);
             if (distToStop >= -0.3 && distToStop < 7.8) {
-              targetSpeed =
-                v.instance.isTwoWheeler && v.turnChoice === 'right' && sig.coastal === 'red'
-                  ? 2.8
-                  : 0;
+              targetSpeed = Math.min(targetSpeed, Math.max(0, distToStop - 0.15) * 1.6);
             }
           }
 
@@ -329,10 +290,10 @@ export function buildBoulevardTraffic(
           if (sig2.avenue !== 'green') {
             if (v.dirZ === 1) {
               const d2 = STOP_2_SEAWARD - (v.z + v.length * 0.5);
-              if (d2 >= -0.3 && d2 < 6.8) targetSpeed = 0;
+              if (d2 >= -0.3 && d2 < 6.8) targetSpeed = Math.min(targetSpeed, Math.max(0, d2 - 0.15) * 1.6);
             } else {
               const d2 = v.z - v.length * 0.5 - STOP_2_INLAND;
-              if (d2 >= -0.3 && d2 < 6.8) targetSpeed = 0;
+              if (d2 >= -0.3 && d2 < 6.8) targetSpeed = Math.min(targetSpeed, Math.max(0, d2 - 0.15) * 1.6);
             }
           }
 

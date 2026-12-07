@@ -1,3 +1,5 @@
+import type { Zone } from '../data/zones';
+
 export type GamePhase = 'title' | 'playing' | 'paused';
 
 export type QualityLevel = 'low' | 'medium' | 'high';
@@ -172,7 +174,7 @@ export interface DialogueState {
 
 export interface PlayerWorldPose {
   regionId: string;
-  regionName: string;
+  zone: Zone;
   x: number;
   y: number;
   z: number;
@@ -185,8 +187,9 @@ export interface PlayerWorldPose {
 }
 
 export interface GameHudSnapshot {
-  regionName: string;
-  regionSubtitle: string;
+  zone: Zone;
+  zoneEntry: number | null;
+  zoneDebug: boolean;
   timeText: string; // e.g., "16:45"
   periodLabel: string; // e.g., "Hoàng hôn"
   dayProgress: number; // 0..1
