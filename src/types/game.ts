@@ -118,7 +118,7 @@ export interface RegionBounds {
   playableMaxZ: number;
   swimMaxZ?: number; // Offshore swimming boundary (+Z into the sea)
   waterLevel?: number; // Ocean base surface Y level (defaults to 0.02)
-  pedestrianPaths?: ReadonlyArray<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
+  pedestrianPaths?: ReadonlyArray<{ minX: number; maxX: number; minZ: number; maxZ: number; height?: number }>;
   shoreZ: number; // Z line where sand meets shallow water
   promenadeZStart: number; // Z where promenade starts (inland)
   promenadeZEnd: number; // Z where promenade meets beach sand

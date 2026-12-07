@@ -348,6 +348,7 @@ export function buildRegionWorld(
   const layout = generateCoastalLayout(getBayCurveOffsetZ, getBayCurveSlope, region.bounds);
   const coastalScenery = buildCoastalSceneryRig(region.bounds, textures, layout);
   root.add(coastalScenery.group);
+  colliders.push(...coastalScenery.colliders);
   colliders.push(...getCoastalLayoutColliders(layout, region.bounds));
 
   // 2. Extended Sandy Beach & Inland Terrain

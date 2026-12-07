@@ -1,3 +1,4 @@
+import { AVENUE_WALK_END_Z, AVENUE_WALK_PATHS } from '../eastSeaPark';
 import type { RegionDefinition } from '../../types/game';
 
 export const MY_KHE_BEACH_REGION: RegionDefinition = {
@@ -14,12 +15,7 @@ export const MY_KHE_BEACH_REGION: RegionDefinition = {
     playableMaxZ: 7.2,
     swimMaxZ: 24.0,
     waterLevel: 0.02,
-    pedestrianPaths: [
-      { minX: -1.6, maxX: 1.6, minZ: -35.0, maxZ: -17.0 },
-      { minX: -9.5, maxX: 9.5, minZ: -34.5, maxZ: -32.4 },
-      { minX: -9.5, maxX: -7, minZ: -63.4, maxZ: -33.0 },
-      { minX: 7, maxX: 9.5, minZ: -63.4, maxZ: -33.0 },
-    ],
+    pedestrianPaths: AVENUE_WALK_PATHS,
     shoreZ: 7.8,
     promenadeZStart: -15.0,
     promenadeZEnd: -5.5,
@@ -296,6 +292,20 @@ export const MY_KHE_BEACH_REGION: RegionDefinition = {
     },
   ],
   signboards: [
+    {
+      id: 'loi-vao-pham-van-dong',
+      x: -24.6,
+      z: -17.3,
+      title: 'Lối đi bộ Đại lộ Phạm Văn Đồng',
+      lines: ['Qua vạch sang đường cạnh bảng, rồi rẽ về phía đại lộ.'],
+    },
+    ...[-15, 15].map((x) => ({
+      id: x < 0 ? 'het-loi-dao-pham-van-dong-trai' : 'het-loi-dao-pham-van-dong-phai',
+      x,
+      z: AVENUE_WALK_END_Z - 0.35,
+      title: 'Điểm quay lại',
+      lines: ['Lối dạo kết thúc tại đây. Theo vỉa hè để quay lại Công viên Biển Đông.'],
+    })),
     {
       id: 'bang-my-khe',
       x: 14.3,

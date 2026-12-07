@@ -1,4 +1,4 @@
-import { EAST_SEA_PARK } from './eastSeaPark';
+import { AVENUE_WALK_END_Z, AVENUE_SIDEWALK_WIDTH, EAST_SEA_PARK } from './eastSeaPark';
 import { MY_KHE_BEACH_REGION } from './regions/myKheBeach';
 import type { RegionBounds } from '../types/game';
 
@@ -203,9 +203,9 @@ export const mapRegions: Readonly<Record<string, MapRegion>> = {
       },
       {
         name: 'Đại lộ Phạm Văn Đồng',
-        minX: -14,
-        maxX: 14,
-        minZ: EAST_SEA_PARK.avenueEndZ,
+        minX: -EAST_SEA_PARK.avenueHalfWidth - AVENUE_SIDEWALK_WIDTH,
+        maxX: EAST_SEA_PARK.avenueHalfWidth + AVENUE_SIDEWALK_WIDTH,
+        minZ: AVENUE_WALK_END_Z,
         maxZ: EAST_SEA_PARK.rearZ,
       },
       {

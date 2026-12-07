@@ -1,3 +1,4 @@
+import { AVENUE_WALK_ANCHOR } from './eastSeaPark';
 import { latLngToWorldXZ } from './mapRegions';
 import { MY_KHE_BEACH_REGION } from './regions/myKheBeach';
 
@@ -63,10 +64,10 @@ export const mapLandmarks: MapLandmark[] = [
     name: 'Đại lộ Phạm Văn Đồng',
     description: 'Con đường rợp bóng cọ nối thẳng từ Công viên Biển Đông ra cầu Sông Hàn.',
     icon: 'avenue',
-    worldX: 2,
-    worldZ: -38,
+    worldX: AVENUE_WALK_ANCHOR.x,
+    worldZ: AVENUE_WALK_ANCHOR.z,
     minZoom: 1.45,
-    anchor: { regionId: MY_KHE_BEACH_REGION.id, x: 2, z: -38 },
+    anchor: { regionId: MY_KHE_BEACH_REGION.id, ...AVENUE_WALK_ANCHOR },
   },
   {
     id: 'bai-thuyen-thung',

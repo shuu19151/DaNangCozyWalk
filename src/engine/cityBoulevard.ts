@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { EAST_SEA_PARK } from '../data/eastSeaPark';
-import type { QualityLevel } from '../types/game';
+import {
+  AVENUE_APPROACH, AVENUE_COAST_CROSSING_X, AVENUE_INLAND_CROSSING_HALF_WIDTH, AVENUE_INLAND_CROSSING_Z,
+  AVENUE_SIDEWALK_START_Z, AVENUE_SIDEWALK_WIDTH, EAST_SEA_PARK,
+} from '../data/eastSeaPark';
+import type { ColliderAABB, QualityLevel } from '../types/game';
 import { buildBoulevardTraffic, type SignalState } from './boulevardTraffic';
 import { hash2, type DayCycleSample } from './math';
 
@@ -9,6 +12,7 @@ type TrackGeometry = <T extends THREE.BufferGeometry>(geometry: T) => T;
 type TrackMaterial = <T extends THREE.Material>(material: T) => T;
 
 export interface CityBoulevardRig {
+  colliders: ColliderAABB[];
   update: (
     dt: number,
     elapsed: number,
@@ -285,6 +289,7 @@ export function buildCityBoulevard(
   trackMat: TrackMaterial,
 ): CityBoulevardRig {
   const { avenueHalfWidth: halfW, avenueEndZ: endZ, secondJunctionZ, sideStreetXs } = EAST_SEA_PARK;
+  const colliders: ColliderAABB[] = [];
   const ownTextures: THREE.Texture[] = [];
   const trackTex = <T extends THREE.Texture>(t: T): T => {
     ownTextures.push(t);
@@ -463,9 +468,12 @@ export function buildCityBoulevard(
   // ============================================================================
   // 2. WIDE TILED SIDEWALKS (3 tiles wide) & PLANTED MEDIAN (3.6 tiles wide)
   // ============================================================================
-  const sidewalkW = 3.0;
+  const sidewalkW = AVENUE_SIDEWALK_WIDTH;
+  const approach = AVENUE_APPROACH;
+  strip((approach.minX + approach.maxX) / 2, (approach.minZ + approach.maxZ) / 2,
+    approach.maxX - approach.minX, approach.maxZ - approach.minZ, approach.height + 0.001, sidewalkTileMat);
   const sidewalkSegments: Array<[number, number]> = [
-    [coastalEdgeZ - 9.0, secondJunctionZ + 6.8],
+    [AVENUE_SIDEWALK_START_Z, secondJunctionZ + 6.8],
     [secondJunctionZ - 6.8, -168 + 4.8],
     [-168 - 4.8, farHorizonZ],
   ];
@@ -475,7 +483,8 @@ export function buildCityBoulevard(
       const midZ = (zStart + zEnd) / 2;
       strip(side * (halfW + sidewalkW / 2), midZ, sidewalkW, len, 0.38, sidewalkTileMat);
       // Raised concrete curb along road edge
-      strip(side * (halfW + 0.14), midZ, 0.28, len, 0.4, curbMat);
+      const curbStart = Math.min(zStart, AVENUE_INLAND_CROSSING_Z - AVENUE_INLAND_CROSSING_HALF_WIDTH);
+      strip(side * (halfW + 0.14), (curbStart + zEnd) / 2, 0.28, curbStart - zEnd, 0.4, curbMat);
       // Solid white road edge line
       strip(side * (halfW - 0.35), midZ, 0.16, len, 0.348, markingWhite);
       // Solid inner yellow/white median edge line
@@ -550,15 +559,14 @@ export function buildCityBoulevard(
   // Stop lines & wide zebra crossings on EVERY arm of the T-junction and second intersection
   // 1) T-junction inland arm (z = -35.8) + seaward stop line (z = -38.8)
   for (let x = -halfW + 0.65; x <= halfW - 0.65; x += 0.96) {
-    if (Math.abs(x) < 1.3) continue;
-    strip(x, -35.8, 0.48, 2.6, 0.352, markingWhite);
+    strip(x, AVENUE_INLAND_CROSSING_Z, 0.48, 2.6, 0.352, markingWhite);
   }
   strip(-7.6, -38.8, 10.6, 0.42, 0.353, markingWhite);
 
   // 2) T-junction coastal arms (x = -22.5 and x = +22.5) + stop lines
-  for (const cwX of [-22.5, 22.5]) {
+  for (const cwX of [AVENUE_COAST_CROSSING_X, 22.5]) {
     for (let z = -31.8; z <= -19.0; z += 0.92) {
-      if (Math.abs(z + 25.4) < 1.3) continue;
+      if (cwX > 0 && Math.abs(z + 25.4) < 1.3) continue;
       strip(cwX, z, 2.4, 0.44, 0.318, markingWhite);
     }
     const stopX = cwX < 0 ? cwX - 2.3 : cwX + 2.3;
@@ -681,9 +689,9 @@ export function buildCityBoulevard(
   }
   // Corner triangular traffic island palms & shrubs
   for (const side of [-1, 1]) {
-    palmCoords.push([side * (halfW + 1.7), coastalEdgeZ - 2.6, 0.78]);
+    palmCoords.push([side * (halfW + sidewalkW + 0.45), coastalEdgeZ - 2.6, 0.78]);
     shrubCoords.push([side * (halfW + 3.4), coastalEdgeZ - 1.9, 0.65]);
-    shrubCoords.push([side * (halfW + 1.2), coastalEdgeZ - 4.4, 0.6]);
+    shrubCoords.push([side * (halfW + sidewalkW + 0.45), coastalEdgeZ - 4.4, 0.6]);
   }
   // Outer sidewalk palms along both sides of the boulevard
   for (const side of [-1, 1]) {
@@ -1238,7 +1246,14 @@ export function buildCityBoulevard(
   const dayMtnCol = new THREE.Color('#6f91ab');
   const nightMtnCol = new THREE.Color('#192536');
 
+  for (const [index, [x, z]] of [...palmCoords, ...outerLampCoords, ...shrubCoords].entries()) {
+    const radius = 0.28;
+    colliders.push({ id: `boulevard-prop-${index}`, minX: x - radius, maxX: x + radius,
+      minZ: z - radius, maxZ: z + radius, tag: 'prop' });
+  }
+
   return {
+    colliders,
     update: (dt, elapsed, quality, sample, horizonColor) => {
       const { nightFactor, goldenFactor } = sample;
       const sig = traffic.update(dt, elapsed, quality, nightFactor);

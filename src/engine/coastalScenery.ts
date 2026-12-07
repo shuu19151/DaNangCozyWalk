@@ -1,7 +1,8 @@
+import type { ColliderAABB } from '../types/game';
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { getBayCurveOffsetZ, getBayCurveSlope } from './bayCurve';
 import { buildCityBoulevard, mapAsphaltUVs } from './cityBoulevard';
-import { EAST_SEA_PARK } from '../data/eastSeaPark';
+import { AVENUE_COAST_CROSSING_HALF_WIDTH, AVENUE_COAST_CROSSING_X, EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { QualityLevel, RegionBounds } from '../types/game';
@@ -434,6 +435,7 @@ interface TrafficVehicle {
 }
 
 export interface CoastalSceneryRig {
+  colliders: ColliderAABB[];
   group: THREE.Group;
   setCamera: (camera: THREE.Camera) => void;
   update: (
@@ -579,7 +581,9 @@ export function buildCoastalSceneryRig(
 
   // Leave the wide channelized T-junction open through the coastal median and its kerbs.
   const junctionClearX = avenueHalfWidth + 6.5;
-  for (const [from, to] of [[roadXMin, -junctionClearX], [junctionClearX, roadXMax]]) {
+  const crossingLeft = AVENUE_COAST_CROSSING_X - AVENUE_COAST_CROSSING_HALF_WIDTH;
+  const crossingRight = AVENUE_COAST_CROSSING_X + AVENUE_COAST_CROSSING_HALF_WIDTH;
+  for (const [from, to] of [[roadXMin, crossingLeft], [crossingRight, -junctionClearX], [junctionClearX, roadXMax]]) {
     const medianGeo = trackGeo(createCurvedStripGeometry(from, to, roadSegs, -24.4, -26.4, 0.33, 24));
     group.add(new THREE.Mesh(medianGeo, medianGrassMat));
     for (const cz of [-18.4, -24.4, -26.4, -32.4]) {
@@ -845,6 +849,7 @@ export function buildCoastalSceneryRig(
   // ==========================================================================
   return {
     group,
+    colliders: boulevard.colliders,
     setCamera: (camera: THREE.Camera) => {
       activeCamera = camera;
     },

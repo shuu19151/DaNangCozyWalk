@@ -1,3 +1,6 @@
+import { AVENUE_WALK_ANCHOR, AVENUE_WALK_END_Z } from '../data/eastSeaPark';
+import { MY_KHE_BEACH_REGION } from '../data/regions/myKheBeach';
+import { playableRegionAt, worldXZToMap } from '../data/worldMap';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -207,4 +210,37 @@ test('swimming allows crossing shore, respects offshore boundary, and preserves 
   }
   assert.ok(sawWading, 'expected to pass through WADING while returning to shore');
   assert.equal(state, 'WALKING');
+});
+
+test('holding run increases land speed and preserves wading and swimming speeds', () => {
+  assert.equal(computeWaterMoveSpeed(WALK_SPEED, 'WALKING', 0, true), WALK_SPEED * 1.6);
+  for (const state of ['WADING', 'SWIMMING'] as const) {
+    assert.equal(computeWaterMoveSpeed(WALK_SPEED, state, 1, true), computeWaterMoveSpeed(WALK_SPEED, state, 1));
+  }
+});
+
+
+test('the avenue walk connects the coast to both sidewalks and stops before the second junction', () => {
+  const { bounds, id } = MY_KHE_BEACH_REGION;
+  const radius = 0.42;
+  const waypoints = [
+    [-22.5, -16.8], [-22.5, -33.05], [-15, -33.05],
+    [-15, -35.8], [15, -35.8], [15, -99], [15, -35.8],
+    [-15, -35.8], [-15, -99],
+  ];
+  let [x, z] = waypoints[0];
+  for (const [targetX, targetZ] of waypoints.slice(1)) {
+    const steps = Math.ceil(Math.hypot(targetX - x, targetZ - z) / 0.1);
+    for (let step = steps; step > 0; step--) {
+      ({ x, z } = resolveMovementWithCollisions(
+        x, z, (targetX - x) / step, (targetZ - z) / step, radius, [], bounds,
+      ));
+    }
+    assert.ok(Math.hypot(x - targetX, z - targetZ) < 0.01, `blocked before ${targetX}, ${targetZ}`);
+  }
+  assert.equal(resolveMovementWithCollisions(x, z, 0, -5, radius, [], bounds).z, AVENUE_WALK_END_Z + radius);
+  assert.equal(resolveMovementWithCollisions(x, z, 5, 0, radius, [], bounds).x, -13.5 - radius);
+  assert.equal(groundHeightAt(x, z, bounds), 0.38);
+  assert.equal(playableRegionAt(worldXZToMap(AVENUE_WALK_ANCHOR.x, AVENUE_WALK_ANCHOR.z)), id);
+  assert.equal(playableRegionAt(worldXZToMap(0, -70)), undefined);
 });

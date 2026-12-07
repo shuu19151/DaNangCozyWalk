@@ -27,11 +27,15 @@ export const SWIM_SPEED_FACTOR = 0.6;
 export function groundHeightAt(x: number, z: number, bounds: RegionBounds): number {
   // Promenade raised stone curb (-15..-5.5)
   if (z <= bounds.promenadeZEnd) {
-    const isInlandPath = bounds.pedestrianPaths?.some((path) =>
-      x >= path.minX && x <= path.maxX && z >= path.minZ && z <= path.maxZ,
-    );
-    if (isInlandPath && z < -18.4) return z < -32.4 ? 0.35 : 0.30;
-    return 0.24;
+    let height = 0.24;
+    if (z < -18.4) {
+      for (const path of bounds.pedestrianPaths ?? []) {
+        if (x >= path.minX && x <= path.maxX && z >= path.minZ && z <= path.maxZ) {
+          height = Math.max(height, path.height ?? (z < -32.4 ? 0.35 : 0.30));
+        }
+      }
+    }
+    return height;
   }
   // Gentle slope from promenade edge down to wet shoreline
   const beachSpan = Math.max(0.001, bounds.shoreZ - bounds.promenadeZEnd);

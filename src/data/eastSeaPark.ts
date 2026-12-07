@@ -33,3 +33,35 @@ export const EAST_SEA_PARK = {
     { x: 102, setback: 80, width: 11, depth: 16, floors: 22, bays: 4, balcony: 0.32, glass: '#718ea1' },
   ],
 };
+
+export const AVENUE_WALK_END_Z = EAST_SEA_PARK.secondJunctionZ + 8;
+export const AVENUE_SIDEWALK_START_Z = -34.4;
+export const AVENUE_SIDEWALK_WIDTH = 3;
+export const AVENUE_COAST_CROSSING_X = -22.5;
+export const AVENUE_COAST_CROSSING_HALF_WIDTH = 1.2;
+export const AVENUE_INLAND_CROSSING_Z = -35.8;
+export const AVENUE_INLAND_CROSSING_HALF_WIDTH = 1.3;
+
+const { avenueHalfWidth } = EAST_SEA_PARK;
+export const AVENUE_WALK_ANCHOR = { x: -avenueHalfWidth - AVENUE_SIDEWALK_WIDTH / 2, z: -45 };
+export const AVENUE_APPROACH = {
+  minX: AVENUE_COAST_CROSSING_X - AVENUE_COAST_CROSSING_HALF_WIDTH,
+  maxX: -avenueHalfWidth + 1,
+  minZ: -35.4,
+  maxZ: -32.45,
+  height: 0.38,
+};
+
+export const AVENUE_WALK_PATHS = [
+  { minX: AVENUE_COAST_CROSSING_X - AVENUE_COAST_CROSSING_HALF_WIDTH,
+    maxX: AVENUE_COAST_CROSSING_X + AVENUE_COAST_CROSSING_HALF_WIDTH,
+    minZ: -33.5, maxZ: -17, height: 0.305 },
+  { minX: -avenueHalfWidth - 1, maxX: avenueHalfWidth + 1,
+    minZ: AVENUE_INLAND_CROSSING_Z - AVENUE_INLAND_CROSSING_HALF_WIDTH,
+    maxZ: AVENUE_INLAND_CROSSING_Z + AVENUE_INLAND_CROSSING_HALF_WIDTH, height: 0.34 },
+  { minX: -avenueHalfWidth - AVENUE_SIDEWALK_WIDTH, maxX: -avenueHalfWidth,
+    minZ: AVENUE_WALK_END_Z, maxZ: AVENUE_SIDEWALK_START_Z, height: 0.38 },
+  { minX: avenueHalfWidth, maxX: avenueHalfWidth + AVENUE_SIDEWALK_WIDTH,
+    minZ: AVENUE_WALK_END_Z, maxZ: AVENUE_SIDEWALK_START_Z, height: 0.38 },
+  AVENUE_APPROACH,
+];
