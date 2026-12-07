@@ -10,6 +10,7 @@ import type {
   PlayerWorldPose,
   QualityLevel,
   RegionDefinition,
+  RenderStats,
 } from '../types/game';
 import {
   getBoFriendshipLabel,
@@ -40,6 +41,7 @@ import { renderWorldMap, type BakedWorldMap } from '../map/mapRenderer';
 export interface EngineCallbacks {
   onPhaseChange: (phase: GamePhase) => void;
   onHudUpdate: (snapshot: GameHudSnapshot) => void;
+  onRenderStats?: (stats: RenderStats) => void;
   onPlayerPose?: (pose: PlayerWorldPose) => void;
   onMapReady?: (bakedMap: BakedWorldMap) => void;
   onDialogueChange: (dialogue: DialogueState | null) => void;
@@ -101,6 +103,7 @@ export class GameEngine {
   private clock = new THREE.Clock();
   private elapsed = 0;
   private hudTimer = 0;
+  private nextRenderStatsAt = 0;
   private worldSuspended = false;
 
   // Pre-allocated scratch math objects (zero GC in loop)
@@ -152,6 +155,7 @@ export class GameEngine {
       powerPreference: 'high-performance',
       preserveDrawingBuffer: true,
     });
+    this.renderer.info.autoReset = false;
     this.renderer.setSize(width, height);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -727,6 +731,8 @@ export class GameEngine {
   }
 
   private renderAll() {
+    const info = this.renderer.info;
+    info.reset();
     this.postProcessing.render();
     if (this.phase !== 'title' && (this.player?.locatorVisible || this.zoneDebugOverlay)) {
       this.renderer.setRenderTarget(null);
@@ -734,6 +740,15 @@ export class GameEngine {
       this.renderer.clearDepth();
       this.renderer.render(this.locatorScene, this.cameraRig.camera);
       this.renderer.autoClear = true;
+    }
+    const drawCalls = info.render.calls;
+    const triangles = info.render.triangles;
+    const geometries = info.memory.geometries;
+    const textures = info.memory.textures;
+    const now = performance.now();
+    if (this.callbacks.onRenderStats && now >= this.nextRenderStatsAt) {
+      this.nextRenderStatsAt = now + 250;
+      this.callbacks.onRenderStats({ drawCalls, triangles, geometries, textures });
     }
   }
 

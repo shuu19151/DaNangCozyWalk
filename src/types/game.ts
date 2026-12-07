@@ -204,6 +204,13 @@ export interface GameHudSnapshot {
   }>;
 }
 
+export interface RenderStats {
+  drawCalls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+}
+
 export interface CameraTuning {
   pitchDeg: number; // 20..60 (default ~34)
   fovDeg: number; // 15..45 (default ~22)

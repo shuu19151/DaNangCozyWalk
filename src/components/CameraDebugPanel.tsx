@@ -1,7 +1,8 @@
-import type { CameraTuning } from '../types/game';
+import type { CameraTuning, RenderStats } from '../types/game';
 
 interface CameraDebugPanelProps {
   tuning: CameraTuning;
+  renderStats: RenderStats | null;
   onChange: (next: CameraTuning) => void;
   onReset: () => void;
   onClose: () => void;
@@ -9,6 +10,7 @@ interface CameraDebugPanelProps {
 
 export function CameraDebugPanel({
   tuning,
+  renderStats,
   onChange,
   onReset,
   onClose,
@@ -38,6 +40,13 @@ export function CameraDebugPanel({
           Đóng
         </button>
       </div>
+
+      <dl className="mb-3 grid grid-cols-2 gap-x-3 gap-y-1 border-b border-[#d4af37]/30 pb-2 text-xs tabular-nums">
+        <dt>Lệnh vẽ</dt><dd className="text-right" data-testid="render-draw-calls">{renderStats?.drawCalls ?? '–'}</dd>
+        <dt>Tam giác</dt><dd className="text-right" data-testid="render-triangles">{renderStats?.triangles ?? '–'}</dd>
+        <dt>Hình học</dt><dd className="text-right" data-testid="render-geometries">{renderStats?.geometries ?? '–'}</dd>
+        <dt>Kết cấu</dt><dd className="text-right" data-testid="render-textures">{renderStats?.textures ?? '–'}</dd>
+      </dl>
 
       <div className="space-y-2.5 text-xs">
         <div>

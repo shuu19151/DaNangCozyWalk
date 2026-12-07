@@ -36,6 +36,7 @@ import type {
   GamePhase,
   PlayerAppearance,
   QualityLevel,
+  RenderStats,
 } from './types/game';
 
 const INITIAL_HUD: GameHudSnapshot = {
@@ -195,6 +196,7 @@ export default function App() {
   const [dialogue, setDialogue] = useState<DialogueState | null>(null);
   const [showTutorial, setShowTutorial] = useState<boolean>(false);
   const [showCameraDebug, setShowCameraDebug] = useState<boolean>(false);
+  const [renderStats, setRenderStats] = useState<RenderStats | null>(null);
   const [cameraTuning, setCameraTuning] = useState<CameraTuning>(() => loadSavedCameraTuning());
   const [playerAppearance, setPlayerAppearance] = useState<PlayerAppearance>(() =>
     loadSavedPlayerAppearance(),
@@ -226,6 +228,7 @@ export default function App() {
       {
         onPhaseChange: (next) => setPhase(next),
         onHudUpdate: setHud,
+        onRenderStats: setRenderStats,
         onPlayerPose: (pose) => {
           setMapPlayer(getWorldMapPlayer(pose));
           setMapProgress((current) => discoverLandmarks(current, pose));
@@ -499,6 +502,7 @@ export default function App() {
       {showCameraDebug && !mapOpen && (
         <CameraDebugPanel
           tuning={cameraTuning}
+          renderStats={renderStats}
           onChange={handleCameraTuningChange}
           onReset={handleCameraTuningReset}
           onClose={() => setShowCameraDebug(false)}
