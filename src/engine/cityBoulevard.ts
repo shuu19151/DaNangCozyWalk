@@ -1,4 +1,5 @@
 import { createStaticBoxBatch } from './mergeStatic';
+import { buildingHeight, FLOOR_HEIGHT, GROUND_FLOOR_HEIGHT } from './buildings/scale';
 import { createPalmKit } from './street/palm';
 import { buildCrosswalkMarks, type CrosswalkMark } from './street/crosswalk';
 import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
@@ -974,14 +975,16 @@ export function buildCityBoulevard(
   strip(-23.5, hotelZ, 14, 18, 0.35, setbackConcreteMat); // Paved forecourt & driveway
   // Driveway grass planter & awning canopy
   addBox(3.2, 0.25, 6.2, -21.2, 0.48, hotelZ, grass);
-  addBox(14.0, 2.8, 16.0, hotelX, 1.75, hotelZ, glassTintMat, true);
-  addBox(0.08, 1.7, 4.4, hotelX + 7.06, 1.35, hotelZ, lobbyGlowMat); // Wide lobby podium
+  addBox(14.0, GROUND_FLOOR_HEIGHT, 16.0, hotelX, 0.35 + GROUND_FLOOR_HEIGHT / 2, hotelZ, glassTintMat, true);
+  addBox(0.08, 2.4, 4.4, hotelX + 7.06, 1.55, hotelZ, lobbyGlowMat); // Wide lobby podium
   addBox(4.8, 0.32, 8.6, hotelX + 8.5, 3.05, hotelZ, curbMat, true); // Porte-cochère canopy
   addBox(0.28, 2.6, 0.28, hotelX + 10.4, 1.65, hotelZ - 3.6, curbMat);
   addBox(0.28, 2.6, 0.28, hotelX + 10.4, 1.65, hotelZ + 3.6, curbMat);
   const hotelMat = makeBuildingMat(6, 5, '#e6dcc8', '#c9bfa8', '#4f7185', 101);
-  addBox(12.2, 11.2, 14.0, hotelX - 0.6, 3.15 + 5.6, hotelZ, hotelMat, true); // 6 floors total (~14.3m)
-  addBox(12.6, 0.5, 14.4, hotelX - 0.6, 14.55, hotelZ, darkRoofMat);
+  const hotelBodyH = 5 * FLOOR_HEIGHT;
+  const hotelBodyY = 0.35 + GROUND_FLOOR_HEIGHT; // 6 floors total
+  addBox(12.2, hotelBodyH, 14.0, hotelX - 0.6, hotelBodyY + hotelBodyH / 2, hotelZ, hotelMat, true);
+  addBox(12.6, 0.5, 14.4, hotelX - 0.6, hotelBodyY + hotelBodyH + 0.2, hotelZ, darkRoofMat);
 
   // 2) Row of 3-4 floor Vietnamese shop-houses set back behind parking aprons (z = -69..-91)
   const shophouses = [
@@ -993,13 +996,13 @@ export function buildCityBoulevard(
   for (const sh of shophouses) {
     const sx = -27.5;
     strip(-20.2, sh.z, 7.6, sh.d + 1.2, 0.35, setbackConcreteMat);
-    const shH = sh.floors * 1.95;
+    const shH = buildingHeight(sh.floors);
     const mat = makeBuildingMat(3, sh.floors, sh.wall, '#cfc7b6', '#465e6e', sh.seed);
     addBox(sh.w + 0.45, 0.22, sh.d + 0.45, sx, 0.35, sh.z, curbMat);
     addBox(sh.w, shH, sh.d, sx, 0.35 + shH / 2, sh.z, mat, true);
-    addBox(0.08, 1.55, 1.7, sx + sh.w / 2 + 0.05, 1.12, sh.z, lobbyGlowMat);
+    addBox(0.08, 2.3, 1.7, sx + sh.w / 2 + 0.05, 1.5, sh.z, lobbyGlowMat);
     for (let floor = 1; floor < sh.floors; floor++) {
-      addBox(0.58, 0.13, sh.d * 0.72, sx + sh.w / 2, 0.35 + floor * 1.95, sh.z, curbMat);
+      addBox(0.58, 0.13, sh.d * 0.72, sx + sh.w / 2, 0.35 + buildingHeight(floor), sh.z, curbMat);
     }
     addBox(sh.w + 0.4, 0.35, sh.d + 0.4, sx, 0.35 + shH + 0.16, sh.z, trackMat(new THREE.MeshStandardMaterial({ color: sh.roof, roughness: 0.8 })));
     addBox(1.5, 0.16, sh.d * 0.88, sx + sh.w / 2 + 0.7, 2.25, sh.z, fenceBlueMat);
@@ -1008,8 +1011,8 @@ export function buildCityBoulevard(
   // --- NORTH SIDE NEAR JUNCTION (x >= +23, set back 6.5–10 tiles behind sidewalk) ---
   // 1) Café with open parking lot & outdoor umbrellas (z = -47)
   strip(24.5, -47.5, 16, 13, 0.35, setbackConcreteMat);
-  addBox(9.2, 3.6, 8.2, 29.8, 2.15, -47.5, makeBuildingMat(4, 2, '#f0e2ca', '#8f6b47', '#5a7882', 201), true);
-  addBox(10.0, 0.35, 9.0, 29.8, 4.1, -47.5, trackMat(new THREE.MeshStandardMaterial({ color: '#6e4f34', roughness: 0.85 })));
+  addBox(9.2, buildingHeight(2), 8.2, 29.8, 0.35 + buildingHeight(2) / 2, -47.5, makeBuildingMat(4, 2, '#f0e2ca', '#8f6b47', '#5a7882', 201), true);
+  addBox(10.0, 0.35, 9.0, 29.8, 0.35 + buildingHeight(2) + 0.17, -47.5, trackMat(new THREE.MeshStandardMaterial({ color: '#6e4f34', roughness: 0.85 })));
   // Low timber fence along setback edge
   addBox(0.18, 0.65, 11.5, 17.6, 0.68, -47.5, curbMat);
   const parasolGeo = trackGeo(new THREE.ConeGeometry(1.15, 0.45, 8));
@@ -1069,9 +1072,10 @@ export function buildCityBoulevard(
   addBox(0.18, 1.65, 12.2, 19.6, 1.18, siteZ, fenceBlueMat);
   addBox(10.5, 6.2, 8.2, siteX + 1.5, 3.45, siteZ, curbMat, true); // Unfinished concrete podium
   // Tower crane mast
-  addBox(1.1, 24.5, 1.1, siteX - 3.0, 12.6, siteZ - 1.2, craneYellowMat, true);
+  const craneTopY = 34; // above the tallest neighbouring block
+  addBox(1.1, craneTopY - 0.3, 1.1, siteX - 3.0, 0.3 + (craneTopY - 0.3) / 2, siteZ - 1.2, craneYellowMat, true);
   const craneJibGroup = new THREE.Group();
-  craneJibGroup.position.set(siteX - 3.0, 24.8, siteZ - 1.2);
+  craneJibGroup.position.set(siteX - 3.0, craneTopY + 0.3, siteZ - 1.2);
   const jibArm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(19.5, 0.85, 0.85)), craneYellowMat);
   jibArm.position.set(5.5, 0, 0);
   const counterWeight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 1.3, 1.2)), curbMat);
@@ -1092,7 +1096,6 @@ export function buildCityBoulevard(
     z: number;
     w: number;
     d: number;
-    h: number;
     cols: number;
     rows: number;
     wall: string;
@@ -1101,25 +1104,28 @@ export function buildCityBoulevard(
     seed: number;
   }> = [
     // Mid-rise blocks (8-12 floors, just past the second intersection at z = -108)
-    { x: -30, z: -124, w: 12, d: 11, h: 17, cols: 5, rows: 8, wall: '#dfe2e0', glass: '#56798f', seed: 301 },
-    { x: 43, z: -128, w: 13, d: 11, h: 19, cols: 5, rows: 9, wall: '#e2d9c8', glass: '#4f7285', seed: 302 },
+    { x: -30, z: -124, w: 12, d: 11, cols: 5, rows: 8, wall: '#dfe2e0', glass: '#56798f', seed: 301 },
+    { x: 43, z: -128, w: 13, d: 11, cols: 5, rows: 9, wall: '#e2d9c8', glass: '#4f7285', seed: 302 },
     // Taller spaced towers (15-24 floors) farther down with generous gaps between them
-    { x: -32, z: -156, w: 12, d: 12, h: 27, cols: 5, rows: 12, wall: '#cfd9e0', glass: '#587d96', beacon: true, seed: 303 },
-    { x: 69, z: -157, w: 13, d: 12, h: 29, cols: 6, rows: 13, wall: '#d6dee3', glass: '#527791', beacon: true, seed: 304 },
-    { x: -17, z: -169, w: 13, d: 13, h: 35, cols: 6, rows: 15, wall: '#c7d5e0', glass: '#6489a3', beacon: true, seed: 305 },
-    { x: 111, z: -169, w: 14, d: 13, h: 38, cols: 6, rows: 16, wall: '#c5d3de', glass: '#5e839e', beacon: true, seed: 306 },
+    { x: -32, z: -156, w: 12, d: 12, cols: 5, rows: 12, wall: '#cfd9e0', glass: '#587d96', beacon: true, seed: 303 },
+    { x: 69, z: -157, w: 13, d: 12, cols: 6, rows: 13, wall: '#d6dee3', glass: '#527791', beacon: true, seed: 304 },
+    { x: -17, z: -169, w: 13, d: 13, cols: 6, rows: 15, wall: '#c7d5e0', glass: '#6489a3', beacon: true, seed: 305 },
+    { x: 111, z: -169, w: 14, d: 13, cols: 6, rows: 16, wall: '#c5d3de', glass: '#5e839e', beacon: true, seed: 306 },
   ];
 
   for (const tb of layeredBlocks) {
     // Grounding parking lot + podium + trees
     strip(tb.x + (tb.x < 0 ? 4.5 : -4.5), tb.z, tb.w + 8, tb.d + 7, 0.35, setbackConcreteMat);
-    addBox(tb.w + 2.2, 3.0, tb.d + 2.0, tb.x, 1.85, tb.z, glassTintMat);
+    // glass podium = storefront floor; rows of the facade texture sit on top of it
+    const bodyH = tb.rows * FLOOR_HEIGHT;
+    const bodyY = 0.35 + GROUND_FLOOR_HEIGHT;
+    addBox(tb.w + 2.2, GROUND_FLOOR_HEIGHT, tb.d + 2.0, tb.x, 0.35 + GROUND_FLOOR_HEIGHT / 2, tb.z, glassTintMat);
     const mat = makeBuildingMat(tb.cols, tb.rows, tb.wall, '#b8c3c9', tb.glass, tb.seed);
-    addBox(tb.w, tb.h, tb.d, tb.x, 3.35 + tb.h / 2, tb.z, mat);
-    addBox(tb.w * 0.72, 1.4, tb.d * 0.72, tb.x, 3.35 + tb.h + 0.7, tb.z, darkRoofMat);
+    addBox(tb.w, bodyH, tb.d, tb.x, bodyY + bodyH / 2, tb.z, mat);
+    addBox(tb.w * 0.72, 1.4, tb.d * 0.72, tb.x, bodyY + bodyH + 0.7, tb.z, darkRoofMat);
     if (tb.beacon) {
       const b = new THREE.Mesh(beaconGeo, beaconMat);
-      b.position.set(tb.x, 3.35 + tb.h + 1.8, tb.z);
+      b.position.set(tb.x, bodyY + bodyH + 1.8, tb.z);
       blvdGroup.add(b);
       aviationBeacons.push(b);
     }

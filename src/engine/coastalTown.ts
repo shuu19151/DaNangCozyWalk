@@ -1,4 +1,5 @@
 import { createPalmKit } from './street/palm';
+import { buildingHeight, FLOOR_HEIGHT, GROUND_FLOOR_HEIGHT, WINDOW_HEIGHT, WINDOW_WIDTH } from './buildings/scale';
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
@@ -165,7 +166,7 @@ export function generateCoastalLayout(
           : 2 + Math.floor(rand() * 2);
     const width = variant === 'miniHotel' ? 3.2 + rand() * 0.7 : 2.6 + rand() * 0.8;
     const depth = variant === 'miniHotel' ? 3.1 : 2.6;
-    const height = floors * 1.48;
+    const height = buildingHeight(floors);
     const setback = 38.4 + rand() * 1.6;
     const cz = curveOffsetFn(lx);
     const rotY = -Math.atan(curveSlopeFn(lx));
@@ -218,7 +219,7 @@ export function generateCoastalLayout(
       const floors = isCart || variant === 'souvenirShower' ? 1 : 2;
       const width = isCart ? 2.0 : 2.7 + rand() * 0.6;
       const depth = isCart ? 1.5 : 2.1;
-      const height = isCart ? 1.85 : floors * 1.35;
+      const height = isCart ? 1.85 : buildingHeight(floors);
       const cz = curveOffsetFn(sx);
       const rotY = -Math.atan(curveSlopeFn(sx));
 
@@ -918,7 +919,7 @@ export function buildCoastalTownRig(
       // Compact tiled coastal kiosk / public shower & restroom block
       localWalls.push(bakeColoredBox(w, h, d, 0, h * 0.5, 0, b.wallColor));
       localTrims.push(bakeColoredBox(w + 0.28, 0.18, d + 0.28, 0, h + 0.09, 0, '#3e7d94'));
-      localWins.push(bakeColoredBox(w * 0.52, 0.55, 0.12, 0, h * 0.58, d * 0.5 + 0.03));
+      localWins.push(bakeColoredBox(w * 0.52, 0.8, 0.12, 0, h * 0.58, d * 0.5 + 0.03));
       // Outdoor beach shower pipes on side
       localMetals.push(bakeColoredCyl(0.035, 0.035, 1.85, 5, w * 0.58, 0.92, 0.2, '#b8c4cf'));
       localMetals.push(bakeColoredBox(0.24, 0.06, 0.16, w * 0.66, 1.82, 0.2, '#d6e0e8'));
@@ -926,26 +927,27 @@ export function buildCoastalTownRig(
       // Multi-story Vietnamese coastal shop-house / mini-hotel / café / seafood / SUP rental
       localWalls.push(bakeColoredBox(w, h, d, 0, h * 0.5, 0, b.wallColor));
       // Ground-floor shopfront doorway + awning
-      localTrims.push(bakeColoredBox(0.78, 1.22, 0.1, -w * 0.22, 0.61, d * 0.5 + 0.03, b.trimColor));
+      localTrims.push(bakeColoredBox(0.95, 2.3, 0.1, -w * 0.22, 1.15, d * 0.5 + 0.03, b.trimColor));
       localTrims.push(
-        bakeColoredBox(w * 0.92, 0.12, 1.05, 0, 1.56, d * 0.5 + 0.48, b.awningColor, 0.22, 0),
+        bakeColoredBox(w * 0.92, 0.12, 1.05, 0, 2.55, d * 0.5 + 0.48, b.awningColor, 0.22, 0),
       );
-      localWins.push(bakeColoredBox(w * 0.4, 0.68, 0.1, w * 0.22, 0.82, d * 0.5 + 0.03));
+      localWins.push(bakeColoredBox(w * 0.4, 1.1, 0.1, w * 0.22, 1.35, d * 0.5 + 0.03));
 
       // Upper floor balconies, window shutters & hanging plants
-      const floorH = h / b.floors;
       for (let f = 1; f < b.floors; f++) {
-        const fy = f * floorH;
+        const fy = GROUND_FLOOR_HEIGHT + (f - 1) * FLOOR_HEIGHT;
+        const winY = fy + FLOOR_HEIGHT * 0.5;
         // Balcony slab + dark iron/wood rail
         localTrims.push(bakeColoredBox(w * 0.88, 0.1, 0.48, 0, fy, d * 0.5 + 0.22, '#e3dcd0'));
-        localMetals.push(bakeColoredBox(w * 0.88, 0.06, 0.06, 0, fy + 0.34, d * 0.5 + 0.44, '#343f4a'));
+        localMetals.push(bakeColoredBox(w * 0.88, 0.06, 0.06, 0, fy + 0.9, d * 0.5 + 0.44, '#343f4a'));
         // Lit window + louvered shutters
-        localWins.push(bakeColoredBox(0.62, 0.54, 0.1, 0, fy + floorH * 0.46, d * 0.5 + 0.03));
-        localTrims.push(bakeColoredBox(0.2, 0.54, 0.08, -0.44, fy + floorH * 0.46, d * 0.5 + 0.04, '#2f5d50'));
-        localTrims.push(bakeColoredBox(0.2, 0.54, 0.08, 0.44, fy + floorH * 0.46, d * 0.5 + 0.04, '#2f5d50'));
+        const shutterX = WINDOW_WIDTH / 2 + 0.1;
+        localWins.push(bakeColoredBox(WINDOW_WIDTH, WINDOW_HEIGHT, 0.1, 0, winY, d * 0.5 + 0.03));
+        localTrims.push(bakeColoredBox(0.2, WINDOW_HEIGHT, 0.08, -shutterX, winY, d * 0.5 + 0.04, '#2f5d50'));
+        localTrims.push(bakeColoredBox(0.2, WINDOW_HEIGHT, 0.08, shutterX, winY, d * 0.5 + 0.04, '#2f5d50'));
         if (f === 1 && (b.variant === 'cafe' || b.variant === 'homestay')) {
           // Hanging plant greenery along balcony edge
-          localTrims.push(bakeColoredBox(w * 0.6, 0.22, 0.22, 0, fy + 0.26, d * 0.5 + 0.38, '#4d8a47'));
+          localTrims.push(bakeColoredBox(w * 0.6, 0.22, 0.22, 0, fy + 0.7, d * 0.5 + 0.38, '#4d8a47'));
         }
       }
 
@@ -976,7 +978,7 @@ export function buildCoastalTownRig(
         const cosR = Math.cos(b.rotY);
         const sinR = Math.sin(b.rotY);
         const lzOff = d * 0.5 + 1.05;
-        lanternCoords.push([b.x + sinR * lzOff, 0.25 + 1.48, b.z + cosR * lzOff]);
+        lanternCoords.push([b.x + sinR * lzOff, 0.25 + 2.3, b.z + cosR * lzOff]);
         terraceLightPoolCoords.push([b.x + sinR * lzOff, 0.33, b.z + cosR * lzOff]);
       } else if (b.variant === 'supBikeRental') {
         // Bright surfboards & bicycles leaning outside
@@ -992,7 +994,7 @@ export function buildCoastalTownRig(
         const fz = d * 0.5 + 0.85;
         stringLightCoords.push([
           b.x + cosR * sxOff + sinR * fz,
-          0.25 + 1.42,
+          0.25 + 2.4,
           b.z - sinR * sxOff + cosR * fz,
         ]);
       }
@@ -1013,7 +1015,7 @@ export function buildCoastalTownRig(
       const cosR = Math.cos(b.rotY);
       const sinR = Math.sin(b.rotY);
       const signZ = d * 0.5 + (isCart ? 0.68 : 0.92);
-      const signY = baseGroundY + (isCart ? 2.02 : 1.76);
+      const signY = baseGroundY + (isCart ? 2.02 : 3.0);
       signInstances[b.signLabel].push({
         x: b.x + sinR * signZ,
         y: signY,

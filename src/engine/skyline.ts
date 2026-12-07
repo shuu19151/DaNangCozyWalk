@@ -1,4 +1,5 @@
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
+import { FAR_FLOOR_HEIGHT } from './buildings/scale';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { QualityLevel } from '../types/game';
@@ -466,8 +467,8 @@ export function buildDistantSkylineRig(
 
     styleArr[idx * 4] = b.palette;
     styleArr[idx * 4 + 1] = b.seed;
-    // Match 8x8 texel cells to building proportions cleanly (~1 floor per 0.85 world units)
-    styleArr[idx * 4 + 2] = Math.max(0.4, b.h / 13.6);
+    // Atlas spans 16 floors; one floor = FAR_FLOOR_HEIGHT world units (shared far-layer scale)
+    styleArr[idx * 4 + 2] = Math.max(0.4, b.h / (16 * FAR_FLOOR_HEIGHT));
     styleArr[idx * 4 + 3] = Math.max(0.5, b.w / 3.0);
   });
   towerGeo.setAttribute('aTowerStyle', new THREE.InstancedBufferAttribute(styleArr, 4));

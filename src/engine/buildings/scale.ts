@@ -14,6 +14,9 @@ export const WINDOW_HEIGHT = 1.4;
  */
 export const FAR_SCALE = 0.35;
 
+/** Per-floor height of far layers (skyline, farHorizon). */
+export const FAR_FLOOR_HEIGHT = FLOOR_HEIGHT * FAR_SCALE;
+
 /** Total height of a building: one storefront floor plus (floors - 1) regular floors. */
 export function buildingHeight(floors: number): number {
   return GROUND_FLOOR_HEIGHT + Math.max(0, floors - 1) * FLOOR_HEIGHT;

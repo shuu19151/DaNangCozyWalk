@@ -1,4 +1,5 @@
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
+import { FAR_FLOOR_HEIGHT } from './buildings/scale';
 import { isInlandRoadNear } from './math';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
@@ -1540,7 +1541,7 @@ export function buildFarHorizonRig(
         const isFar = bIdx === 2;
         const w = (isFar ? 2.4 : 1.55) + rand() * (isFar ? 1.5 : 0.95);
         const d = (isFar ? 2.8 : 2.1) + rand() * (isFar ? 1.4 : 1.0);
-        const h = Math.min(5.6, floors * (0.92 + rand() * 0.16));
+        const h = Math.min(5.6, floors * FAR_FLOOR_HEIGHT * (0.94 + rand() * 0.12));
         const rPick = rand();
         const roofKind: 'flat' | 'red' | 'gray' =
           rPick < 0.46 ? 'flat' : rPick < 0.76 ? 'red' : 'gray';

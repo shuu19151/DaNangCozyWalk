@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildingHeight, FLOOR_HEIGHT, WINDOW_HEIGHT, WINDOW_WIDTH } from './buildings/scale';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import type { ColliderAABB, RegionBounds } from '../types/game';
@@ -74,16 +75,16 @@ export function buildEastSeaPark(
   const windows = trackMat(new THREE.MeshStandardMaterial({ color: '#425966', roughness: 0.67 }));
   for (const { x, z, width, depth: blockDepth, floors, wall } of EAST_SEA_PARK.boulevardBlocks) {
     const blockWall = trackMat(new THREE.MeshStandardMaterial({ color: wall, roughness: 0.87 }));
-    const height = floors * 1.85;
+    const height = buildingHeight(floors);
     const streetSide = x > 0 ? -1 : 1;
     box(width, height, blockDepth, x, 0.24 + height / 2, z, blockWall);
     box(width + 0.18, 0.15, blockDepth + 0.18, x, 0.24 + height, z, concrete);
-    box(0.75, 0.13, blockDepth * 0.84, x + streetSide * (width / 2 + 0.26), 1.88, z, awning);
-    box(0.09, 0.96, blockDepth * 0.60, x + streetSide * width / 2, 1.03, z, windowGlow);
+    box(0.75, 0.13, blockDepth * 0.84, x + streetSide * (width / 2 + 0.26), 2.75, z, awning);
+    box(0.09, 2.2, blockDepth * 0.60, x + streetSide * width / 2, 1.4, z, windowGlow);
     for (let floor = 1; floor < floors; floor++) {
       for (const dz of [-0.27, 0.27]) {
-        box(0.09, 0.85, blockDepth * 0.31,
-          x + streetSide * width / 2, 1.10 + floor * 1.85, z + dz * blockDepth, windows);
+        box(0.09, WINDOW_HEIGHT, WINDOW_WIDTH,
+          x + streetSide * width / 2, 0.24 + buildingHeight(floor) + FLOOR_HEIGHT * 0.5, z + dz * blockDepth, windows);
       }
     }
   }
@@ -112,8 +113,9 @@ export function buildEastSeaPark(
     emissiveIntensity: 0.24,
   }));
   for (const { x, z, width, depth: towerDepth, floors, glass, bays, balcony, isAvenueTower, featureLobby } of [...plazaTowers, ...hotelTowers]) {
-    const floorHeight = isAvenueTower ? 1.45 : 2.9;
-    const height = floors * floorHeight;
+    // Floor 0 is the taller storefront/lobby floor; floorBottom(f) is the slab level under floor f.
+    const floorBottom = (f: number) => (f === 0 ? 0 : buildingHeight(f));
+    const height = buildingHeight(floors);
     const baseY = 0.24;
     const glazing = trackMat(new THREE.MeshStandardMaterial({
       color: glass,
@@ -124,13 +126,13 @@ export function buildEastSeaPark(
     }));
     const topFloors = balcony > 0.3 ? 3 : 2;
     const setbackFloor = floors - topFloors;
-    const shaftHeight = setbackFloor * floorHeight;
+    const shaftHeight = buildingHeight(setbackFloor);
     const crownScale = balcony > 0.3 ? 0.88 : 0.96;
     box(width, shaftHeight, towerDepth, x, baseY + shaftHeight / 2, z, concrete);
     box(width * crownScale, height - shaftHeight, towerDepth * crownScale,
       x, baseY + (height + shaftHeight) / 2, z, concrete);
     box(width + 1.9, 0.28, towerDepth + 1.8, x, baseY + 0.14, z, stone);
-    box(width + 1.6, floorHeight * 2, towerDepth + 1.4, x, baseY + floorHeight, z, glazing);
+    box(width + 1.6, floorBottom(2), towerDepth + 1.4, x, baseY + floorBottom(2) / 2, z, glazing);
     if (featureLobby) {
       const lobby = trackMat(new THREE.MeshStandardMaterial({
         color: '#b58e58', emissive: '#8c5b2c', emissiveIntensity: 0.55, roughness: 0.34,
@@ -142,10 +144,10 @@ export function buildEastSeaPark(
     }
 
     for (const offset of [-0.42, -0.14, 0.14, 0.42]) {
-      box(0.29, floorHeight * 2, towerDepth + 1.54,
-        x + width * offset, baseY + floorHeight, z, concrete);
+      box(0.29, floorBottom(2), towerDepth + 1.54,
+        x + width * offset, baseY + floorBottom(2) / 2, z, concrete);
     }
-    box(width + 1.65, 0.23, towerDepth + 1.5, x, baseY + 2 * floorHeight, z, concrete);
+    box(width + 1.65, 0.23, towerDepth + 1.5, x, baseY + floorBottom(2), z, concrete);
     box(width * 0.67, 1.1, towerDepth * 0.76, x, baseY + height + 0.55, z, concrete);
     const slabGeometry = trackGeo(new THREE.BoxGeometry(width + 2 * balcony, 0.24, towerDepth + 2 * balcony));
     const slabs = new THREE.InstancedMesh(slabGeometry, concrete, floors);
@@ -153,7 +155,7 @@ export function buildEastSeaPark(
     for (let floor = 0; floor < floors; floor++) {
       const scale = floor >= setbackFloor ? crownScale : 1;
       matrix.makeScale(scale, 1, scale);
-      matrix.setPosition(x, baseY + (floor + 1) * floorHeight, z);
+      matrix.setPosition(x, baseY + floorBottom(floor + 1), z);
       slabs.setMatrixAt(floor, matrix);
     }
     slabs.instanceMatrix.needsUpdate = true;
@@ -179,14 +181,14 @@ export function buildEastSeaPark(
         for (let bay = 0; bay < columns; bay++) {
           const scale = floor >= setbackFloor ? crownScale : 1;
           const along = ((bay + 0.5) * bayWidth - span / 2) * scale;
-          const y = baseY + (floor + 0.48) * floorHeight;
+          const y = baseY + floorBottom(floor) + 0.48 * FLOOR_HEIGHT;
           panel.position.set(
             x + (beachfrontFace ? along : sign * (width * scale / 2 + 0.025)),
             y,
             z + (beachfrontFace ? sign * (towerDepth * scale / 2 + 0.025) : along),
           );
           panel.rotation.y = beachfrontFace ? 0 : Math.PI / 2;
-          panel.scale.set(bayWidth * scale * (balcony > 0.3 ? 0.83 : 0.94), floorHeight * 0.79, 0.08);
+          panel.scale.set(bayWidth * scale * (balcony > 0.3 ? 0.83 : 0.94), FLOOR_HEIGHT * 0.79, 0.08);
           panel.updateMatrix();
           const brightness = hash2(bay + face * columns, floor, x + 100);
           tint.copy(glassColor).lerp(alternateGlass, brightness * 0.42);
