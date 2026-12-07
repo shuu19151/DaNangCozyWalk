@@ -5,12 +5,23 @@
 export type PlacementLayer = 'frontage' | 'midground' | 'tower' | 'far';
 export type ReservedKind = 'road' | 'sidewalk' | 'fence' | 'plaza';
 
+/** Oriented rect: centre, half extents along local X/Z, yaw (three.js rotation.y). */
+export interface Obb {
+  x: number;
+  z: number;
+  hw: number;
+  hd: number;
+  rotY: number;
+}
+
 interface Box {
   id: string;
   minX: number;
   maxX: number;
   minZ: number;
   maxZ: number;
+  /** Present for yawed entries; the AABB above is only the fast pre-check. */
+  obb?: Obb;
 }
 export interface Footprint extends Box {
   layer: PlacementLayer;
@@ -45,6 +56,7 @@ export function footprintOf(r: OrientedRect): Footprint {
   const s = Math.abs(Math.sin(r.rotY ?? 0));
   const hx = (c * r.w + s * r.d) / 2;
   const hz = (s * r.w + c * r.d) / 2;
+  const rotY = r.rotY ?? 0;
   return {
     id: r.id,
     layer: r.layer,
@@ -53,15 +65,40 @@ export function footprintOf(r: OrientedRect): Footprint {
     maxX: r.x + hx,
     minZ: r.z - hz,
     maxZ: r.z + hz,
+    obb: Math.abs(rotY) > 1e-6 ? { x: r.x, z: r.z, hw: r.w / 2, hd: r.d / 2, rotY } : undefined,
   };
+}
+
+function obbOf(b: Box): Obb {
+  return b.obb ?? { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2, hw: (b.maxX - b.minX) / 2, hd: (b.maxZ - b.minZ) / 2, rotY: 0 };
+}
+
+/** Separating-axis test on two oriented rects, each grown by its margin. Touching is not overlap. */
+function obbHits(a: Obb, ma: number, b: Obb, mb: number): boolean {
+  const axes: Array<[number, number]> = [];
+  for (const o of [a, b]) {
+    axes.push([Math.cos(o.rotY), -Math.sin(o.rotY)], [Math.sin(o.rotY), Math.cos(o.rotY)]);
+  }
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  for (const [ux, uz] of axes) {
+    const radius = (o: Obb, m: number) => {
+      const lx = Math.cos(o.rotY);
+      const lz = -Math.sin(o.rotY);
+      return (o.hw + m) * Math.abs(lx * ux + lz * uz) + (o.hd + m) * Math.abs(lz * ux - lx * uz);
+    };
+    if (Math.abs(dx * ux + dz * uz) >= radius(a, ma) + radius(b, mb)) return false;
+  }
+  return true;
 }
 
 /** Strict overlap: boxes that merely touch do not overlap. */
 function hits(a: Box, ma: number, b: Box, mb: number): boolean {
-  return (
+  const aabb =
     a.minX - ma < b.maxX + mb && b.minX - mb < a.maxX + ma &&
-    a.minZ - ma < b.maxZ + mb && b.minZ - mb < a.maxZ + ma
-  );
+    a.minZ - ma < b.maxZ + mb && b.minZ - mb < a.maxZ + ma;
+  if (!aabb || (!a.obb && !b.obb)) return aabb;
+  return obbHits(obbOf(a), ma, obbOf(b), mb);
 }
 
 const CELL = 16; // spatial-hash cell size; far layers register hundreds of tube-houses
@@ -191,29 +228,32 @@ export function reserveArea(id: string, kind: ReservedKind, x: number, z: number
   placement.reserve({ id, kind, minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
 }
 
+/** Reserve a yawed rect (centre/size, three.js rotation.y) as a road, sidewalk, fence or plaza. */
+export function reserveOriented(id: string, kind: ReservedKind, x: number, z: number, w: number, d: number, rotY: number) {
+  const f = footprintOf({ id, layer: 'frontage', x, z, w, d, rotY });
+  placement.reserve({ id, kind, minX: f.minX, maxX: f.maxX, minZ: f.minZ, maxZ: f.maxZ, obb: f.obb });
+}
+
 /**
  * Reserve a strip that follows a curve in z: for x in [x0, x1], covers z in [zA, zB] shifted by curveZ(x).
- * Sampled every `step` metres into AABB segments (each spans the curve's min/max over its slice).
+ * Sampled every `step` metres into yawed slices that follow the curve tangent.
  */
 export function reserveCurvedStrip(
   id: string, kind: ReservedKind, x0: number, x1: number, step: number, zA: number, zB: number,
   curveZ: (x: number) => number,
 ) {
   const n = Math.max(1, Math.ceil((x1 - x0) / step));
+  const thickness = Math.abs(zB - zA);
+  const midZ = (zA + zB) / 2;
   for (let i = 0; i < n; i++) {
     const a = x0 + ((x1 - x0) * i) / n;
     const b = x0 + ((x1 - x0) * (i + 1)) / n;
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (let k = 0; k <= 4; k++) {
-      const c = curveZ(a + ((b - a) * k) / 4);
-      lo = Math.min(lo, c);
-      hi = Math.max(hi, c);
-    }
-    placement.reserve({
-      id: `${id}-${i}`, kind, minX: a, maxX: b,
-      minZ: Math.min(zA, zB) + lo, maxZ: Math.max(zA, zB) + hi,
-    });
+    const za = curveZ(a);
+    const zb = curveZ(b);
+    const theta = Math.atan2(zb - za, b - a);
+    // 5% extra length so neighbouring slices overlap instead of leaving gaps at bends
+    reserveOriented(`${id}-${i}`, kind, (a + b) / 2, midZ + (za + zb) / 2, Math.hypot(b - a, zb - za) * 1.05,
+      thickness * Math.cos(theta), -theta);
   }
 }
 

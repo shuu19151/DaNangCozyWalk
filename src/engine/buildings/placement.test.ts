@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PlacementRegistry, footprintOf, placement, reserveCurvedStrip, type OrientedRect } from './placement';
+import { PlacementRegistry, footprintOf, placement, reserveCurvedStrip, reserveOriented, type OrientedRect } from './placement';
 
 const rect = (id: string, x: number, z: number, w = 4, d = 4, extra: Partial<OrientedRect> = {}) =>
   footprintOf({ id, layer: 'frontage', x, z, w, d, ...extra });
@@ -61,5 +61,32 @@ test('curved strip reservation follows the curve and blocks only on the road', (
   assert.equal(at(90, -25 + curve(90)), 1); // on the bent road
   assert.equal(at(90, -25), 0); // road has curved away from the straight line
   assert.equal(at(0, -38), 0); // landside setback is clear
+  placement.reset();
+});
+
+test('yawed entries use an oriented test; their AABB is only a pre-check', () => {
+  const r = new PlacementRegistry();
+  // 10 x 1 bar running along the x = z diagonal (local X points to (+x, +z) for rotY = -45°)
+  r.add(footprintOf({ id: 'bar', layer: 'frontage', x: 0, z: 0, w: 10, d: 1, rotY: -Math.PI / 4 }));
+  const square = (id: string, x: number, z: number) => footprintOf({ id, layer: 'frontage', x, z, w: 2, d: 2 });
+  assert.equal(r.conflictsOf(square('off-diagonal', 4, -4)).length, 0); // inside the bar's AABB corner, clear of the bar
+  assert.equal(r.conflictsOf(square('on-diagonal', 3, 3)).length, 1);
+});
+
+test('oriented test honours margins and two yawed rects', () => {
+  const r = new PlacementRegistry();
+  r.add(footprintOf({ id: 'a', layer: 'frontage', x: 0, z: 0, w: 6, d: 2, rotY: Math.PI / 6, margin: 1 }));
+  const near = footprintOf({ id: 'b', layer: 'frontage', x: 0, z: 3.4, w: 6, d: 2, rotY: Math.PI / 6 });
+  const far = footprintOf({ id: 'c', layer: 'frontage', x: 0, z: 5, w: 6, d: 2, rotY: Math.PI / 6 });
+  assert.equal(r.conflictsOf(near).length, 1);
+  assert.equal(r.conflictsOf(far).length, 0);
+});
+
+test('reserved oriented strips block only along their yaw', () => {
+  placement.reset();
+  reserveOriented('diag', 'road', 0, 0, 20, 4, -Math.PI / 4);
+  const at = (x: number, z: number) => placement.conflictsOf(footprintOf({ id: 't', layer: 'frontage', x, z, w: 2, d: 2 })).length;
+  assert.equal(at(5, 5), 1);
+  assert.equal(at(5, -5), 0);
   placement.reset();
 });

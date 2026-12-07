@@ -1132,7 +1132,7 @@ export function buildCityBoulevard(
     // Taller spaced towers (15-24 floors) farther down with generous gaps between them
     { x: -30, z: -156, w: 12, d: 12, cols: 5, rows: 12, wall: '#cfd9e0', glass: '#587d96', beacon: true, seed: 303 },
     { x: 69, z: -160, w: 13, d: 12, cols: 6, rows: 13, wall: '#d6dee3', glass: '#527791', beacon: true, seed: 304 },
-    { x: -14, z: -169, w: 13, d: 13, cols: 6, rows: 15, wall: '#c7d5e0', glass: '#6489a3', beacon: true, seed: 305 },
+    { x: 42, z: -170, w: 13, d: 13, cols: 6, rows: 15, wall: '#c7d5e0', glass: '#6489a3', beacon: true, seed: 305 },
     { x: 111, z: -169, w: 14, d: 13, cols: 6, rows: 16, wall: '#c5d3de', glass: '#5e839e', beacon: true, seed: 306 },
   ];
 

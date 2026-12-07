@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { reserveOriented } from './buildings/placement';
 import {
   AVENUE_JUNCTION_DISTANCE,
   AVENUE_ROUTE_LENGTH,
@@ -71,6 +72,21 @@ export function buildInlandAvenue(
   const swW = AVENUE_SIDEWALK_WIDTH;
   const startDist = AVENUE_START_Z - (AVENUE_SECOND_JUNCTION_Z - 6.5);
   const steps = 28;
+
+  // Reserve the road and sidewalks along the (bent) centreline in 4 m yawed slices
+  const sliceLen = 4;
+  const sidewalkEnd = AVENUE_JUNCTION_DISTANCE - NGO_QUYEN_CROSSWALK_DISTANCE;
+  for (let dist = startDist, i = 0; dist < AVENUE_ROUTE_LENGTH; dist += sliceLen, i++) {
+    const mid = Math.min(dist + sliceLen / 2, AVENUE_ROUTE_LENGTH);
+    const c = avenueFrameAt(mid, 0);
+    // Frame offset direction is (cos h, sin h): local X of the slice, so rotY = -heading.
+    reserveOriented(`inland-avenue-road-${i}`, 'road', c.x, c.z, halfW * 2, sliceLen * 1.05, -c.heading);
+    if (mid > sidewalkEnd) continue;
+    for (const side of [-1, 1]) {
+      const sw = avenueFrameAt(mid, side * (halfW + swW / 2));
+      reserveOriented(`inland-avenue-sidewalk-${side < 0 ? 'L' : 'R'}-${i}`, 'sidewalk', sw.x, sw.z, swW, sliceLen * 1.05, -c.heading);
+    }
+  }
 
   const roadMesh = new THREE.Mesh(
     trackGeo(buildRibbon(startDist, AVENUE_ROUTE_LENGTH, steps, -halfW, halfW, 0.34, 6.5)),
