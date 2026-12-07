@@ -41,7 +41,7 @@ export const mapLandmarks: MapLandmark[] = [
   {
     id: 'east-sea-park',
     name: 'Công viên Biển Đông',
-    description: 'Quảng trường lát đá hồng với tượng chim biển, ngay trước đại lộ Phạm Văn Đồng.',
+    description: 'Quảng trường lát đá hồng với tượng Mẹ Âu Cơ, ngay trước đại lộ Phạm Văn Đồng.',
     icon: 'park',
     worldX: 0,
     worldZ: -10,

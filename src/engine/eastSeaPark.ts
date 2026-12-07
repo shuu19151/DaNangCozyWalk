@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import type { ColliderAABB, RegionBounds } from '../types/game';
 import { hash2 } from './math';
@@ -18,7 +19,6 @@ export function buildEastSeaPark(
   const depth = beachEdge - rearZ;
   const centerZ = (beachEdge + rearZ) / 2;
   const stone = trackMat(new THREE.MeshStandardMaterial({ color: '#efcfac', roughness: 0.9 }));
-  const plinth = trackMat(new THREE.MeshStandardMaterial({ color: '#495562', roughness: 0.8 }));
   const concrete = trackMat(new THREE.MeshStandardMaterial({ color: '#c1bcac', roughness: 0.78 }));
   const paving = trackMat(new THREE.MeshStandardMaterial({
     map: textures.plazaStone,
@@ -33,8 +33,10 @@ export function buildEastSeaPark(
     return mesh;
   }
 
+  const pavingY = 0.246;
+  const pavingThickness = 0.016;
   box(halfWidth * 2, 0.06, depth, 0, 0.216, centerZ, stone);
-  box(halfWidth * 2 - 1.1, 0.016, depth - 1.1, 0, 0.246, centerZ, paving);
+  box(halfWidth * 2 - 1.1, pavingThickness, depth - 1.1, 0, pavingY, centerZ, paving);
   for (const x of [-7.2, 7.2]) {
     box(0.11, 0.015, depth - 1.1, x, 0.251, centerZ, stone);
   }
@@ -65,29 +67,45 @@ export function buildEastSeaPark(
     });
   }
 
-  // Low stone platform and a stylized seabird monument on the avenue axis.
+  // Mẹ Âu Cơ, with the egg facing the beach side of the square.
   const monumentZ = -13;
-  box(5.2, 0.13, 2.8, 0, 0.305, monumentZ, stone);
-  box(4.2, 0.12, 2.1, 0, 0.43, monumentZ, stone);
-  box(3, 0.46, 1.38, 0, 0.70, monumentZ, plinth);
-  const wings = new THREE.Shape();
-  wings.moveTo(-1.36, 2.05);
-  wings.lineTo(-0.38, 1.48);
-  wings.lineTo(0, 1.67);
-  wings.lineTo(0.43, 1.49);
-  wings.lineTo(1.33, 2.18);
-  wings.lineTo(1.04, 1.42);
-  wings.lineTo(0.2, 0.83);
-  wings.lineTo(-0.17, 0.83);
-  wings.lineTo(-1.04, 1.39);
-  wings.closePath();
-  const sculpture = new THREE.Mesh(trackGeo(new THREE.ExtrudeGeometry(wings, {
-    depth: 0.26,
-    bevelEnabled: false,
-  })), stone);
-  sculpture.position.set(0, 0.10, monumentZ - 0.13);
-  sculpture.castShadow = true;
+  const plinthWidth = 4.8;
+  const plinthDepth = 2.8;
+  const plinthHeight = 1.55;
+  const pavingTop = pavingY + pavingThickness / 2;
+  const granite = trackMat(new THREE.MeshStandardMaterial({ color: '#232326', roughness: 0.42 }));
+  const whiteStone = trackMat(new THREE.MeshStandardMaterial({ color: '#efede5', roughness: 0.78 }));
+  const plinth = box(plinthWidth, plinthHeight, plinthDepth, 0, pavingTop + plinthHeight / 2, monumentZ, granite);
+  plinth.castShadow = true;
+
+  const sculpture = new THREE.Group();
+  sculpture.position.set(0, pavingTop + plinthHeight, monumentZ);
   root.add(sculpture);
+
+  function addStonePart(geometry: THREE.BufferGeometry, x: number, y: number, z: number) {
+    const mesh = new THREE.Mesh(geometry, whiteStone);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    sculpture.add(mesh);
+    return mesh;
+  }
+
+  const sphere = trackGeo(new THREE.SphereGeometry(1, 24, 16));
+  function ellipsoid(x: number, y: number, z: number, rx: number, ry: number, rz: number) {
+    const mesh = addStonePart(sphere, x, y, z);
+    mesh.scale.set(rx, ry, rz);
+    return mesh;
+  }
+
+  addStonePart(trackGeo(new RoundedBoxGeometry(1.62, 1.56, 1.35, 3, 0.45)), -1.05, 0.67, -0.29);
+  addStonePart(trackGeo(new RoundedBoxGeometry(0.29, 0.49, 0.32, 3, 0.11)), -1.16, 1.56, -0.42);
+  ellipsoid(-1.22, 1.88, -0.43, 0.29, 0.17, 0.22).rotation.z = -0.16;
+  ellipsoid(-1.27, 1.03, 0.24, 0.50, 0.46, 0.41);
+  ellipsoid(-0.53, 1.06, 0.20, 0.39, 0.38, 0.34);
+
+  addStonePart(trackGeo(new RoundedBoxGeometry(1.42, 1.93, 1.43, 4, 0.43)), 1.01, 0.82, -0.12);
+  ellipsoid(-0.15, 0.56, 0.49, 0.90, 0.59, 0.68).rotation.z = 0.22;
 
   const awning = trackMat(new THREE.MeshStandardMaterial({ color: '#397f7b', roughness: 0.82 }));
   const windows = trackMat(new THREE.MeshStandardMaterial({ color: '#425966', roughness: 0.67 }));
@@ -211,9 +229,9 @@ export function buildEastSeaPark(
   return [...gardens, {
     id: 'east-sea-park-monument',
     tag: 'prop',
-    minX: -2.6,
-    maxX: 2.6,
-    minZ: monumentZ - 1.4,
-    maxZ: monumentZ + 1.4,
+    minX: -plinthWidth / 2,
+    maxX: plinthWidth / 2,
+    minZ: monumentZ - plinthDepth / 2,
+    maxZ: monumentZ + plinthDepth / 2,
   }];
 }
