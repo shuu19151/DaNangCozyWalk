@@ -1,3 +1,4 @@
+import { getStaticBoxSourceBounds } from '../engine/mergeStatic';
 import * as THREE from 'three';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import {
@@ -89,6 +90,13 @@ const MAP_PALETTE = {
   defaultLand: 0xd6c7a1,
 } as const;
 
+function isObscuringMap(box: THREE.Box3): boolean {
+  const width = box.max.x - box.min.x;
+  const height = box.max.y - box.min.y;
+  const depth = box.max.z - box.min.z;
+  return box.min.y > 26 || (Math.min(width, depth) < 0.35 && height > 3.5);
+}
+
 function classifyMeshColor(
   mesh: THREE.Mesh,
   worldBox: THREE.Box3,
@@ -179,6 +187,7 @@ function captureOrthographicPass(
   ortho.updateMatrixWorld(true);
 
   const flatMaterials = new Map<number, THREE.MeshBasicMaterial>();
+  const hiddenBoxMaterial = new THREE.MeshBasicMaterial({ visible: false });
   const getFlatMat = (hex: number) => {
     let m = flatMaterials.get(hex);
     if (!m) {
@@ -217,11 +226,17 @@ function captureOrthographicPass(
           obj.visible = false;
           return;
         }
+        const sourceBounds = getStaticBoxSourceBounds(geo);
+        if (sourceBounds) {
+          savedMaterials.push({ mesh: obj, material: obj.material });
+          obj.material = sourceBounds.map((bounds) => {
+            tmpBox.copy(bounds).applyMatrix4(obj.matrixWorld);
+            return isObscuringMap(tmpBox) ? hiddenBoxMaterial : getFlatMat(classifyMeshColor(obj, tmpBox, shoreZ));
+          });
+          return;
+        }
         tmpBox.setFromObject(obj);
-        const sizeX = tmpBox.max.x - tmpBox.min.x;
-        const sizeY = tmpBox.max.y - tmpBox.min.y;
-        const sizeZ = tmpBox.max.z - tmpBox.min.z;
-        if (tmpBox.min.y > 26 || (Math.min(sizeX, sizeZ) < 0.35 && sizeY > 3.5)) {
+        if (isObscuringMap(tmpBox)) {
           savedVisibility.push({ obj, visible: obj.visible });
           obj.visible = false;
           return;
@@ -279,6 +294,7 @@ function captureOrthographicPass(
     renderer.autoClear = prevAutoClear;
     renderer.setClearColor(prevClearColor, prevClearAlpha);
     renderTarget.dispose();
+    hiddenBoxMaterial.dispose();
     flatMaterials.forEach((m) => m.dispose());
   }
 }

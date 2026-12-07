@@ -1,3 +1,4 @@
+import { createStaticBoxBatch } from './mergeStatic';
 import { createPalmKit } from './street/palm';
 import { buildCrosswalkMarks, type CrosswalkMark } from './street/crosswalk';
 import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
@@ -308,23 +309,7 @@ export function buildCityBoulevard(
     return mesh;
   }
 
-  function addBox(
-    w: number,
-    h: number,
-    d: number,
-    x: number,
-    y: number,
-    z: number,
-    mat: THREE.Material,
-    castShadow = false,
-  ) {
-    const m = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), mat);
-    m.position.set(x, y, z);
-    m.castShadow = castShadow;
-    m.receiveShadow = true;
-    blvdGroup.add(m);
-    return m;
-  }
+  const { add: addBox, flush: flushStaticBoxes } = createStaticBoxBatch(blvdGroup, trackGeo);
 
   // ============================================================================
   // 1. GRAND BOULEVARD ASPHALT & SECOND INTERSECTION (straight to horizon)
@@ -1139,6 +1124,8 @@ export function buildCityBoulevard(
       aviationBeacons.push(b);
     }
   }
+
+  flushStaticBoxes();
 
   // Far end of the avenue: dim warm city glow at night + dark mountain silhouette
   const horizonGlowMat = trackMat(
