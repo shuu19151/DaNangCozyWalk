@@ -19,7 +19,10 @@ import {
   type ProceduralTextureSet,
 } from './textures';
 import { buildDistantSkylineRig } from './skyline';
-import { buildCoastalTownRig, type CoastalLayout } from './coastalTown';
+import { buildCoastalTownRig, registerCoastalFootprints, type CoastalLayout } from './coastalTown';
+import { registerEastSeaParkFootprints } from './eastSeaPark';
+import { buildTubeHouseRig, planAvenueTubeHouses } from './buildings/tubeHouse';
+import type { OcclusionUniforms } from './shaders';
 import { buildFarHorizonRig } from './farHorizon';
 import {
   VehicleAssetLibrary,
@@ -464,7 +467,11 @@ export function buildCoastalSceneryRig(
   bounds: RegionBounds,
   textures: ProceduralTextureSet,
   layout: CoastalLayout,
+  occlusionUniforms: OcclusionUniforms,
 ): CoastalSceneryRig {
+  // Footprints of the hard-coded layers go in first so the lot placement and far houses can avoid them.
+  registerCoastalFootprints(layout);
+  registerEastSeaParkFootprints(getBayCurveOffsetZ);
   const group = new THREE.Group();
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -490,8 +497,7 @@ export function buildCoastalSceneryRig(
   // ==========================================================================
   // 2. ĐÀ NẴNG DISTANT CITY SKYLINE (Delegated to skyline.ts)
   // ==========================================================================
-  const distantSkyline = buildDistantSkylineRig(getBayCurveOffsetZ);
-  group.add(distantSkyline.group);
+  let distantSkyline!: ReturnType<typeof buildDistantSkylineRig>; // built after the mid-ground lots (see below)
 
   // ==========================================================================
   // 3. VÕ NGUYÊN GIÁP COASTAL ROAD, SIDEWALKS, PALM MEDIAN, LAMPS & TRAFFIC
@@ -629,6 +635,11 @@ export function buildCoastalSceneryRig(
     trackMat,
   );
 
+  // Mid-ground tube-houses fill the avenue lots the near field left free; far houses then avoid them too.
+  const tubeHouses = buildTubeHouseRig(planAvenueTubeHouses(), occlusionUniforms, trackGeo, trackMat);
+  group.add(tubeHouses.group);
+  distantSkyline = buildDistantSkylineRig(getBayCurveOffsetZ);
+  group.add(distantSkyline.group);
   farHorizon = buildFarHorizonRig(getBayCurveOffsetZ, textures);
   group.add(farHorizon.group);
 
@@ -847,6 +858,7 @@ export function buildCoastalSceneryRig(
 
       // Update 360° far terrain & horizon ring (Sơn Trà, tube-house city, Hàn river, Bà Nà, Ngũ Hành Sơn)
       farHorizon.update(dt, elapsed, cameraYaw, quality, sample, horizonColor, duskFactor);
+      tubeHouses.update(nightFactor, duskFactor, horizonColor, quality);
 
       // Update distant hazy skyline & coastal beachfront town
       distantSkyline.update(elapsed, quality, sample, horizonColor, duskFactor);
@@ -934,8 +946,9 @@ export function buildCoastalSceneryRig(
       );
     },
     dispose: () => {
-      group.remove(farHorizon.group, distantSkyline.group, coastalTown.group, ambientPeople.group, vehicleGroup);
+      group.remove(tubeHouses.group, farHorizon.group, distantSkyline.group, coastalTown.group, ambientPeople.group, vehicleGroup);
       boulevard.dispose();
+      tubeHouses.dispose();
       farHorizon.dispose();
       distantSkyline.dispose();
       coastalTown.dispose();

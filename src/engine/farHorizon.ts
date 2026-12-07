@@ -642,7 +642,7 @@ function getUrbanGridGroundTexture(): THREE.CanvasTexture {
 }
 
 /** Compact pixel facade atlas (4 Vietnamese nhà ống palettes) for instanced tube-houses. */
-function getTubeHouseAtlas(kind: 'day' | 'night'): THREE.CanvasTexture {
+export function getTubeHouseAtlas(kind: 'day' | 'night'): THREE.CanvasTexture {
   const key = `nha-ong-atlas-${kind}-v1`;
   const existing = horizonTexCache.get(key);
   if (existing) return existing;
@@ -740,7 +740,7 @@ function applyRidgeRimShader(
   mat.customProgramCacheKey = () => cacheKey;
 }
 
-function applyTubeHouseShader(
+export function applyTubeHouseShader(
   mat: THREE.MeshStandardMaterial,
   dayTex: THREE.Texture,
   nightTex: THREE.Texture,

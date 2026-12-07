@@ -13,6 +13,13 @@ import {
   type ProceduralTextureSet,
 } from './textures';
 
+/** Register every promenade-road building footprint (called early so later layers can avoid them). */
+export function registerCoastalFootprints(layout: CoastalLayout) {
+  for (const b of layout.buildings) {
+    registerBuilding({ id: `coastal-${b.side}-${b.variant}-${b.x.toFixed(1)}`, layer: 'frontage', x: b.x, z: b.z, w: b.width, d: b.depth, rotY: b.rotY });
+  }
+}
+
 const SIDE_STREET_HALF_WIDTH = 3.1; // matches the 6.2-wide asphalt in cityBoulevard
 
 export type ShopHouseVariant =
@@ -889,7 +896,6 @@ export function buildCoastalTownRig(
 
   // 1. Build Vietnamese shop-houses & sidewalk modules into per-chunk merged buckets
   for (const b of layout.buildings) {
-    registerBuilding({ id: `coastal-${b.side}-${b.variant}-${b.x.toFixed(1)}`, layer: 'frontage', x: b.x, z: b.z, w: b.width, d: b.depth, rotY: b.rotY });
     const bucket = chunkBuckets[b.chunkIndex];
     const wTarget = b.lowQualityKeep ? bucket.walls : bucket.extraWalls;
     const tTarget = b.lowQualityKeep ? bucket.trims : bucket.extraTrims;

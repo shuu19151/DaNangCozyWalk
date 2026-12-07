@@ -136,7 +136,7 @@ export function buildRegionWorld(
   root.add(seaAndSky.group);
 
   const layout = generateCoastalLayout(getBayCurveOffsetZ, getBayCurveSlope, region.bounds);
-  const coastalScenery = buildCoastalSceneryRig(region.bounds, textures, layout);
+  const coastalScenery = buildCoastalSceneryRig(region.bounds, textures, layout, occlusionUniforms);
   root.add(coastalScenery.group);
   colliders.push(...coastalScenery.colliders);
   colliders.push(...getCoastalLayoutColliders(layout, region.bounds));

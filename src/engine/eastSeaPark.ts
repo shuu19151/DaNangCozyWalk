@@ -8,6 +8,37 @@ import { hash2 } from './math';
 import { roadSignTexture } from './street/signs';
 import type { ProceduralTextureSet } from './textures';
 
+/** Avenue towers and coastal hotels of the park; shared by the builder and the early footprint registration. */
+export function eastSeaParkTowers(curveOffset: (x: number) => number) {
+  const hotelTowers = EAST_SEA_PARK.coastalHotels.map((hotel) => ({
+    ...hotel,
+    z: curveOffset(hotel.x) - hotel.setback,
+    isAvenueTower: false,
+    featureLobby: false,
+  }));
+  const plazaTowers = EAST_SEA_PARK.towers.map((tower, index) => ({
+    ...tower,
+    x: index === 0 ? -46 : tower.x,
+    z: index === 0 ? tower.z - 12 : tower.z,
+    floors: index === 0 ? 15 : tower.floors,
+    featureLobby: index === 0,
+    bays: tower.width < 17 ? 5 : 7,
+    balcony: tower.width < 17 ? 0.16 : 0.46,
+    isAvenueTower: true,
+  }));
+  return [...plazaTowers, ...hotelTowers];
+}
+
+const towerFootprintId = (t: { isAvenueTower: boolean; x: number; z: number }) =>
+  `esp-${t.isAvenueTower ? 'tower' : 'hotel'}-${t.x}-${Math.round(t.z)}`;
+
+/** Register tower footprints before anything that places buildings around them (mid-ground lots, far houses). */
+export function registerEastSeaParkFootprints(curveOffset: (x: number) => number) {
+  for (const t of eastSeaParkTowers(curveOffset)) {
+    registerBuilding({ id: towerFootprintId(t), layer: 'tower', x: t.x, z: t.z, w: t.width + 1.9, d: t.depth + 1.8 });
+  }
+}
+
 export function buildEastSeaPark(
   root: THREE.Group,
   bounds: RegionBounds,
@@ -17,7 +48,7 @@ export function buildEastSeaPark(
   trackGeo: (geometry: THREE.BufferGeometry) => THREE.BufferGeometry,
   trackMat: (material: THREE.MeshStandardMaterial) => THREE.Material,
 ): ColliderAABB[] {
-  const { halfWidth, rearZ, towers } = EAST_SEA_PARK;
+  const { halfWidth, rearZ } = EAST_SEA_PARK;
   const beachEdge = bounds.promenadeZEnd;
   const depth = beachEdge - rearZ;
   const centerZ = (beachEdge + rearZ) / 2;
@@ -92,22 +123,6 @@ export function buildEastSeaPark(
     }
   }
 
-  const hotelTowers = EAST_SEA_PARK.coastalHotels.map((hotel) => ({
-    ...hotel,
-    z: curveOffset(hotel.x) - hotel.setback,
-    isAvenueTower: false,
-    featureLobby: false,
-  }));
-  const plazaTowers = towers.map((tower, index) => ({
-    ...tower,
-    x: index === 0 ? -46 : tower.x,
-    z: index === 0 ? tower.z - 12 : tower.z,
-    floors: index === 0 ? 15 : tower.floors,
-    featureLobby: index === 0,
-    bays: tower.width < 17 ? 5 : 7,
-    balcony: tower.width < 17 ? 0.16 : 0.46,
-    isAvenueTower: true,
-  }));
   const panelGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
   const panelMaterial = trackMat(new THREE.MeshStandardMaterial({
     roughness: 0.42,
@@ -115,8 +130,7 @@ export function buildEastSeaPark(
     emissive: '#294252',
     emissiveIntensity: 0.24,
   }));
-  for (const { x, z, width, depth: towerDepth, floors, glass, bays, balcony, isAvenueTower, featureLobby } of [...plazaTowers, ...hotelTowers]) {
-    registerBuilding({ id: `esp-${isAvenueTower ? 'tower' : 'hotel'}-${x}-${Math.round(z)}`, layer: 'tower', x, z, w: width + 1.9, d: towerDepth + 1.8 });
+  for (const { x, z, width, depth: towerDepth, floors, glass, bays, balcony, isAvenueTower, featureLobby } of eastSeaParkTowers(curveOffset)) {
     // Floor 0 is the taller storefront/lobby floor; floorBottom(f) is the slab level under floor f.
     const floorBottom = (f: number) => (f === 0 ? 0 : buildingHeight(f));
     const height = buildingHeight(floors);

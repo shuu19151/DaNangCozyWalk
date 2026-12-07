@@ -1,5 +1,5 @@
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
-import { registerBuilding } from './buildings/placement';
+import { footprintOf, placement } from './buildings/placement';
 import { FAR_FLOOR_HEIGHT } from './buildings/scale';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -352,7 +352,8 @@ export function buildDistantSkylineRig(
   const beacons: Array<{ x: number; y: number; z: number; phase: number; lowKeep: boolean }> = [];
 
   specs.forEach((s, idx) => {
-    registerBuilding({ id: `skyline-${idx}`, layer: 'far', x: s.x, z: s.z, w: s.w, d: s.d });
+    // Built after the near field and mid-ground lots: skip towers that would stand on them.
+    if (!placement.tryPlace(footprintOf({ id: `skyline-${idx}`, layer: 'far', x: s.x, z: s.z, w: s.w, d: s.d }))) return;
     if (s.tier === 'stepped') {
       const lowerH = s.h * 0.68;
       const upperH = s.h * 0.34;
