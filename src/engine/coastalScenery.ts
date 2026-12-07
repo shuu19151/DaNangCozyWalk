@@ -1,3 +1,4 @@
+import { createPalmKit } from './street/palm';
 import { buildCoastalCrosswalks } from './street/crosswalk';
 import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
 import { getVergeTexture } from './streetscape';
@@ -8,7 +9,6 @@ import { buildCityBoulevard, mapAsphaltUVs } from './cityBoulevard';
 import { createBusShelterKit } from './street/busShelter';
 import { AVENUE_COAST_CROSSING_HALF_WIDTH, AVENUE_COAST_CROSSING_X, EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { QualityLevel, RegionBounds } from '../types/game';
 import { computeDuskFactor, hash2, type DayCycleSample } from './math';
 import {
@@ -681,33 +681,6 @@ export function buildCoastalSceneryRig(
   buildCoastalCrosswalks(group, crossings, trackGeo, trackMat);
 
   // Long double row of coconut palms along the green median
-  const medTrunkParts: THREE.BufferGeometry[] = [];
-  for (let s = 0; s < 5; s++) {
-    const seg = new THREE.CylinderGeometry(0.18 - s * 0.02, 0.2 - s * 0.02, 0.82, 6);
-    seg.translate(Math.sin(s * 0.2) * 0.12, 0.4 + s * 0.76, 0);
-    medTrunkParts.push(seg);
-  }
-  const medTrunkGeo = trackGeo(mergeGeometries(medTrunkParts));
-  medTrunkParts.forEach((g) => g.dispose());
-  const medTrunkMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: textures.palmBark, roughness: 0.88 }),
-  );
-
-  const medFronds: THREE.BufferGeometry[] = [];
-  for (let f = 0; f < 6; f++) {
-    const fr = new THREE.ConeGeometry(0.4, 2.0, 4);
-    fr.scale(1, 1, 0.22);
-    fr.rotateX(Math.PI * 0.62);
-    fr.translate(0, 0.04, 0.95);
-    fr.rotateY((f / 6) * Math.PI * 2);
-    medFronds.push(fr);
-  }
-  const medCanopyGeo = trackGeo(mergeGeometries(medFronds));
-  medFronds.forEach((g) => g.dispose());
-  const medCanopyMat = trackMat(
-    new THREE.MeshStandardMaterial({ map: textures.palmLeaf, roughness: 0.74 }),
-  );
-
   const medPalmCoords: Array<[number, number, number]> = [];
   for (let px = -64; px <= 84; px += 7.4) {
     const cz = getBayCurveOffsetZ(px);
@@ -717,22 +690,9 @@ export function buildCoastalSceneryRig(
       medPalmCoords.push([offsetX, getBayCurveOffsetZ(offsetX) - 25.95, 1.04]);
     }
   }
-  const medTrunks = new THREE.InstancedMesh(medTrunkGeo, medTrunkMat, medPalmCoords.length);
-  const medCanopies = new THREE.InstancedMesh(medCanopyGeo, medCanopyMat, medPalmCoords.length);
-  medPalmCoords.forEach(([px, pz, sc], idx) => {
-    dummy.position.set(px, 0.3, pz);
-    dummy.rotation.set(0, idx * 1.1, 0);
-    dummy.scale.setScalar(sc);
-    dummy.updateMatrix();
-    medTrunks.setMatrixAt(idx, dummy.matrix);
-
-    dummy.position.set(px, 0.3 + 4.0 * sc, pz);
-    dummy.updateMatrix();
-    medCanopies.setMatrixAt(idx, dummy.matrix);
-  });
-  medTrunks.instanceMatrix.needsUpdate = true;
-  medCanopies.instanceMatrix.needsUpdate = true;
-  group.add(medTrunks, medCanopies);
+  createPalmKit(textures.palmBark, textures.palmLeaf, trackGeo, trackMat).build(
+    group, medPalmCoords.map(([x, z, scale], i) => ({ x, z, scale, ground: 0.3, yaw: i * 1.1, height: 4 })),
+  );
 
   // Coastal road street lamps + warm asphalt light pools at night
   const rLampCoords: Array<[number, number]> = [];

@@ -1,7 +1,7 @@
+import { createPalmKit } from './street/palm';
 import { buildCrosswalkMarks, type CrosswalkMark } from './street/crosswalk';
 import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   AVENUE_COAST_CROSSING_HALF_WIDTH, AVENUE_COAST_CROSSING_X, AVENUE_CORNER_OUTER_X,
   AVENUE_CORNER_RADIUS, AVENUE_FAR_SIDEWALK_BACK_Z, AVENUE_INLAND_CROSSING_HALF_WIDTH,
@@ -756,28 +756,7 @@ export function buildCityBoulevard(
   // ============================================================================
   // 3. INSTANCED PALMS, SHRUBS & PAIRED MEDIAN / SIDEWALK STREET LAMPS
   // ============================================================================
-  const trunkParts: THREE.BufferGeometry[] = [];
-  for (let s = 0; s < 4; s++) {
-    const seg = new THREE.CylinderGeometry(0.15 - s * 0.018, 0.17 - s * 0.018, 0.82, 6);
-    seg.translate(Math.sin(s * 0.25) * 0.08, 0.4 + s * 0.78, 0);
-    trunkParts.push(seg);
-  }
-  const palmTrunkGeo = trackGeo(mergeGeometries(trunkParts));
-  trunkParts.forEach((g) => g.dispose());
-  const palmTrunkMat = trackMat(new THREE.MeshStandardMaterial({ map: palmBark, roughness: 0.88 }));
-
-  const frondParts: THREE.BufferGeometry[] = [];
-  for (let f = 0; f < 6; f++) {
-    const fr = new THREE.ConeGeometry(0.36, 1.75, 4);
-    fr.scale(1, 1, 0.2);
-    fr.rotateX(Math.PI * 0.62);
-    fr.translate(0, 0.04, 0.85);
-    fr.rotateY((f / 6) * Math.PI * 2);
-    frondParts.push(fr);
-  }
-  const palmCanopyGeo = trackGeo(mergeGeometries(frondParts));
-  frondParts.forEach((g) => g.dispose());
-  const palmCanopyMat = trackMat(new THREE.MeshStandardMaterial({ map: palmLeaf, roughness: 0.76 }));
+  const palmKit = createPalmKit(palmBark, palmLeaf, trackGeo, trackMat);
 
   const palmCoords: Array<[number, number, number]> = [];
   const shrubCoords: Array<[number, number, number]> = [];
@@ -808,23 +787,14 @@ export function buildCityBoulevard(
     }
   }
 
-  const palmTrunks = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, palmCoords.length);
-  const palmCanopies = new THREE.InstancedMesh(palmCanopyGeo, palmCanopyMat, palmCoords.length);
   const tmpColor = new THREE.Color();
-  palmCoords.forEach(([px, pz, sc], i) => {
-    const base = Math.abs(px) > halfW && pz < -37 ? 0.29 : 0.46;
-    dummy.position.set(px, base, pz);
-    dummy.rotation.set(0, i * 1.37, 0);
-    dummy.scale.setScalar(sc);
-    dummy.updateMatrix();
-    palmTrunks.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(px, base + 3.25 * sc, pz);
-    dummy.updateMatrix();
-    palmCanopies.setMatrixAt(i, dummy.matrix);
+  palmKit.build(blvdGroup, palmCoords.map(([x, z, scale], i) => {
     const shade = 0.88 + hash2(i, 3, 91) * 0.24;
-    palmCanopies.setColorAt(i, tmpColor.setRGB(shade * 0.95, shade, shade * 0.88));
-  });
+    return {
+      x, z, scale, ground: Math.abs(x) > halfW && z < -37 ? 0.29 : 0.46,
+      yaw: i * 1.37, frondTint: new THREE.Color(shade * 0.95, shade, shade * 0.88),
+    };
+  }));
   const edgePalms = palmCoords.filter(([x, z]) => Math.abs(x) > halfW && z < -37);
   const treePit = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(1.12, 0.12, 1.12)), curbMat, edgePalms.length);
   const treeSoil = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(0.92, 0.06, 0.92)),
@@ -840,9 +810,6 @@ export function buildCityBoulevard(
     treeSoil.setMatrixAt(index, dummy.matrix);
   });
   blvdGroup.add(treePit, treeSoil);
-  palmTrunks.instanceMatrix.needsUpdate = true;
-  palmCanopies.instanceMatrix.needsUpdate = true;
-  blvdGroup.add(palmTrunks, palmCanopies);
 
   const shrubGeo = trackGeo(new THREE.IcosahedronGeometry(0.48, 0));
   const shrubInst = new THREE.InstancedMesh(shrubGeo, foliageMat, shrubCoords.length);
@@ -890,19 +857,9 @@ export function buildCityBoulevard(
       inlandPlants.push([frame.x, frame.z]);
     }
   }
-  const inlandTrunks = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, inlandPlants.length);
-  const inlandLeaves = new THREE.InstancedMesh(palmCanopyGeo, palmCanopyMat, inlandPlants.length);
-  inlandPlants.forEach(([x, z], i) => {
-    dummy.rotation.set(0, i * 0.61, 0);
-    dummy.scale.setScalar(0.96);
-    dummy.position.set(x, 0.47, z);
-    dummy.updateMatrix();
-    inlandTrunks.setMatrixAt(i, dummy.matrix);
-    dummy.position.y += 3.55;
-    dummy.updateMatrix();
-    inlandLeaves.setMatrixAt(i, dummy.matrix);
-  });
-  blvdGroup.add(inlandTrunks, inlandLeaves);
+  const updateInlandPalms = palmKit.build(blvdGroup, inlandPlants.map(([x, z], i) => ({
+    x, z, yaw: i * 0.61, ground: 0.47, scale: 0.96, height: 3.55 / 0.96,
+  })), Math.ceil(inlandPlants.length / 2));
 
   for (let d = AVENUE_START_Z - secondJunctionZ + 21;
     d < AVENUE_JUNCTION_DISTANCE - NGO_QUYEN_CROSSWALK_DISTANCE - 4; d += 16) {
@@ -1244,7 +1201,7 @@ export function buildCityBoulevard(
 
       updateSignals(sig, nightFactor, elapsed);
       updateInlandSignals(sig, nightFactor, elapsed);
-      inlandLeaves.count = inlandTrunks.count = quality === 'low' ? Math.ceil(inlandPlants.length / 2) : inlandPlants.length;
+      updateInlandPalms(quality);
       updateStreetscape(nightFactor);
 
       // Soft wet-looking sheen on asphalt at night, subtle night-readable curb edge, warm lamp light pools

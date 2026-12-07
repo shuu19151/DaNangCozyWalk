@@ -1,3 +1,4 @@
+import { createPalmKit } from './street/palm';
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
@@ -1437,31 +1438,11 @@ export function buildCoastalTownRig(
   makeSimpleInst(benches, benchLegs, trackMat(new THREE.MeshStandardMaterial({ color: '#3c4242', roughness: 0.79 })), 0.22);
 
   // Landscaped extra palms along the road green strip
-  const pTrunkParts: THREE.BufferGeometry[] = [];
-  for (let s = 0; s < 4; s++) {
-    const seg = new THREE.CylinderGeometry(0.15 - s * 0.015, 0.17 - s * 0.015, 0.82, 5);
-    seg.translate(Math.sin(s * 0.2) * 0.1, 0.4 + s * 0.78, 0);
-    pTrunkParts.push(seg);
-  }
-  const pTrunkGeo = trackGeo(mergeGeometries(pTrunkParts));
-  pTrunkParts.forEach((g) => g.dispose());
-  const pTrunkMat = trackMat(new THREE.MeshStandardMaterial({ map: textures.palmBark, roughness: 0.88 }));
-
-  const pFronds: THREE.BufferGeometry[] = [];
-  for (let f = 0; f < 5; f++) {
-    const fr = new THREE.ConeGeometry(0.36, 1.8, 4);
-    fr.scale(1, 1, 0.22);
-    fr.rotateX(Math.PI * 0.62);
-    fr.translate(0, 0.04, 0.85);
-    fr.rotateY((f / 5) * Math.PI * 2);
-    pFronds.push(fr);
-  }
-  const pCanopyGeo = trackGeo(mergeGeometries(pFronds));
-  pFronds.forEach((g) => g.dispose());
-  const pCanopyMat = trackMat(new THREE.MeshStandardMaterial({ map: textures.palmLeaf, roughness: 0.75 }));
   const palmList = byKind('palm');
-  makeSimpleInst(palmList, pTrunkGeo, pTrunkMat, 0.22);
-  makeSimpleInst(palmList, pCanopyGeo, pCanopyMat, (p) => 0.22 + 3.12 * p.scale);
+  const updatePalms = createPalmKit(textures.palmBark, textures.palmLeaf, trackGeo, trackMat).build(
+    group, palmList.map(({ x, z, rotY, scale }) => ({ x, z, scale, yaw: rotY, ground: 0.22, height: 3.12 })),
+    palmList.filter(({ lowQualityKeep }) => lowQualityKeep).length,
+  );
 
   // Headland rocks & coastal trees
   const rockGeo = trackGeo(new THREE.DodecahedronGeometry(0.85, 0));
@@ -1571,6 +1552,7 @@ export function buildCoastalTownRig(
       }
 
       // Reduce instanced counts smoothly on Low quality
+      updatePalms(quality);
       for (const inst of instGroupsToScaleByQuality) {
         const { fullCount, lowCount } = inst.userData as { fullCount: number; lowCount: number };
         inst.count = isLow ? lowCount : fullCount;
