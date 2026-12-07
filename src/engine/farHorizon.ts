@@ -747,7 +747,10 @@ export function applyTubeHouseShader(
   nightUniform: { value: number },
   duskUniform: { value: number },
   hazeUniform: { value: THREE.Color },
+  /** Stretches the texture/window/haze distance ramps; > 1 for houses nearer than the far layer. */
+  distScale = 1,
 ) {
+  const f = (v: number) => (v * distScale).toFixed(1);
   mat.fog = false;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uThDay = { value: dayTex };
@@ -787,7 +790,7 @@ export function applyTubeHouseShader(
         float atlasV = fract(vLocalBox.y * vHouseStyle.z);
 
         float camDist = length(cameraPosition - vWorldP);
-        float texKeep = 1.0 - smoothstep(78.0, 128.0, camDist);
+        float texKeep = 1.0 - smoothstep(${f(78)}, ${f(128)}, camDist);
 
         vec3 texCol = texture2D(uThDay, vec2(atlasU, atlasV)).rgb;
         vec3 flatCol = pIdx < 0.5
@@ -801,7 +804,7 @@ export function applyTubeHouseShader(
         vec3 baseC = mix(dayC, nightC, clamp(uThNightF * 0.88 + uThDuskF * 0.35, 0.0, 0.92));
 
         // Progressive atmospheric haze matching mountain & horizon palette
-        float haze = clamp((camDist - 52.0) / 118.0, 0.06, 0.84);
+        float haze = clamp((camDist - ${f(52)}) / ${f(118)}, 0.06, 0.84);
         vec3 hazeTarget = mix(uThHaze, vec3(0.74, 0.83, 0.93), 0.18 * (1.0 - uThNightF));
         diffuseColor.rgb = mix(baseC, hazeTarget, haze);
         `,
@@ -818,7 +821,7 @@ export function applyTubeHouseShader(
           float atlasUE = (pIdxE + clamp(fract(wallUE + vHouseStyle.y * 0.25), 0.03, 0.97)) * 0.25;
           float atlasVE = fract(vLocalBox.y * vHouseStyle.z);
           float camDistE = length(cameraPosition - vWorldP);
-          float fadeE = 1.0 - smoothstep(95.0, 158.0, camDistE);
+          float fadeE = 1.0 - smoothstep(${f(95)}, ${f(158)}, camDistE);
           vec3 winE = texture2D(uThNight, vec2(atlasUE, atlasVE)).rgb;
           totalEmissiveRadiance += winE * glowAmt * fadeE * 0.82;
         }

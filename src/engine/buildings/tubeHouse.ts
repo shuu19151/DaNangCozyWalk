@@ -28,6 +28,8 @@ export interface TubeHouse {
 
 const BASE_Y = 0.2; // just under the road/lot surfaces (0.18-0.35) so footings never float
 const ROOF_HEIGHT = 1.4;
+/** The far-layer shader fades windows/textures and adds haze from ~80-160 m; mid-ground houses must stay readable out to ~200 m. */
+const MIDGROUND_DIST_SCALE = 3;
 const SIDEWALK_OUTER = EAST_SEA_PARK.avenueHalfWidth + AVENUE_SIDEWALK_WIDTH;
 const FRONTAGE_OFFSET = SIDEWALK_OUTER + 2;
 const FRONTAGE_DEPTH = 7;
@@ -105,13 +107,13 @@ export function buildTubeHouseRig(
   // Both helpers set onBeforeCompile: run the occlusion fade first, then chain the tube-house shader.
   applyCameraOcclusionFade(mat, occlusion, 2.6);
   const occlusionCompile = mat.onBeforeCompile;
-  applyTubeHouseShader(mat, getTubeHouseAtlas('day'), getTubeHouseAtlas('night'), nightUniform, duskUniform, hazeUniform);
+  applyTubeHouseShader(mat, getTubeHouseAtlas('day'), getTubeHouseAtlas('night'), nightUniform, duskUniform, hazeUniform, MIDGROUND_DIST_SCALE);
   const tubeCompile = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     occlusionCompile.call(mat, shader, renderer);
     tubeCompile.call(mat, shader, renderer);
   };
-  mat.customProgramCacheKey = () => 'danang-tube-house-v1-occlusion'; // differs from the far-layer program
+  mat.customProgramCacheKey = () => `danang-tube-house-v1-occlusion-${MIDGROUND_DIST_SCALE}`; // differs from the far-layer program
 
   const walls = new THREE.InstancedMesh(geo, mat, Math.max(1, houses.length));
   const dummy = new THREE.Object3D();

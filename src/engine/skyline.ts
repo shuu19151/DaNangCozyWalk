@@ -1,6 +1,7 @@
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { footprintOf, placement } from './buildings/placement';
 import { FAR_FLOOR_HEIGHT } from './buildings/scale';
+import { applyTubeHouseShader, getTubeHouseAtlas } from './farHorizon';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { QualityLevel } from '../types/game';
@@ -550,9 +551,20 @@ export function buildDistantSkylineRig(
     }
   });
   const baseBlockGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
+  // Same facade/window/haze shader as the far tube-houses, so these low-rises light up at night
+  // like their neighbours instead of staying as flat dark boxes.
   const baseBlockMat = trackMat(
     new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.88, fog: false }),
   );
+  applyTubeHouseShader(
+    baseBlockMat, getTubeHouseAtlas('day'), getTubeHouseAtlas('night'),
+    skyNightUniform, skyDuskUniform, skyHazeUniform,
+  );
+  const baseBlockStyle = new Float32Array(baseBlockData.length * 4);
+  baseBlockData.forEach((bb, i) => {
+    baseBlockStyle.set([i % 4, i % 31, bb.h / (8 * FAR_FLOOR_HEIGHT), i % 3 === 0 ? 0.8 : 0.2], i * 4);
+  });
+  baseBlockGeo.setAttribute('aHouseStyle', new THREE.InstancedBufferAttribute(baseBlockStyle, 4));
   const baseBlockInst = new THREE.InstancedMesh(baseBlockGeo, baseBlockMat, baseBlockData.length);
   const tmpCol = new THREE.Color();
   baseBlockData.forEach((bb, idx) => {
@@ -561,10 +573,8 @@ export function buildDistantSkylineRig(
     dummy.scale.set(bb.w, bb.h, bb.d);
     dummy.updateMatrix();
     baseBlockInst.setMatrixAt(idx, dummy.matrix);
-    baseBlockInst.setColorAt(idx, tmpCol.set(bb.hex));
   });
   baseBlockInst.instanceMatrix.needsUpdate = true;
-  if (baseBlockInst.instanceColor) baseBlockInst.instanceColor.needsUpdate = true;
   baseBlockInst.computeBoundingSphere();
   group.add(baseBlockInst);
 
@@ -630,11 +640,12 @@ export function buildDistantSkylineRig(
       // Tint non-shader crowns, base blocks & trees to match atmospheric haze
       const baseDayTint = tmpCol.set('#d5e2ee').lerp(nightBaseCol, nightFactor * 0.88);
       crownMat.color.copy(baseDayTint).lerp(horizonColor, 0.55);
-      baseBlockMat.color.copy(baseDayTint).lerp(horizonColor, 0.58);
       baseTreeMat.color
         .set('#a8c4ab')
         .lerp(nightTreeCol, nightFactor * 0.88)
         .lerp(horizonColor, 0.55);
+      // Low albedo × dim moonlight rendered these as black blobs; a faint night glow keeps the canopies readable.
+      baseTreeMat.emissive.set('#2b4a3f').multiplyScalar(nightFactor * 0.8);
       craneMat.color
         .set('#d99b38')
         .lerp(nightCraneCol, nightFactor * 0.85)
