@@ -1,4 +1,5 @@
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
+import { registerBuilding } from './buildings/placement';
 import { FAR_FLOOR_HEIGHT } from './buildings/scale';
 import { isInlandRoadNear } from './math';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
@@ -1591,6 +1592,7 @@ export function buildFarHorizonRig(
   const tankHouses: TubeHouseEntry[] = [];
 
   houses.forEach((hs, idx) => {
+    registerBuilding({ id: `far-tube-house-${idx}`, layer: 'far', x: hs.x, z: hs.z, w: hs.w, d: hs.d, rotY: hs.rotY });
     dummy.position.set(hs.x, 0.24 + hs.h * 0.5, hs.z);
     dummy.rotation.set(0, hs.rotY, 0);
     dummy.scale.set(hs.w, hs.h, hs.d);

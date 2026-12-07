@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { placement, registerBuilding, reportPlacementOverlaps } from './buildings/placement';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type {
   CameraTuning,
@@ -268,7 +269,14 @@ export class GameEngine {
   public loadRegion(region: RegionDefinition, savedPlayer?: PlayerSave) {
     this.disposeRegion();
     this.region = region;
+    placement.reset();
     this.world = buildRegionWorld(region, this.textures);
+    if (import.meta.env.DEV) {
+      for (const b of region.buildings) {
+        registerBuilding({ id: `promenade-${b.id}`, layer: 'frontage', x: b.x, z: b.z, w: b.width, d: b.depth });
+      }
+      reportPlacementOverlaps();
+    }
     this.world.coastalScenery.setCamera(this.cameraRig.camera);
     this.scene.add(this.world.root);
 

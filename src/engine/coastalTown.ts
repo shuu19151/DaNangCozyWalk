@@ -1,4 +1,5 @@
 import { createPalmKit } from './street/palm';
+import { registerBuilding } from './buildings/placement';
 import { buildingHeight, FLOOR_HEIGHT, GROUND_FLOOR_HEIGHT, WINDOW_HEIGHT, WINDOW_WIDTH } from './buildings/scale';
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
@@ -882,6 +883,7 @@ export function buildCoastalTownRig(
 
   // 1. Build Vietnamese shop-houses & sidewalk modules into per-chunk merged buckets
   for (const b of layout.buildings) {
+    registerBuilding({ id: `coastal-${b.side}-${b.variant}-${b.x.toFixed(1)}`, layer: 'frontage', x: b.x, z: b.z, w: b.width, d: b.depth, rotY: b.rotY });
     const bucket = chunkBuckets[b.chunkIndex];
     const wTarget = b.lowQualityKeep ? bucket.walls : bucket.extraWalls;
     const tTarget = b.lowQualityKeep ? bucket.trims : bucket.extraTrims;

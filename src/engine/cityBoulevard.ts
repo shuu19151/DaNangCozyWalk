@@ -1,4 +1,5 @@
 import { createStaticBoxBatch } from './mergeStatic';
+import { registerBuilding, reserveArea } from './buildings/placement';
 import { buildingHeight, FLOOR_HEIGHT, GROUND_FLOOR_HEIGHT } from './buildings/scale';
 import { createPalmKit } from './street/palm';
 import { buildCrosswalkMarks, type CrosswalkMark } from './street/crosswalk';
@@ -968,6 +969,13 @@ export function buildCityBoulevard(
     return mat;
   }
 
+  // Reserved ground the placement registry keeps buildings off (road, sidewalks)
+  reserveArea('avenue-road', 'road', 0, (coastalEdgeZ + inlandSeamZ) / 2, halfW * 2, coastalEdgeZ - inlandSeamZ);
+  for (const side of [-1, 1]) {
+    reserveArea(`avenue-sidewalk-${side < 0 ? 'W' : 'E'}`, 'sidewalk', side * (halfW + sidewalkW / 2),
+      (AVENUE_SIDEWALK_START_Z + sidewalkEndZ) / 2, sidewalkW, AVENUE_SIDEWALK_START_Z - sidewalkEndZ);
+  }
+
   // --- SOUTH SIDE NEAR JUNCTION (x <= -23, set back 6.5–10 tiles behind sidewalk) ---
   // 1) 6-floor boutique hotel with wide glass lobby & driveway (z = -50)
   const hotelX = -31.5;
@@ -981,6 +989,7 @@ export function buildCityBoulevard(
   addBox(0.28, 2.6, 0.28, hotelX + 10.4, 1.65, hotelZ - 3.6, curbMat);
   addBox(0.28, 2.6, 0.28, hotelX + 10.4, 1.65, hotelZ + 3.6, curbMat);
   const hotelMat = makeBuildingMat(6, 5, '#e6dcc8', '#c9bfa8', '#4f7185', 101);
+  registerBuilding({ id: 'blvd-hotel', layer: 'frontage', x: hotelX, z: hotelZ, w: 14, d: 16 });
   const hotelBodyH = 5 * FLOOR_HEIGHT;
   const hotelBodyY = 0.35 + GROUND_FLOOR_HEIGHT; // 6 floors total
   addBox(12.2, hotelBodyH, 14.0, hotelX - 0.6, hotelBodyY + hotelBodyH / 2, hotelZ, hotelMat, true);
@@ -996,6 +1005,7 @@ export function buildCityBoulevard(
   for (const sh of shophouses) {
     const sx = -27.5;
     strip(-20.2, sh.z, 7.6, sh.d + 1.2, 0.35, setbackConcreteMat);
+    registerBuilding({ id: `blvd-shophouse-${sh.z}`, layer: 'frontage', x: sx, z: sh.z, w: sh.w + 0.45, d: sh.d + 0.45 });
     const shH = buildingHeight(sh.floors);
     const mat = makeBuildingMat(3, sh.floors, sh.wall, '#cfc7b6', '#465e6e', sh.seed);
     addBox(sh.w + 0.45, 0.22, sh.d + 0.45, sx, 0.35, sh.z, curbMat);
@@ -1011,6 +1021,7 @@ export function buildCityBoulevard(
   // --- NORTH SIDE NEAR JUNCTION (x >= +23, set back 6.5–10 tiles behind sidewalk) ---
   // 1) Café with open parking lot & outdoor umbrellas (z = -47)
   strip(24.5, -47.5, 16, 13, 0.35, setbackConcreteMat);
+  registerBuilding({ id: 'blvd-cafe', layer: 'frontage', x: 29.8, z: -47.5, w: 10, d: 9 });
   addBox(9.2, buildingHeight(2), 8.2, 29.8, 0.35 + buildingHeight(2) / 2, -47.5, makeBuildingMat(4, 2, '#f0e2ca', '#8f6b47', '#5a7882', 201), true);
   addBox(10.0, 0.35, 9.0, 29.8, 0.35 + buildingHeight(2) + 0.17, -47.5, trackMat(new THREE.MeshStandardMaterial({ color: '#6e4f34', roughness: 0.85 })));
   // Low timber fence along setback edge
@@ -1037,6 +1048,7 @@ export function buildCityBoulevard(
       roughness: 0.4,
     }),
   );
+  registerBuilding({ id: 'blvd-gas-station', layer: 'frontage', x: gsX, z: gsZ, w: 11.7, d: 10.7 });
   // Canopy roof & lit orange fascia
   addBox(11.5, 0.85, 10.5, gsX, 4.9, gsZ, gasBlue, true);
   addBox(11.7, 0.28, 10.7, gsX, 5.2, gsZ, gasOrange);
@@ -1060,6 +1072,10 @@ export function buildCityBoulevard(
 
   // 3) Vacant sandy lot with corrugated blue-and-white construction fence (z = -79)
   strip(27.5, -79.5, 18.5, 13.5, 0.34, sandLotMat);
+  reserveArea('fence-lot-west', 'fence', 18.4, -79.5, 0.18, 13.8);
+  reserveArea('fence-lot-north', 'fence', 27.5, -72.6, 18.5, 0.18);
+  reserveArea('fence-lot-south', 'fence', 27.5, -86.4, 18.5, 0.18);
+  reserveArea('fence-site-west', 'fence', 19.6, -95.5, 0.18, 12.2);
   addBox(0.18, 1.65, 13.8, 18.4, 1.18, -79.5, fenceBlueMat);
   addBox(0.22, 0.42, 13.8, 18.4, 1.55, -79.5, boothWhite);
   addBox(18.5, 1.65, 0.18, 27.5, 1.18, -72.6, fenceBlueMat);
@@ -1070,6 +1086,7 @@ export function buildCityBoulevard(
   const siteZ = -95.5;
   strip(siteX, siteZ, 18, 12, 0.34, sandLotMat);
   addBox(0.18, 1.65, 12.2, 19.6, 1.18, siteZ, fenceBlueMat);
+  registerBuilding({ id: 'blvd-construction-podium', layer: 'frontage', x: siteX + 1.5, z: siteZ, w: 10.5, d: 8.2 });
   addBox(10.5, 6.2, 8.2, siteX + 1.5, 3.45, siteZ, curbMat, true); // Unfinished concrete podium
   // Tower crane mast
   const craneTopY = 34; // above the tallest neighbouring block
@@ -1116,6 +1133,7 @@ export function buildCityBoulevard(
   for (const tb of layeredBlocks) {
     // Grounding parking lot + podium + trees
     strip(tb.x + (tb.x < 0 ? 4.5 : -4.5), tb.z, tb.w + 8, tb.d + 7, 0.35, setbackConcreteMat);
+    registerBuilding({ id: `blvd-block-${tb.seed}`, layer: 'tower', x: tb.x, z: tb.z, w: tb.w + 2.2, d: tb.d + 2.0 });
     // glass podium = storefront floor; rows of the facade texture sit on top of it
     const bodyH = tb.rows * FLOOR_HEIGHT;
     const bodyY = 0.35 + GROUND_FLOOR_HEIGHT;

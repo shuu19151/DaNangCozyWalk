@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { registerBuilding, reserveArea } from './buildings/placement';
 import { buildingHeight, FLOOR_HEIGHT, WINDOW_HEIGHT, WINDOW_WIDTH } from './buildings/scale';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
@@ -73,7 +74,9 @@ export function buildEastSeaPark(
 
   const awning = trackMat(new THREE.MeshStandardMaterial({ color: '#397f7b', roughness: 0.82 }));
   const windows = trackMat(new THREE.MeshStandardMaterial({ color: '#425966', roughness: 0.67 }));
+  reserveArea('east-sea-park-plaza', 'plaza', 0, centerZ, halfWidth * 2, depth);
   for (const { x, z, width, depth: blockDepth, floors, wall } of EAST_SEA_PARK.boulevardBlocks) {
+    registerBuilding({ id: `esp-block-${x}-${z}`, layer: 'frontage', x, z, w: width, d: blockDepth });
     const blockWall = trackMat(new THREE.MeshStandardMaterial({ color: wall, roughness: 0.87 }));
     const height = buildingHeight(floors);
     const streetSide = x > 0 ? -1 : 1;
@@ -113,6 +116,7 @@ export function buildEastSeaPark(
     emissiveIntensity: 0.24,
   }));
   for (const { x, z, width, depth: towerDepth, floors, glass, bays, balcony, isAvenueTower, featureLobby } of [...plazaTowers, ...hotelTowers]) {
+    registerBuilding({ id: `esp-${isAvenueTower ? 'tower' : 'hotel'}-${x}-${Math.round(z)}`, layer: 'tower', x, z, w: width + 1.9, d: towerDepth + 1.8 });
     // Floor 0 is the taller storefront/lobby floor; floorBottom(f) is the slab level under floor f.
     const floorBottom = (f: number) => (f === 0 ? 0 : buildingHeight(f));
     const height = buildingHeight(floors);
