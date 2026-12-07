@@ -1,3 +1,4 @@
+import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import * as THREE from 'three';
 import type { QualityLevel, RegionBounds } from '../types/game';
 import { computeDuskFactor, computeSunriseFactor, type DayCycleSample } from './math';
@@ -1268,8 +1269,7 @@ export function buildSeaAndSkyRig(bounds: RegionBounds): SeaAndSkyRig {
       }
     },
     dispose: () => {
-      geos.forEach((g) => g.dispose());
-      mats.forEach((m) => m.dispose());
+      disposeOwnedMeshes(group, geos, mats);
     },
   };
 }

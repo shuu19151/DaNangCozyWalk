@@ -67,45 +67,7 @@ export function buildEastSeaPark(
     });
   }
 
-  // Mẹ Âu Cơ, with the egg facing the beach side of the square.
-  const monumentZ = -13;
-  const plinthWidth = 4.8;
-  const plinthDepth = 2.8;
-  const plinthHeight = 1.55;
-  const pavingTop = pavingY + pavingThickness / 2;
-  const granite = trackMat(new THREE.MeshStandardMaterial({ color: '#232326', roughness: 0.42 }));
-  const whiteStone = trackMat(new THREE.MeshStandardMaterial({ color: '#efede5', roughness: 0.78 }));
-  const plinth = box(plinthWidth, plinthHeight, plinthDepth, 0, pavingTop + plinthHeight / 2, monumentZ, granite);
-  plinth.castShadow = true;
-
-  const sculpture = new THREE.Group();
-  sculpture.position.set(0, pavingTop + plinthHeight, monumentZ);
-  root.add(sculpture);
-
-  function addStonePart(geometry: THREE.BufferGeometry, x: number, y: number, z: number) {
-    const mesh = new THREE.Mesh(geometry, whiteStone);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    sculpture.add(mesh);
-    return mesh;
-  }
-
-  const sphere = trackGeo(new THREE.SphereGeometry(1, 24, 16));
-  function ellipsoid(x: number, y: number, z: number, rx: number, ry: number, rz: number) {
-    const mesh = addStonePart(sphere, x, y, z);
-    mesh.scale.set(rx, ry, rz);
-    return mesh;
-  }
-
-  addStonePart(trackGeo(new RoundedBoxGeometry(1.62, 1.56, 1.35, 3, 0.45)), -1.05, 0.67, -0.29);
-  addStonePart(trackGeo(new RoundedBoxGeometry(0.29, 0.49, 0.32, 3, 0.11)), -1.16, 1.56, -0.42);
-  ellipsoid(-1.22, 1.88, -0.43, 0.29, 0.17, 0.22).rotation.z = -0.16;
-  ellipsoid(-1.27, 1.03, 0.24, 0.50, 0.46, 0.41);
-  ellipsoid(-0.53, 1.06, 0.20, 0.39, 0.38, 0.34);
-
-  addStonePart(trackGeo(new RoundedBoxGeometry(1.42, 1.93, 1.43, 4, 0.43)), 1.01, 0.82, -0.12);
-  ellipsoid(-0.15, 0.56, 0.49, 0.90, 0.59, 0.68).rotation.z = 0.22;
+  const monumentCollider = buildAuCoMonument(root, pavingY + pavingThickness / 2, trackGeo, trackMat);
 
   const awning = trackMat(new THREE.MeshStandardMaterial({ color: '#397f7b', roughness: 0.82 }));
   const windows = trackMat(new THREE.MeshStandardMaterial({ color: '#425966', roughness: 0.67 }));
@@ -226,12 +188,64 @@ export function buildEastSeaPark(
     root.add(panels, litPanels);
   }
 
-  return [...gardens, {
+  return [...gardens, monumentCollider];
+}
+
+
+function buildAuCoMonument(
+  root: THREE.Group,
+  pavingTop: number,
+  trackGeo: (geometry: THREE.BufferGeometry) => THREE.BufferGeometry,
+  trackMat: (material: THREE.MeshStandardMaterial) => THREE.Material,
+): ColliderAABB {
+  // Mẹ Âu Cơ, with the egg facing the beach side of the square.
+  const monumentZ = -13;
+  const plinthWidth = 4.8;
+  const plinthDepth = 2.8;
+  const plinthHeight = 1.55;
+  const granite = trackMat(new THREE.MeshStandardMaterial({ color: '#232326', roughness: 0.42 }));
+  const whiteStone = trackMat(new THREE.MeshStandardMaterial({ color: '#efede5', roughness: 0.78 }));
+  const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(plinthWidth, plinthHeight, plinthDepth)), granite);
+  plinth.position.set(0, pavingTop + plinthHeight / 2, monumentZ);
+  plinth.receiveShadow = true;
+  root.add(plinth);
+  plinth.castShadow = true;
+
+  const sculpture = new THREE.Group();
+  sculpture.position.set(0, pavingTop + plinthHeight, monumentZ);
+  root.add(sculpture);
+
+  function addStonePart(geometry: THREE.BufferGeometry, x: number, y: number, z: number) {
+    const mesh = new THREE.Mesh(geometry, whiteStone);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    sculpture.add(mesh);
+    return mesh;
+  }
+
+  const sphere = trackGeo(new THREE.SphereGeometry(1, 24, 16));
+  function ellipsoid(x: number, y: number, z: number, rx: number, ry: number, rz: number) {
+    const mesh = addStonePart(sphere, x, y, z);
+    mesh.scale.set(rx, ry, rz);
+    return mesh;
+  }
+
+  addStonePart(trackGeo(new RoundedBoxGeometry(1.62, 1.56, 1.35, 3, 0.45)), -1.05, 0.67, -0.29);
+  addStonePart(trackGeo(new RoundedBoxGeometry(0.29, 0.49, 0.32, 3, 0.11)), -1.16, 1.56, -0.42);
+  ellipsoid(-1.22, 1.88, -0.43, 0.29, 0.17, 0.22).rotation.z = -0.16;
+  ellipsoid(-1.27, 1.03, 0.24, 0.50, 0.46, 0.41);
+  ellipsoid(-0.53, 1.06, 0.20, 0.39, 0.38, 0.34);
+
+  addStonePart(trackGeo(new RoundedBoxGeometry(1.42, 1.93, 1.43, 4, 0.43)), 1.01, 0.82, -0.12);
+  ellipsoid(-0.15, 0.56, 0.49, 0.90, 0.59, 0.68).rotation.z = 0.22;
+
+  return {
     id: 'east-sea-park-monument',
     tag: 'prop',
     minX: -plinthWidth / 2,
     maxX: plinthWidth / 2,
     minZ: monumentZ - plinthDepth / 2,
     maxZ: monumentZ + plinthDepth / 2,
-  }];
+  };
 }

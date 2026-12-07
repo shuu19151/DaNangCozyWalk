@@ -1,3 +1,4 @@
+import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -2188,8 +2189,7 @@ export function buildFarHorizonRig(
       }
     },
     dispose: () => {
-      geos.forEach((g) => g.dispose());
-      mats.forEach((m) => m.dispose());
+      disposeOwnedMeshes(group, geos, mats);
     },
   };
 }

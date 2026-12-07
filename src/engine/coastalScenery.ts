@@ -1,3 +1,5 @@
+import { disposeOwnedMeshes } from './disposeOwnedMeshes';
+import { getBayCurveOffsetZ, getBayCurveSlope } from './bayCurve';
 import { buildCityBoulevard } from './cityBoulevard';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
@@ -11,7 +13,7 @@ import {
   type ProceduralTextureSet,
 } from './textures';
 import { buildDistantSkylineRig } from './skyline';
-import { buildCoastalTownRig } from './coastalTown';
+import { buildCoastalTownRig, type CoastalLayout } from './coastalTown';
 import { buildFarHorizonRig } from './farHorizon';
 import {
   VehicleAssetLibrary,
@@ -19,23 +21,6 @@ import {
   type VehicleType,
 } from './vehicles';
 import { buildAmbientPeopleRig } from './ambientPeople';
-
-/**
- * Gentle bay curve offset along +Z for x > 24 so the Võ Nguyên Giáp coastline,
- * sandy beach, palm median, and sea curve naturally toward Sơn Trà peninsula.
- * Playable region (x in [-18.5..18.5]) remains 100% straight and unchanged.
- */
-export function getBayCurveOffsetZ(x: number): number {
-  if (x <= 24) return 0;
-  const t = Math.min(1, (x - 24) / 76);
-  return t * t * 28;
-}
-
-export function getBayCurveSlope(x: number): number {
-  if (x <= 24 || x >= 100) return 0;
-  const t = (x - 24) / 76;
-  return (2 * t * 28) / 76;
-}
 
 // ============================================================================
 // Cached Procedural Pixel-Art Textures
@@ -472,6 +457,7 @@ export interface CoastalSceneryRig {
 export function buildCoastalSceneryRig(
   bounds: RegionBounds,
   textures: ProceduralTextureSet,
+  layout: CoastalLayout,
 ): CoastalSceneryRig {
   const group = new THREE.Group();
   const geos: THREE.BufferGeometry[] = [];
@@ -754,6 +740,8 @@ export function buildCoastalSceneryRig(
 
   // Ambient pooled 3D low-poly traffic (true yaw along the curving coastal road)
   const vehicleLib = new VehicleAssetLibrary();
+  const vehicleGroup = new THREE.Group();
+  group.add(vehicleGroup);
   const vehicles: TrafficVehicle[] = [];
 
   const vehicleSpecs: Array<{
@@ -792,7 +780,7 @@ export function buildCoastalSceneryRig(
 
   vehicleSpecs.forEach((vs, idx) => {
     const inst = vehicleLib.create(vs.type, 5100 + idx * 41);
-    group.add(inst.group);
+    vehicleGroup.add(inst.group);
     vehicles.push({
       instance: inst,
       type: vs.type,
@@ -838,10 +826,9 @@ export function buildCoastalSceneryRig(
 
   // Coastal shop-houses, stalls, landscaped strip, beachfront rows, fishing village & pooled NPCs
   const coastalTown = buildCoastalTownRig(
-    bounds,
     textures,
     getBayCurveOffsetZ,
-    getBayCurveSlope,
+    layout,
   );
   group.add(coastalTown.group);
 
@@ -947,14 +934,14 @@ export function buildCoastalSceneryRig(
       );
     },
     dispose: () => {
+      group.remove(farHorizon.group, distantSkyline.group, coastalTown.group, ambientPeople.group, vehicleGroup);
       boulevard.dispose();
       farHorizon.dispose();
       distantSkyline.dispose();
       coastalTown.dispose();
       ambientPeople.dispose();
       vehicleLib.dispose();
-      geos.forEach((g) => g.dispose());
-      mats.forEach((m) => m.dispose());
+      disposeOwnedMeshes(group, geos, mats);
     },
   };
 }

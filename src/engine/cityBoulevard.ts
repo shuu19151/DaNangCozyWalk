@@ -1292,6 +1292,8 @@ export function buildCityBoulevard(
       return sig;
     },
     dispose: () => {
+      // The coastal scenery owns the boulevard meshes and their shared materials.
+      blvdGroup.remove(traffic.group);
       traffic.dispose();
       ownTextures.forEach((t) => t.dispose());
     },

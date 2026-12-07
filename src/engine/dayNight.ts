@@ -1,7 +1,5 @@
 import * as THREE from 'three';
-import type { QualityLevel } from '../types/game';
 import { sampleDayCycle, type DayCycleSample } from './math';
-import type { BuiltWorld } from './worldBuilder';
 
 // 5 real minutes per full 24-hour cycle
 export const FULL_DAY_SECONDS = 300;
@@ -63,20 +61,14 @@ export class DayNightController {
 
   public update(
     dt: number,
-    elapsed: number,
-    world: BuiltWorld,
     playerX: number,
     playerZ: number,
-    cameraYaw = 0,
-    quality: QualityLevel = 'low',
-    playerMoving = false,
   ) {
     this.dayProgress = (this.dayProgress + dt / FULL_DAY_SECONDS) % 1;
     const sample = sampleDayCycle(this.dayProgress);
     this.lastSample = sample;
 
     const { nightFactor, goldenFactor, sunElevation, sunAzimuth } = sample;
-    const dayAmount = 1 - nightFactor;
 
     // Lower sun elevation at golden hour casts longer, softer diorama shadows
     const elev = nightFactor > 0.85 ? 0.45 : Math.max(0.18, sunElevation);
@@ -125,37 +117,15 @@ export class DayNightController {
       .lerp(new THREE.Color('#223359'), nightFactor);
 
     this.sunVec.set(sx, Math.max(2, sy), sz).normalize();
-    world.seaAndSky.update(
-      dt,
-      elapsed,
-      cameraYaw,
-      quality,
+    return {
       sample,
-      this.curZenith,
-      this.curHorizon,
-      this.sunVec,
-      this.curSun,
-      this.curCloud,
-      playerX,
-      playerZ,
-      playerMoving,
-    );
-    world.coastalScenery.update(
-      dt,
-      elapsed,
-      cameraYaw,
-      quality,
-      sample,
-      this.curHorizon,
-    );
-
-    // Street lamps & warm windows glow above bloom threshold (0.94) at dusk/night
-    const lampWarmth = Math.max(0, (nightFactor - 0.08) / 0.92 + goldenFactor * 0.42);
-    world.lampGlowMaterial.emissiveIntensity = 0.65 + lampWarmth * 3.1;
-    world.windowGlowMaterial.emissiveIntensity = 0.42 + lampWarmth * 1.9;
-    const plIntensity = Math.max(0, lampWarmth * 4.2 * (1 - dayAmount * 0.62));
-    for (let i = 0; i < world.lampPointLights.length; i++) {
-      world.lampPointLights[i].intensity = plIntensity;
-    }
+      zenithColor: this.curZenith,
+      horizonColor: this.curHorizon,
+      sunDirection: this.sunVec,
+      sunColor: this.curSun,
+      cloudColor: this.curCloud,
+    };
   }
 }
+
+export type DayNightFrame = ReturnType<DayNightController['update']>;

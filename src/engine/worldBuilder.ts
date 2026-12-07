@@ -1,15 +1,13 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { BuildingSpec, ColliderAABB, RegionDefinition } from '../types/game';
+import type { BuildingSpec, ColliderAABB, QualityLevel, RegionDefinition } from '../types/game';
 import { setSandWorldUVs, type ProceduralTextureSet } from './textures';
 import { groundHeightAt } from './math';
-import { buildSeaAndSkyRig, type SeaAndSkyRig } from './seaAndSky';
-import {
-  buildCoastalSceneryRig,
-  getBayCurveOffsetZ,
-  getBayCurveSlope,
-  type CoastalSceneryRig,
-} from './coastalScenery';
+import { buildSeaAndSkyRig } from './seaAndSky';
+import { buildCoastalSceneryRig, type CoastalSceneryRig } from './coastalScenery';
+import { getBayCurveOffsetZ, getBayCurveSlope } from './bayCurve';
+import type { DayNightFrame } from './dayNight';
+import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { buildBeachActivities } from './beachActivities';
 import { buildEastSeaPark } from './eastSeaPark';
 import { generateCoastalLayout, getCoastalLayoutColliders } from './coastalTown';
@@ -21,19 +19,13 @@ import {
 export interface BuiltWorld {
   root: THREE.Group;
   colliders: ColliderAABB[];
-  seaAndSky: SeaAndSkyRig;
   coastalScenery: CoastalSceneryRig;
-  oceanMaterial: THREE.ShaderMaterial;
-  skyMaterial: THREE.ShaderMaterial;
-  lampGlowMaterial: THREE.MeshStandardMaterial;
-  windowGlowMaterial: THREE.MeshStandardMaterial;
-  lampPointLights: THREE.PointLight[];
-  palmCanopies: THREE.InstancedMesh;
-  palmBaseMatrices: THREE.Matrix4[];
-  palmPhases: number[];
-  boatHulls: THREE.InstancedMesh;
-  boatBaseMatrices: THREE.Matrix4[];
-  boatZ: number[];
+  animateProps: (elapsed: number) => void;
+  updateEnvironment: (
+    frame: DayNightFrame, dt: number, elapsed: number, cameraYaw: number,
+    quality: QualityLevel, playerX: number, playerZ: number, playerMoving: boolean,
+  ) => void;
+  getWaterColors: () => { foam: THREE.Color; shallow: THREE.Color };
   occlusionUniforms: OcclusionUniforms;
   dispose: () => void;
 }
@@ -350,19 +342,13 @@ export function buildRegionWorld(
 
   // 1. Enriched Sky Dome, Stylized Ocean, Clouds, Sea Life & Shoreline Details
   const seaAndSky = buildSeaAndSkyRig(region.bounds);
-  const { oceanMaterial, skyMaterial } = seaAndSky;
+  const { oceanMaterial } = seaAndSky;
   root.add(seaAndSky.group);
 
-  // 1b. Đà Nẵng Real Coastline Scenery: Sơn Trà Ridge, City Skyline, Võ Nguyên Giáp Blvd & Far Beach
-  const coastalScenery = buildCoastalSceneryRig(region.bounds, textures);
+  const layout = generateCoastalLayout(getBayCurveOffsetZ, getBayCurveSlope, region.bounds);
+  const coastalScenery = buildCoastalSceneryRig(region.bounds, textures, layout);
   root.add(coastalScenery.group);
-  // Same seeded layout the coastal town renders, so the props now inside the playable area block the player
-  colliders.push(
-    ...getCoastalLayoutColliders(
-      generateCoastalLayout(getBayCurveOffsetZ, getBayCurveSlope, region.bounds),
-      region.bounds,
-    ),
-  );
+  colliders.push(...getCoastalLayoutColliders(layout, region.bounds));
 
   // 2. Extended Sandy Beach & Inland Terrain
   const sandGeo = trackGeo(createSandGeometry(region));
@@ -952,37 +938,67 @@ export function buildRegionWorld(
   aoMesh.computeBoundingSphere();
   root.add(aoMesh);
 
+  const swayQuat = new THREE.Quaternion();
+  const swayEuler = new THREE.Euler();
+  const matPos = new THREE.Vector3();
+  const matQuat = new THREE.Quaternion();
+  const matScale = new THREE.Vector3();
+  const matWork = new THREE.Matrix4();
+  const waterColors = {
+    foam: oceanMaterial.uniforms.uFoamColor.value as THREE.Color,
+    shallow: oceanMaterial.uniforms.uShallowColor.value as THREE.Color,
+  };
+
   return {
     root,
     colliders,
-    seaAndSky,
     coastalScenery,
-    oceanMaterial,
-    skyMaterial,
-    lampGlowMaterial,
-    windowGlowMaterial,
-    lampPointLights,
-    palmCanopies,
-    palmBaseMatrices,
-    palmPhases,
-    boatHulls,
-    boatBaseMatrices,
-    boatZ,
     occlusionUniforms,
+    animateProps: (elapsed) => {
+      // Animate palm fronds swaying gently in sea breeze
+      for (let i = 0; i < palmBaseMatrices.length; i++) {
+        palmBaseMatrices[i].decompose(matPos, matQuat, matScale);
+        const sway = Math.sin(elapsed * 1.45 + palmPhases[i]) * 0.045;
+        swayEuler.set(sway * 0.6, 0, sway);
+        swayQuat.setFromEuler(swayEuler);
+        matQuat.multiply(swayQuat);
+        matWork.compose(matPos, matQuat, matScale);
+        palmCanopies.setMatrixAt(i, matWork);
+      }
+      palmCanopies.instanceMatrix.needsUpdate = true;
+
+      // Gentle rock for basket boats near shoreline
+      for (let i = 0; i < boatBaseMatrices.length; i++) {
+        boatBaseMatrices[i].decompose(matPos, matQuat, matScale);
+        const nearWater = boatZ[i] >= 5.7 ? 1 : 0.25;
+        const roll = Math.sin(elapsed * 1.6 + i * 1.3) * 0.05 * nearWater;
+        swayEuler.set(roll, 0, roll * 0.7);
+        swayQuat.setFromEuler(swayEuler);
+        matQuat.multiply(swayQuat);
+        matWork.compose(matPos, matQuat, matScale);
+        boatHulls.setMatrixAt(i, matWork);
+      }
+      boatHulls.instanceMatrix.needsUpdate = true;
+    },
+    updateEnvironment: (frame, dt, elapsed, cameraYaw, quality, playerX, playerZ, playerMoving) => {
+      const { sample, zenithColor, horizonColor, sunDirection, sunColor, cloudColor } = frame;
+      seaAndSky.update(dt, elapsed, cameraYaw, quality, sample, zenithColor, horizonColor,
+        sunDirection, sunColor, cloudColor, playerX, playerZ, playerMoving);
+      coastalScenery.update(dt, elapsed, cameraYaw, quality, sample, horizonColor);
+
+      const { nightFactor, goldenFactor } = sample;
+      const lampWarmth = Math.max(0, (nightFactor - 0.08) / 0.92 + goldenFactor * 0.42);
+      lampGlowMaterial.emissiveIntensity = 0.65 + lampWarmth * 3.1;
+      windowGlowMaterial.emissiveIntensity = 0.42 + lampWarmth * 1.9;
+      const intensity = Math.max(0, lampWarmth * 4.2 * (1 - (1 - nightFactor) * 0.62));
+      for (const lamp of lampPointLights) lamp.intensity = intensity;
+    },
+    getWaterColors: () => waterColors,
     dispose: () => {
+      root.remove(seaAndSky.group, coastalScenery.group);
       seaAndSky.dispose();
       coastalScenery.dispose();
-      disposableGeos.forEach((g) => g.dispose());
-      disposableMats.forEach((m) => m.dispose());
-      root.traverse((obj) => {
-        if (obj instanceof THREE.InstancedMesh) obj.dispose();
-        if ((obj as THREE.Mesh).isMesh) {
-          const m = obj as THREE.Mesh;
-          m.geometry?.dispose();
-          if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
-          else m.material?.dispose();
-        }
-      });
+      disposeOwnedMeshes(root, disposableGeos, disposableMats);
     },
   };
 }

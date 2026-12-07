@@ -1,3 +1,4 @@
+import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -781,10 +782,9 @@ interface TownChunk {
 }
 
 export function buildCoastalTownRig(
-  bounds: RegionBounds,
   textures: ProceduralTextureSet,
   curveOffsetFn: (x: number) => number,
-  curveSlopeFn: (x: number) => number,
+  layout: CoastalLayout,
 ): CoastalTownRig {
   const group = new THREE.Group();
   const geos: THREE.BufferGeometry[] = [];
@@ -798,8 +798,6 @@ export function buildCoastalTownRig(
     mats.push(m);
     return m;
   };
-
-  const layout = generateCoastalLayout(curveOffsetFn, curveSlopeFn, bounds);
 
   // Shared materials across all 6 coastline chunks
   const wallMat = trackMat(
@@ -1604,8 +1602,7 @@ export function buildCoastalTownRig(
       }
     },
     dispose: () => {
-      geos.forEach((g) => g.dispose());
-      mats.forEach((m) => m.dispose());
+      disposeOwnedMeshes(group, geos, mats);
       lightPoolCanvas.dispose();
       tentTexBlue.dispose();
       tentTexGreen.dispose();

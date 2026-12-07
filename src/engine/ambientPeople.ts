@@ -1,3 +1,4 @@
+import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import * as THREE from 'three';
 import type { QualityLevel, SpriteDirection } from '../types/game';
 import {
@@ -1226,8 +1227,7 @@ export function buildAmbientPeopleRig(
       }
     },
     dispose: () => {
-      for (const g of geos) g.dispose();
-      for (const m of mats) m.dispose();
+      disposeOwnedMeshes(group, geos, mats);
       for (const t of texs) t.dispose();
     },
   };

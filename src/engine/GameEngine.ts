@@ -55,7 +55,7 @@ export class GameEngine {
   private sunLight: THREE.DirectionalLight;
   private hemiLight: THREE.HemisphereLight;
   private fog: THREE.Fog;
-  private envMapTexture: THREE.Texture;
+  private environmentTarget: THREE.WebGLRenderTarget;
 
   private textures: ProceduralTextureSet;
   private cameraRig: CameraRig;
@@ -84,6 +84,7 @@ export class GameEngine {
   private activeNpcId: string | null = null;
 
   private frameId = 0;
+  private frameSync: WebGLSync | null = null;
   private disposed = false;
   private clock = new THREE.Clock();
   private elapsed = 0;
@@ -93,12 +94,6 @@ export class GameEngine {
   // Pre-allocated scratch math objects (zero GC in loop)
   private readonly _projVec = new THREE.Vector3();
   private readonly _camDir = new THREE.Vector3();
-  private readonly _swayQuat = new THREE.Quaternion();
-  private readonly _swayEuler = new THREE.Euler();
-  private readonly _matPos = new THREE.Vector3();
-  private readonly _matQuat = new THREE.Quaternion();
-  private readonly _matScale = new THREE.Vector3();
-  private readonly _matWork = new THREE.Matrix4();
 
   constructor(
     container: HTMLElement,
@@ -162,8 +157,10 @@ export class GameEngine {
     this.scene.fog = this.fog;
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envMapTexture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environment = this.envMapTexture;
+    const room = new RoomEnvironment();
+    this.environmentTarget = pmrem.fromScene(room, 0.04);
+    room.dispose();
+    this.scene.environment = this.environmentTarget.texture;
     this.scene.environmentIntensity = 0.35;
     pmrem.dispose();
 
@@ -219,7 +216,7 @@ export class GameEngine {
     this.audio.unlockAndStart();
   };
 
-  public loadRegion(region: RegionDefinition) {
+  private disposeRegion() {
     if (this.world) {
       this.scene.remove(this.world.root);
       this.world.dispose();
@@ -245,7 +242,10 @@ export class GameEngine {
       this.scene.remove(this.waterEffects.group);
       this.waterEffects.dispose();
     }
+  }
 
+  public loadRegion(region: RegionDefinition) {
+    this.disposeRegion();
     this.region = region;
     this.world = buildRegionWorld(region, this.textures);
     this.world.coastalScenery.setCamera(this.cameraRig.camera);
@@ -760,30 +760,7 @@ export class GameEngine {
   private updateSimulation(dt: number) {
     const yaw = this.cameraRig.getYaw();
 
-    // Animate palm fronds swaying gently in sea breeze
-    for (let i = 0; i < this.world.palmBaseMatrices.length; i++) {
-      this.world.palmBaseMatrices[i].decompose(this._matPos, this._matQuat, this._matScale);
-      const sway = Math.sin(this.elapsed * 1.45 + this.world.palmPhases[i]) * 0.045;
-      this._swayEuler.set(sway * 0.6, 0, sway);
-      this._swayQuat.setFromEuler(this._swayEuler);
-      this._matQuat.multiply(this._swayQuat);
-      this._matWork.compose(this._matPos, this._matQuat, this._matScale);
-      this.world.palmCanopies.setMatrixAt(i, this._matWork);
-    }
-    this.world.palmCanopies.instanceMatrix.needsUpdate = true;
-
-    // Gentle rock for basket boats near shoreline
-    for (let i = 0; i < this.world.boatBaseMatrices.length; i++) {
-      this.world.boatBaseMatrices[i].decompose(this._matPos, this._matQuat, this._matScale);
-      const nearWater = this.world.boatZ[i] >= 5.7 ? 1 : 0.25;
-      const roll = Math.sin(this.elapsed * 1.6 + i * 1.3) * 0.05 * nearWater;
-      this._swayEuler.set(roll, 0, roll * 0.7);
-      this._swayQuat.setFromEuler(this._swayEuler);
-      this._matQuat.multiply(this._swayQuat);
-      this._matWork.compose(this._matPos, this._matQuat, this._matScale);
-      this.world.boatHulls.setMatrixAt(i, this._matWork);
-    }
-    this.world.boatHulls.instanceMatrix.needsUpdate = true;
+    this.world.animateProps(this.elapsed);
 
     if (this.phase === 'title') {
       this.cameraRig.updateTitlePan(this.elapsed);
@@ -831,7 +808,8 @@ export class GameEngine {
       this.ambientLife.update(dt, this.elapsed, titleYaw, this.region.bounds, camPos);
       this.world.occlusionUniforms.uCamPos.value.copy(camPos);
       this.world.occlusionUniforms.uPlayerPos.value.set(0, -100, 0);
-      this.dayNight.update(dt, this.elapsed, this.world, 0, -2, titleYaw, this.quality, false);
+      const frame = this.dayNight.update(dt, 0, -2);
+      this.world.updateEnvironment(frame, dt, this.elapsed, titleYaw, this.quality, 0, -2, false);
       const nfTitle = this.dayNight.getSample().nightFactor;
       this.player.setNightBoost(nfTitle);
       this.companion.setNightBoost(nfTitle);
@@ -960,22 +938,15 @@ export class GameEngine {
       this.player.actor.z,
     );
     const playerMoving = Math.hypot(this.player.actor.vx, this.player.actor.vz) > 0.35;
-    this.dayNight.update(
-      dt,
-      this.elapsed,
-      this.world,
-      this.player.actor.x,
-      this.player.actor.z,
-      yaw,
-      this.quality,
+    const { x, z } = this.player.actor;
+    const frame = this.dayNight.update(dt, x, z);
+    this.world.updateEnvironment(
+      frame, dt, this.elapsed, yaw, this.quality, x, z,
       playerMoving && this.player.movementState === 'WALKING',
     );
     const nf = this.dayNight.getSample().nightFactor;
-    this.waterEffects.setDayNightColors(
-      this.world.oceanMaterial.uniforms.uFoamColor.value as THREE.Color,
-      this.world.oceanMaterial.uniforms.uShallowColor.value as THREE.Color,
-      nf,
-    );
+    const { foam, shallow } = this.world.getWaterColors();
+    this.waterEffects.setDayNightColors(foam, shallow, nf);
     this.waterEffects.update(
       dt,
       this.elapsed,
@@ -1088,6 +1059,7 @@ export class GameEngine {
   private afterDraw(cb: () => void) {
     const gl = this.renderer.getContext() as WebGL2RenderingContext;
     const sync = gl.fenceSync ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
+    this.frameSync = sync;
     gl.flush();
     if (!sync) {
       this.frameId = window.setTimeout(cb, 80);
@@ -1100,6 +1072,7 @@ export class GameEngine {
         this.frameId = window.setTimeout(poll, 5);
       } else {
         gl.deleteSync(sync);
+        this.frameSync = null;
         this.frameId = window.setTimeout(cb, 80);
       }
     };
@@ -1107,23 +1080,24 @@ export class GameEngine {
   }
 
   public dispose() {
+    if (this.disposed) return;
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
     clearTimeout(this.frameId);
+    if (this.frameSync) {
+      (this.renderer.getContext() as WebGL2RenderingContext).deleteSync(this.frameSync);
+      this.frameSync = null;
+    }
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('pointerdown', this.handleUserAudioUnlock);
     window.removeEventListener('keydown', this.handleUserAudioUnlock);
     this.input.dispose();
     this.audio.dispose();
     this.postProcessing.dispose();
-    this.world.dispose();
-    this.player.dispose();
-    this.companion?.dispose();
-    this.npcManager.dispose();
-    this.ambientLife.dispose();
-    this.waterEffects?.dispose();
+    this.disposeRegion();
     this.textures.dispose();
-    this.envMapTexture.dispose();
+    this.environmentTarget.dispose();
+    this.sunLight.shadow.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {
       this.container.removeChild(this.renderer.domElement);

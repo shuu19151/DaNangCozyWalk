@@ -9,7 +9,7 @@ import {
   WORLD_SPAN_X,
   WORLD_SPAN_Z,
 } from '../data/mapRegions';
-import { getBayCurveOffsetZ } from '../engine/coastalScenery';
+import { getBayCurveOffsetZ } from '../engine/bayCurve';
 import type { RegionDefinition } from '../types/game';
 
 export interface BakedWorldMap {
