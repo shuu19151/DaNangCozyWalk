@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  AVENUE_APPROACH, AVENUE_COAST_CROSSING_X, AVENUE_INLAND_CROSSING_HALF_WIDTH, AVENUE_INLAND_CROSSING_Z,
-  AVENUE_SIDEWALK_START_Z, AVENUE_SIDEWALK_WIDTH, EAST_SEA_PARK,
+  AVENUE_COAST_CROSSING_HALF_WIDTH, AVENUE_COAST_CROSSING_X, AVENUE_CORNER_OUTER_X,
+  AVENUE_CORNER_RADIUS, AVENUE_FAR_SIDEWALK_BACK_Z, AVENUE_INLAND_CROSSING_HALF_WIDTH,
+  AVENUE_INLAND_CROSSING_Z, AVENUE_SIDEWALK_START_Z, AVENUE_SIDEWALK_WIDTH, EAST_SEA_PARK,
 } from '../data/eastSeaPark';
 import {
   AVENUE_JUNCTION_DISTANCE, AVENUE_ROUTE_LENGTH, AVENUE_START_Z, NGO_QUYEN_CROSSWALK_DISTANCE,
@@ -230,6 +231,20 @@ export function mapAsphaltUVs(
   }
 }
 
+export function mapSidewalkUVs(
+  geometry: THREE.BufferGeometry,
+  offsetX = 0,
+  offsetZ = 0,
+  scaleX = 1,
+  scaleZ = 1,
+) {
+  const { position, uv } = geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    uv.setXY(i, (offsetX + position.getX(i) * scaleX) / 3.6,
+      (offsetZ + position.getZ(i) * scaleZ) / 3.6);
+  }
+}
+
 /**
  * Reworked grand inland boulevard (Phạm Văn Đồng) and its channelized T-junction
  * with the coastal road (Võ Nguyên Giáp). Purely non-colliding decoration.
@@ -259,7 +274,12 @@ export function buildCityBoulevard(
   // Materials
   const markingWhite = trackMat(new THREE.MeshBasicMaterial({ color: '#e6e0ce' }));
   const markingYellow = trackMat(new THREE.MeshBasicMaterial({ color: '#ebc34d' }));
-  const curbMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ccc4b4', roughness: 0.82 }));
+  const curbMat = trackMat(new THREE.MeshStandardMaterial({
+    color: '#e2ddd0',
+    emissive: '#3a362e',
+    emissiveIntensity: 0.04,
+    roughness: 0.78,
+  }));
   const sidewalkTileMat = sidewalk;
   const setbackConcreteMat = trackMat(new THREE.MeshStandardMaterial({ color: '#c4bcb0', roughness: 0.88 }));
   const sandLotMat = trackMat(new THREE.MeshStandardMaterial({ color: '#d7c39c', roughness: 0.96 }));
@@ -284,10 +304,13 @@ export function buildCityBoulevard(
     material: THREE.Material,
     rotY = 0,
   ) {
-    const tiled = material === asphalt || material === grass;
-    const geometry = tiled ? trackGeo(groundUnit.clone()) : groundUnit;
-    if (tiled) {
+    const isAsphaltOrGrass = material === asphalt || material === grass;
+    const isSidewalk = material === sidewalkTileMat;
+    const geometry = isAsphaltOrGrass || isSidewalk ? trackGeo(groundUnit.clone()) : groundUnit;
+    if (isAsphaltOrGrass) {
       mapAsphaltUVs(geometry, x, z, width, length);
+    } else if (isSidewalk) {
+      mapSidewalkUVs(geometry, x, z, width, length);
     }
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, y, z);
@@ -336,82 +359,19 @@ export function buildCityBoulevard(
   // Dead-straight grand boulevard asphalt (27 tiles wide, extending far inland)
   strip(0, (coastalEdgeZ + inlandSeamZ) / 2, halfW * 2, coastalEdgeZ - inlandSeamZ, 0.34, asphalt);
 
-  const tactileStud = trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 6));
-  // Flared corner aprons under the smooth quarter-circle curb returns & right-turn slip lanes
+  // Compact asphalt under-apron tucked beneath each rounded sidewalk corner arc
+  // so no grass peeks through between the avenue and coastal road edges.
+  const cornerRadius = AVENUE_CORNER_RADIUS;
   for (const side of [-1, 1]) {
-    const flareShape = new THREE.Shape();
-    const r = 9.5;
-    flareShape.moveTo(0, 0);
-    flareShape.lineTo(side * r, 0);
-    flareShape.quadraticCurveTo(0, 0, 0, -r);
-    flareShape.closePath();
-    const flareGeo = trackGeo(new THREE.ShapeGeometry(flareShape, 12).rotateX(-Math.PI / 2));
-    mapAsphaltUVs(flareGeo, side * halfW, coastalEdgeZ);
-    const flareMesh = new THREE.Mesh(flareGeo, asphalt);
-    flareMesh.position.set(side * halfW, 0.338, coastalEdgeZ);
-    flareMesh.receiveShadow = true;
-    blvdGroup.add(flareMesh);
-
-    // Outer smooth curved sidewalk curb return (quarter-circle arc)
-    const curbArcPts: THREE.Vector2[] = [];
-    for (let s = 0; s <= 10; s++) {
-      const a = (s / 10) * (Math.PI / 2);
-      const px = side * (halfW + r - Math.sin(a) * r);
-      const pz = coastalEdgeZ - (r - Math.cos(a) * r);
-      curbArcPts.push(new THREE.Vector2(px, pz));
-    }
-    for (let s = 0; s < curbArcPts.length - 1; s++) {
-      const p0 = curbArcPts[s];
-      const p1 = curbArcPts[s + 1];
-      const len = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-      const ang = -Math.atan2(p1.y - p0.y, p1.x - p0.x);
-      strip((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, len + 0.18, 0.34, 0.375, curbMat, ang);
-    }
-
-    const islandX = side * (halfW + 5.5);
-    const islandZ = coastalEdgeZ - 1.8;
-    const islandShape = (inset: number) => {
-      const shape = new THREE.Shape();
-      shape.moveTo(side * inset, inset);
-      shape.lineTo(side * (3.1 - inset), inset);
-      shape.quadraticCurveTo(side * (1.5 + inset), 1.06, side * inset, 2.9 - inset);
-      shape.closePath();
-      return shape;
-    };
-    const curb = new THREE.Mesh(trackGeo(new THREE.ExtrudeGeometry(islandShape(0), {
-      depth: 0.13, bevelEnabled: false,
-    }).rotateX(-Math.PI / 2)), curbMat);
-    curb.position.set(islandX, 0.33, islandZ);
-    curb.receiveShadow = true;
-    const lawnGeometry = trackGeo(new THREE.ShapeGeometry(islandShape(0.20)).rotateX(-Math.PI / 2));
-    mapAsphaltUVs(lawnGeometry, islandX, islandZ);
-    const lawn = new THREE.Mesh(lawnGeometry, grass);
-    lawn.position.set(islandX, 0.464, islandZ);
-    lawn.receiveShadow = true;
-    blvdGroup.add(curb, lawn);
-
-    // Depressed tactile apron beside the refuge and clear of the through sidewalk.
-    strip(islandX - side * 0.5, islandZ - 0.8, 0.94, 1.5, 0.349, setbackConcreteMat);
-    for (const dx of [-0.26, 0, 0.26]) {
-      for (const dz of [-0.27, 0, 0.27]) {
-        const stud = new THREE.Mesh(tactileStud, markingYellow);
-        stud.position.set(islandX - side * 0.5 + dx, 0.355, islandZ - 0.8 + dz);
-        blvdGroup.add(stud);
-      }
-    }
-
-    // Slip-lane mini zebra crosswalk connecting sidewalk to triangular refuge island
-    for (let k = -2; k <= 2; k++) {
-      strip(
-        side * (halfW + 5.4 + k * 0.28),
-        coastalEdgeZ - 4.8 + k * 0.28,
-        0.26,
-        1.45,
-        0.348,
-        markingWhite,
-        side * (Math.PI / 4),
-      );
-    }
+    const padSize = cornerRadius + 0.6;
+    strip(
+      side * (halfW + padSize * 0.5 - 0.1),
+      coastalEdgeZ - padSize * 0.5 + 0.1,
+      padSize,
+      padSize,
+      0.336,
+      asphalt,
+    );
   }
 
   // Second signalized intersection cross street (z = -108)
@@ -441,29 +401,218 @@ export function buildCityBoulevard(
   blvdGroup.add(roundCurb, roundGrass, roundRing);
 
   // ============================================================================
-  // 2. WIDE TILED SIDEWALKS (3 tiles wide) & PLANTED MEDIAN (3.6 tiles wide)
+  // 2. CONTINUOUS ROUNDED-CORNER SIDEWALKS, RAISED CURBS & CROSSWALK RAMPS
   // ============================================================================
   const sidewalkW = AVENUE_SIDEWALK_WIDTH;
-  const approach = AVENUE_APPROACH;
-  strip((approach.minX + approach.maxX) / 2, (approach.minZ + approach.maxZ) / 2,
-    approach.maxX - approach.minX, approach.maxZ - approach.minZ, approach.height + 0.001, sidewalkTileMat);
+  const sidewalkY = 0.38;
+  const sidewalkEndZ = secondJunctionZ + 6.8;
+  const farBackZ = AVENUE_FAR_SIDEWALK_BACK_Z;
+  const cornerOuterX = AVENUE_CORNER_OUTER_X;
+  const curbW = 0.26;
+  const curbBottomY = 0.28;
+  const curbTopY = 0.415;
+  const curbH = curbTopY - curbBottomY;
+  const curbMidY = (curbBottomY + curbTopY) * 0.5;
+  const inlandCrossNorth = AVENUE_INLAND_CROSSING_Z - AVENUE_INLAND_CROSSING_HALF_WIDTH;
+  const inlandCrossSouth = AVENUE_INLAND_CROSSING_Z + AVENUE_INLAND_CROSSING_HALF_WIDTH;
+  const coastCrossOuter = Math.abs(AVENUE_COAST_CROSSING_X) + AVENUE_COAST_CROSSING_HALF_WIDTH;
+  const coastCrossInner = Math.abs(AVENUE_COAST_CROSSING_X) - AVENUE_COAST_CROSSING_HALF_WIDTH;
+
   const sidewalkSegments: Array<[number, number]> = [
-    [AVENUE_SIDEWALK_START_Z, secondJunctionZ + 6.8],
+    [AVENUE_SIDEWALK_START_Z, sidewalkEndZ],
   ];
-  for (const side of [-1, 1]) {
-    for (const [zStart, zEnd] of sidewalkSegments) {
-      const len = zStart - zEnd;
-      const midZ = (zStart + zEnd) / 2;
-      strip(side * (halfW + sidewalkW / 2), midZ, sidewalkW, len, 0.38, sidewalkTileMat);
-      // Raised concrete curb along road edge
-      const curbStart = Math.min(zStart, AVENUE_INLAND_CROSSING_Z - AVENUE_INLAND_CROSSING_HALF_WIDTH);
-      strip(side * (halfW + 0.14), (curbStart + zEnd) / 2, 0.28, curbStart - zEnd, 0.4, curbMat);
-      // Solid white road edge line
-      strip(side * (halfW - 0.35), midZ, 0.16, len, 0.348, markingWhite);
-      // Solid inner yellow/white median edge line
-      strip(side * 2.15, midZ, 0.14, len, 0.348, markingYellow);
+
+  // Shared tactile-dome & ramp materials (low-contrast warm buff to blend naturally)
+  const rampMat = trackMat(new THREE.MeshStandardMaterial({ color: '#d4cec2', roughness: 0.84 }));
+  const tactilePadMat = trackMat(new THREE.MeshStandardMaterial({ color: '#cfc196', roughness: 0.88 }));
+  const tactileDomeMat = trackMat(new THREE.MeshStandardMaterial({ color: '#bcae80', roughness: 0.86 }));
+  const tactileDomeGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.042, 0.016, 6));
+  const unitBoxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
+
+  // Sloped wedge in local space: x ∈ [-0.5, 0.5] (width), z ∈ [-0.5, 0.5] (depth: -0.5 is high end y=1, +0.5 is low end y=0)
+  const wedgeGeo = trackGeo(new THREE.BufferGeometry());
+  wedgeGeo.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [
+        // Top sloped face (two CCW triangles with +Y/+Z normal)
+        -0.5, 1, -0.5, -0.5, 0, 0.5, 0.5, 0, 0.5,
+        -0.5, 1, -0.5, 0.5, 0, 0.5, 0.5, 1, -0.5,
+        // Left flare triangle
+        -0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 1, -0.5,
+        // Right flare triangle
+        0.5, 0, -0.5, 0.5, 1, -0.5, 0.5, 0, 0.5,
+      ],
+      3,
+    ),
+  );
+  wedgeGeo.computeVertexNormals();
+
+  const domePositions: Array<[number, number, number]> = [];
+  const addCurbRamp = (
+    cx: number,
+    cz: number,
+    width: number,
+    depth: number,
+    highY: number,
+    lowY: number,
+    rotY: number,
+  ) => {
+    const rise = Math.max(0.005, highY - lowY);
+    const ramp = new THREE.Mesh(wedgeGeo, rampMat);
+    ramp.position.set(cx, lowY, cz);
+    ramp.rotation.y = rotY;
+    ramp.scale.set(width, rise, depth);
+    ramp.receiveShadow = true;
+    blvdGroup.add(ramp);
+
+    // Subtle tactile warning strip near the lower edge of the ramp
+    const padDepth = 0.28;
+    const localPadZ = depth * 0.22;
+    const padT = 0.5 - localPadZ / depth; // 0 at low edge, 1 at high edge
+    const padY = lowY + rise * padT + 0.004;
+    const sinR = Math.sin(rotY);
+    const cosR = Math.cos(rotY);
+    const pad = new THREE.Mesh(groundUnit, tactilePadMat);
+    pad.position.set(cx + sinR * localPadZ, padY, cz + cosR * localPadZ);
+    pad.rotation.y = rotY;
+    pad.scale.set(width - 0.14, 1, padDepth);
+    pad.receiveShadow = true;
+    blvdGroup.add(pad);
+
+    const cols = Math.max(4, Math.floor((width - 0.3) / 0.28));
+    for (let c = 0; c < cols; c++) {
+      const lx = -((cols - 1) * 0.26) * 0.5 + c * 0.26;
+      for (const lzOff of [-0.06, 0.06]) {
+        const lz = localPadZ + lzOff;
+        const wx = cx + cosR * lx + sinR * lz;
+        const wz = cz - sinR * lx + cosR * lz;
+        domePositions.push([wx, padY + 0.008, wz]);
+      }
     }
+  };
+
+  for (const side of [-1, 1]) {
+    // 1) Single continuous L-shaped sidewalk joining coastal & avenue arms with a rounded road-side corner.
+    // Note: in THREE.Shape prior to rotateX(-PI/2), shapeY = -worldZ, and CCW winding gives +Y normal.
+    const swShape = new THREE.Shape();
+    const yRoad = -coastalEdgeZ; // 32.4
+    const yBack = -farBackZ; // 35.4
+    const yEnd = -sidewalkEndZ; // 101.2
+    const arcCenterY = yRoad + cornerRadius; // 34.4
+
+    if (side === -1) {
+      swShape.moveTo(-cornerOuterX, yRoad);
+      swShape.lineTo(-halfW - cornerRadius, yRoad);
+      swShape.absarc(-halfW - cornerRadius, arcCenterY, cornerRadius, -Math.PI / 2, 0, false);
+      swShape.lineTo(-halfW, yEnd);
+      swShape.lineTo(-halfW - sidewalkW, yEnd);
+      swShape.lineTo(-halfW - sidewalkW, yBack);
+      swShape.lineTo(-cornerOuterX, yBack);
+      swShape.closePath();
+    } else {
+      swShape.moveTo(halfW + cornerRadius, yRoad);
+      swShape.lineTo(cornerOuterX, yRoad);
+      swShape.lineTo(cornerOuterX, yBack);
+      swShape.lineTo(halfW + sidewalkW, yBack);
+      swShape.lineTo(halfW + sidewalkW, yEnd);
+      swShape.lineTo(halfW, yEnd);
+      swShape.lineTo(halfW, arcCenterY);
+      swShape.absarc(halfW + cornerRadius, arcCenterY, cornerRadius, Math.PI, Math.PI * 1.5, false);
+      swShape.closePath();
+    }
+
+    const swGeo = trackGeo(new THREE.ShapeGeometry(swShape, 14).rotateX(-Math.PI / 2));
+    mapSidewalkUVs(swGeo);
+    const swMesh = new THREE.Mesh(swGeo, sidewalkTileMat);
+    swMesh.position.y = sidewalkY;
+    swMesh.receiveShadow = true;
+    blvdGroup.add(swMesh);
+
+    // 2) Continuous slightly raised 3D curb along horizontal coastal arm, around rounded corner, and up avenue arm.
+    const addCurbBar = (w: number, d: number, cx: number, cz: number) => {
+      if (w <= 0.01 || d <= 0.01) return;
+      const bar = new THREE.Mesh(unitBoxGeo, curbMat);
+      bar.position.set(cx, curbMidY, cz);
+      bar.scale.set(w, curbH, d);
+      bar.receiveShadow = true;
+      blvdGroup.add(bar);
+    };
+
+    // Horizontal coastal curb broken cleanly at the coastal crosswalk (±22.5 ± 1.2)
+    const outerStubW = cornerOuterX - coastCrossOuter;
+    if (outerStubW > 0.02) {
+      addCurbBar(outerStubW, curbW, side * (coastCrossOuter + outerStubW * 0.5), coastalEdgeZ - curbW * 0.5);
+    }
+    const innerRunW = coastCrossInner - (halfW + cornerRadius);
+    if (innerRunW > 0.02) {
+      addCurbBar(innerRunW, curbW, side * (halfW + cornerRadius + innerRunW * 0.5), coastalEdgeZ - curbW * 0.5);
+    }
+
+    // Smooth extruded quarter-circle rounded corner curb arc
+    const arcShape = new THREE.Shape();
+    const rOut = cornerRadius;
+    const rIn = cornerRadius - curbW;
+    const acx = side * (halfW + cornerRadius);
+    if (side === -1) {
+      arcShape.absarc(acx, arcCenterY, rOut, -Math.PI / 2, 0, false);
+      arcShape.absarc(acx, arcCenterY, rIn, 0, -Math.PI / 2, true);
+    } else {
+      arcShape.absarc(acx, arcCenterY, rOut, Math.PI, Math.PI * 1.5, false);
+      arcShape.absarc(acx, arcCenterY, rIn, Math.PI * 1.5, Math.PI, true);
+    }
+    arcShape.closePath();
+    const arcCurbGeo = trackGeo(
+      new THREE.ExtrudeGeometry(arcShape, { depth: curbH, bevelEnabled: false, curveSegments: 14 })
+        .rotateX(-Math.PI / 2),
+    );
+    const arcCurb = new THREE.Mesh(arcCurbGeo, curbMat);
+    arcCurb.position.y = curbBottomY;
+    arcCurb.receiveShadow = true;
+    blvdGroup.add(arcCurb);
+
+    // Vertical avenue curb broken cleanly at the inland crosswalk (z = -35.8 ± 1.3)
+    const southStubLen = (coastalEdgeZ - cornerRadius) - inlandCrossSouth;
+    if (southStubLen > 0.02) {
+      addCurbBar(curbW, southStubLen, side * (halfW + curbW * 0.5), inlandCrossSouth + southStubLen * 0.5);
+    }
+    const northRunLen = inlandCrossNorth - sidewalkEndZ;
+    addCurbBar(curbW, northRunLen, side * (halfW + curbW * 0.5), (inlandCrossNorth + sidewalkEndZ) * 0.5);
+
+    // 3) Curb ramps lined up with each crosswalk (no poles or props in front)
+    // Far-side coastal crosswalk ramp (x = ±22.5, sloping +Z toward the coastal carriageway)
+    addCurbRamp(side * 22.5, coastalEdgeZ - 0.44, AVENUE_COAST_CROSSING_HALF_WIDTH * 2, 0.92, 0.382, 0.308, 0);
+    // Near-side coastal crosswalk ramp (x = ±22.5, sloping +Z from road lip to promenade)
+    addCurbRamp(side * 22.5, mouthZ + 0.36, AVENUE_COAST_CROSSING_HALF_WIDTH * 2, 0.74, 0.312, 0.242, 0);
+    // Inland avenue crosswalk ramp (z = -35.8, sloping inward toward the avenue asphalt)
+    addCurbRamp(
+      side * (halfW + 0.44),
+      AVENUE_INLAND_CROSSING_Z,
+      AVENUE_INLAND_CROSSING_HALF_WIDTH * 2,
+      0.9,
+      0.382,
+      0.342,
+      side === -1 ? Math.PI / 2 : -Math.PI / 2,
+    );
+
+    // Solid white road edge line & inner yellow median edge line
+    const lineLen = AVENUE_SIDEWALK_START_Z - sidewalkEndZ;
+    const lineMidZ = (AVENUE_SIDEWALK_START_Z + sidewalkEndZ) * 0.5;
+    strip(side * (halfW - 0.35), lineMidZ, 0.16, lineLen, 0.348, markingWhite);
+    strip(side * 2.15, lineMidZ, 0.14, lineLen, 0.348, markingYellow);
   }
+
+  // Instanced tactile domes across all six curb ramps (single draw call)
+  const domeInst = new THREE.InstancedMesh(tactileDomeGeo, tactileDomeMat, domePositions.length);
+  const domeDummy = new THREE.Object3D();
+  domePositions.forEach(([dx, dy, dz], i) => {
+    domeDummy.position.set(dx, dy, dz);
+    domeDummy.updateMatrix();
+    domeInst.setMatrixAt(i, domeDummy.matrix);
+  });
+  domeInst.instanceMatrix.needsUpdate = true;
+  domeInst.computeBoundingSphere();
+  blvdGroup.add(domeInst);
 
   // Wide planted boulevard median (3.6 tiles wide) with gaps & left-turn pockets at intersections
   const medianW = 3.6;
@@ -656,16 +805,12 @@ export function buildCityBoulevard(
     const ang = (a / 6) * Math.PI * 2;
     shrubCoords.push([Math.cos(ang) * 1.6, secondJunctionZ + Math.sin(ang) * 1.6, 0.75]);
   }
-  // Corner triangular traffic island palms & shrubs
-  for (const side of [-1, 1]) {
-    palmCoords.push([side * (halfW + 6.1), coastalEdgeZ - 2.8, 0.78]);
-    shrubCoords.push([side * (halfW + 7.1), coastalEdgeZ - 2.3, 0.65]);
-    shrubCoords.push([side * (halfW + 5.95), coastalEdgeZ - 3.8, 0.6]);
-  }
-  // Outer sidewalk palms along both sides of the boulevard
+  // Outer setback palms along both sides of the boulevard (kept clear of bus shelters and corner walks)
+  const shelterZs: Record<number, number> = { [-1]: -54, [1]: -56 };
   for (const side of [-1, 1]) {
     for (const [zStart, zEnd] of sidewalkSegments) {
-      for (let z = zStart - 3; z > zEnd + 3; z -= 11.5) {
+      for (let z = zStart - 5.5; z > zEnd + 3; z -= 11.5) {
+        if (Math.abs(z - shelterZs[side]) < 3.6) continue;
         palmCoords.push([side * (halfW + sidewalkW + 0.72), z, 0.92 + hash2(Math.round(z), side + 4, 33) * 0.2]);
       }
     }
@@ -729,9 +874,8 @@ export function buildCityBoulevard(
   }
   const outerLampCoords: Array<[number, number, number]> = []; // [x, z, armDirX]
   for (const side of [-1, 1]) {
-    for (let z = -43; z > secondJunctionZ; z -= 24) {
-      if (Math.abs(z - secondJunctionZ) < 11) continue;
-      outerLampCoords.push([side * (halfW + sidewalkW - 0.35), z, -side]);
+    for (const z of [-52, -76, -96]) {
+      outerLampCoords.push([side * (halfW + 0.45), z, -side]);
     }
   }
 
@@ -850,8 +994,8 @@ export function buildCityBoulevard(
   const inlandLampFrames = [];
   for (let d = AVENUE_START_Z - secondJunctionZ + 21;
     d < AVENUE_JUNCTION_DISTANCE - NGO_QUYEN_CROSSWALK_DISTANCE - 4; d += 16) {
-    inlandLampFrames.push(avenueFrameAt(d, halfW + sidewalkW - 0.4));
-    inlandLampFrames.push(avenueFrameAt(d + 3, -halfW - sidewalkW + 0.4));
+    inlandLampFrames.push(avenueFrameAt(d, halfW + 0.45));
+    inlandLampFrames.push(avenueFrameAt(d + 3, -halfW - 0.45));
   }
   const inlandPosts = new THREE.InstancedMesh(lampPostGeo, steelMat, inlandLampFrames.length);
   const inlandBulbs = new THREE.InstancedMesh(lampBulbGeo, lampBulbMat, inlandLampFrames.length);
@@ -870,15 +1014,16 @@ export function buildCityBoulevard(
   // ============================================================================
   // 4. MAST-ARM TRAFFIC SIGNALS, POLICE BOOTH, BUS SHELTERS & VIETNAMESE SIGNS
   // ============================================================================
-  const updateSignals = buildTrafficSignals(blvdGroup, [
-    { x: -17, z: -36.8, yaw: Math.PI, arm: 6.2, road: 'avenue', ground: 0.21 },
-    { x: -21, z: -18.1, yaw: -Math.PI / 2, arm: 5.2, road: 'coastal', ground: 0.24 },
-    { x: -24, z: -32.9, yaw: Math.PI / 2, arm: 5.2, road: 'coastal', ground: 0.31 },
-    { x: 24, z: -18.1, yaw: -Math.PI / 2, arm: 5.2, road: 'coastal', ground: 0.24 },
-    { x: 21.2, z: -33.2, yaw: Math.PI / 2, arm: 5.2, road: 'coastal', ground: 0.31 },
-    { x: -17, z: secondJunctionZ - 6.5, yaw: Math.PI, arm: 5.6, road: 'avenue', ground: 0.342, phaseOffset: 9 },
-    { x: 17, z: secondJunctionZ + 6.5, yaw: 0, arm: 5.6, road: 'avenue', ground: 0.342, phaseOffset: 9 },
-  ], trackGeo, trackMat);
+  const signalMounts = [
+    { x: -halfW - 0.45, z: -38.6, yaw: Math.PI, arm: 5.6, road: 'avenue' as const, ground: 0.38 },
+    { x: -19.8, z: -18.1, yaw: -Math.PI / 2, arm: 5.2, road: 'coastal' as const, ground: 0.24 },
+    { x: -25.2, z: -32.78, yaw: Math.PI / 2, arm: 5.2, road: 'coastal' as const, ground: 0.38 },
+    { x: 25.2, z: -18.1, yaw: -Math.PI / 2, arm: 5.2, road: 'coastal' as const, ground: 0.24 },
+    { x: 19.8, z: -32.78, yaw: Math.PI / 2, arm: 5.2, road: 'coastal' as const, ground: 0.38 },
+    { x: -halfW - 0.45, z: secondJunctionZ - 6.5, yaw: Math.PI, arm: 5.6, road: 'avenue' as const, ground: 0.38, phaseOffset: 9 },
+    { x: halfW + 0.45, z: secondJunctionZ + 6.5, yaw: 0, arm: 5.6, road: 'avenue' as const, ground: 0.38, phaseOffset: 9 },
+  ];
+  const updateSignals = buildTrafficSignals(blvdGroup, signalMounts, trackGeo, trackMat);
 
   // Small blue-and-white Police Booth (Chốt CSGT) on the north-west corner setback
   const boothX = halfW + 6.6;
@@ -897,25 +1042,29 @@ export function buildCityBoulevard(
   beaconPolice.position.set(boothX, 2.8, boothZ);
   blvdGroup.add(beaconPolice);
 
-  // Two cozy bus shelters along outer boulevard setbacks, facing the road.
+  // Two cozy bus shelters set back behind the outer sidewalk edge so pedestrians pass freely.
   const shelterKit = createBusShelterKit(trackGeo, trackMat);
-  for (const [bx, bz, faceDir] of [
-    [-halfW - 2.1, -54, 1],
-    [halfW + 2.1, -56, -1],
-  ] as const) {
+  const shelterPlacements = [
+    [-halfW - sidewalkW - 1.1, -54, 1],
+    [halfW + sidewalkW + 1.1, -56, -1],
+  ] as const;
+  for (const [bx, bz, faceDir] of shelterPlacements) {
+    // Paved waiting bay pad flush with the adjacent sidewalk
+    addBox(2.2, 0.16, 5.2, bx, 0.30, bz, setbackConcreteMat);
     const shelter = shelterKit.create();
     shelter.position.set(bx, 0.38, bz);
     shelter.rotation.y = (faceDir * Math.PI) / 2;
     blvdGroup.add(shelter);
   }
 
+  const placedSigns = avenueSigns(halfW);
   const signLitMats: THREE.MeshStandardMaterial[] = [...shelterKit.litMats];
-  for (const sign of avenueSigns(halfW)) {
+  for (const sign of placedSigns) {
     const { x, z, yaw, ground, width, height, lines, mount, speed, background } = sign;
     const rig = new THREE.Group();
     rig.position.set(x, ground, z);
     rig.rotation.y = yaw;
-    const boardY = mount === 'posts' ? 3.55 : 2.45;
+    const boardY = mount === 'posts' || height > 1.0 ? 3.55 : 2.5;
     const postHeight = boardY + height * 0.3;
     for (const postX of mount === 'posts' ? [-width * 0.32, width * 0.32] : [0]) {
       const base = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.42, 0.13, 0.42)), curbMat);
@@ -1169,10 +1318,20 @@ export function buildCityBoulevard(
   const nightMtnCol = new THREE.Color('#192536');
 
   for (const [index, [x, z]] of [...palmCoords, ...outerLampCoords, ...shrubCoords].entries()) {
-    const radius = 0.28;
+    const radius = 0.24;
     colliders.push({ id: `boulevard-prop-${index}`, minX: x - radius, maxX: x + radius,
       minZ: z - radius, maxZ: z + radius, tag: 'prop' });
   }
+  signalMounts.forEach((m, index) => {
+    const r = 0.24;
+    colliders.push({ id: `boulevard-signal-${index}`, minX: m.x - r, maxX: m.x + r,
+      minZ: m.z - r, maxZ: m.z + r, tag: 'prop' });
+  });
+  placedSigns.forEach((s, index) => {
+    const r = 0.22;
+    colliders.push({ id: `boulevard-sign-${index}`, minX: s.x - r, maxX: s.x + r,
+      minZ: s.z - r, maxZ: s.z + r, tag: 'prop' });
+  });
 
   return {
     colliders,
@@ -1185,9 +1344,10 @@ export function buildCityBoulevard(
       inlandLeaves.count = inlandTrunks.count = quality === 'low' ? Math.ceil(inlandPlants.length / 2) : inlandPlants.length;
       updateStreetscape(nightFactor);
 
-      // Soft wet-looking sheen on asphalt at night & warm lamp light pools
+      // Soft wet-looking sheen on asphalt at night, subtle night-readable curb edge, warm lamp light pools
       const lampGlow = Math.max(0, (nightFactor - 0.08) / 0.92 + goldenFactor * 0.35);
       asphalt.roughness = 0.88 - nightFactor * 0.12;
+      curbMat.emissiveIntensity = 0.04 + nightFactor * 0.24;
       lampBulbMat.emissiveIntensity = 0.25 + lampGlow * 2.4;
       poolMat.opacity = Math.min(0.28, lampGlow * 0.29);
       poolInst.visible = lampGlow > 0.06;

@@ -44,13 +44,17 @@ export const AVENUE_COAST_CROSSING_HALF_WIDTH = 1.2;
 export const AVENUE_INLAND_CROSSING_Z = -35.8;
 export const AVENUE_INLAND_CROSSING_HALF_WIDTH = 1.3;
 
+export const AVENUE_CORNER_RADIUS = 2.0;
+export const AVENUE_CORNER_OUTER_X = 24.0;
+export const AVENUE_FAR_SIDEWALK_BACK_Z = -35.4;
+
 const { avenueHalfWidth } = EAST_SEA_PARK;
 export const AVENUE_WALK_ANCHOR = { x: -avenueHalfWidth - AVENUE_SIDEWALK_WIDTH / 2, z: -45 };
 export const AVENUE_APPROACH = {
   minX: AVENUE_COAST_CROSSING_X - AVENUE_COAST_CROSSING_HALF_WIDTH,
-  maxX: -avenueHalfWidth + 1,
-  minZ: -35.4,
-  maxZ: -32.45,
+  maxX: -avenueHalfWidth,
+  minZ: AVENUE_FAR_SIDEWALK_BACK_Z,
+  maxZ: -32.4,
   height: 0.38,
 };
 

@@ -1,46 +1,16 @@
 import * as THREE from 'three';
 
-export type SignalColor = 'green' | 'yellow' | 'red';
+export type SignalPhase = 'green' | 'yellow' | 'red';
 
 export interface SignalState {
-  secondsRemaining: number;
-  coastal: SignalColor;
-  avenue: SignalColor;
-  /** True when pedestrians may safely cross the inland avenue arm (avenue traffic is RED). */
-  pedCrossAvenue: boolean;
-  /** True when pedestrians may safely cross the coastal road (coastal traffic is RED). */
+  coastal: SignalPhase;
+  avenue: SignalPhase;
   pedCrossCoastal: boolean;
+  pedCrossAvenue: boolean;
+  secondsRemaining: number;
 }
 
-const phases = [
-  { end: 23, coastal: 'green', avenue: 'red', pedCrossAvenue: true, pedCrossCoastal: false },
-  { end: 25, coastal: 'yellow', avenue: 'red', pedCrossAvenue: false, pedCrossCoastal: false },
-  { end: 27, coastal: 'red', avenue: 'red', pedCrossAvenue: false, pedCrossCoastal: false },
-  { end: 43, coastal: 'red', avenue: 'green', pedCrossAvenue: false, pedCrossCoastal: true },
-  { end: 45, coastal: 'red', avenue: 'yellow', pedCrossAvenue: false, pedCrossCoastal: false },
-  { end: 47, coastal: 'red', avenue: 'red', pedCrossAvenue: false, pedCrossCoastal: false },
-] as const;
-
-export function sampleSignalState(elapsed: number, out?: SignalState): SignalState {
-  const cycle = phases[phases.length - 1].end;
-  const time = ((elapsed % cycle) + cycle) % cycle;
-  let phase = phases[0] as (typeof phases)[number];
-  for (const candidate of phases) {
-    if (time < candidate.end) {
-      phase = candidate;
-      break;
-    }
-  }
-  if (!out) return { ...phase, secondsRemaining: phase.end - time };
-  out.avenue = phase.avenue;
-  out.coastal = phase.coastal;
-  out.pedCrossAvenue = phase.pedCrossAvenue;
-  out.pedCrossCoastal = phase.pedCrossCoastal;
-  out.secondsRemaining = phase.end - time;
-  return out;
-}
-
-interface SignalMount {
+export interface SignalMount {
   x: number;
   z: number;
   yaw: number;
@@ -50,132 +20,184 @@ interface SignalMount {
   phaseOffset?: number;
 }
 
-const signalDisplays = new Map<string, THREE.CanvasTexture>();
+type TrackGeo = <T extends THREE.BufferGeometry>(geometry: T) => T;
+type TrackMat = <T extends THREE.Material>(material: T) => T;
 
-function displayTexture(text: string, color: string) {
-  const key = color + text;
-  let texture = signalDisplays.get(key);
-  if (texture) return texture;
-  const canvas = document.createElement('canvas');
-  canvas.width = 32;
-  canvas.height = 24;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#141a1e';
-  ctx.fillRect(0, 0, 32, 24);
-  ctx.fillStyle = color;
-  if (text === 'walk' || text === 'stop') {
-    ctx.fillRect(14, 3, 4, 4);
-    ctx.fillRect(14, 8, 4, 7);
-    ctx.fillRect(11, 9, 3, 6);
-    ctx.fillRect(18, 9, 3, text === 'walk' ? 3 : 6);
-    ctx.fillRect(text === 'walk' ? 10 : 13, 15, 3, 6);
-    ctx.fillRect(text === 'walk' ? 19 : 17, 15, 3, 6);
+const GREEN_SEC = 13;
+const YELLOW_SEC = 3;
+const HALF_CYCLE = GREEN_SEC + YELLOW_SEC;
+const FULL_CYCLE = HALF_CYCLE * 2;
+
+export function sampleSignalState(elapsed: number, out?: SignalState): SignalState {
+  const t = ((elapsed % FULL_CYCLE) + FULL_CYCLE) % FULL_CYCLE;
+  let coastal: SignalPhase;
+  let avenue: SignalPhase;
+  let secondsRemaining: number;
+
+  if (t < GREEN_SEC) {
+    coastal = 'green';
+    avenue = 'red';
+    secondsRemaining = GREEN_SEC - t;
+  } else if (t < HALF_CYCLE) {
+    coastal = 'yellow';
+    avenue = 'red';
+    secondsRemaining = HALF_CYCLE - t;
+  } else if (t < HALF_CYCLE + GREEN_SEC) {
+    coastal = 'red';
+    avenue = 'green';
+    secondsRemaining = HALF_CYCLE + GREEN_SEC - t;
   } else {
-    ctx.font = 'bold 20px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(text, 16, 19);
+    coastal = 'red';
+    avenue = 'yellow';
+    secondsRemaining = FULL_CYCLE - t;
   }
-  texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.magFilter = THREE.NearestFilter;
-  signalDisplays.set(key, texture);
-  return texture;
+
+  const target = out ?? {
+    coastal: 'green',
+    avenue: 'red',
+    pedCrossCoastal: false,
+    pedCrossAvenue: true,
+    secondsRemaining: GREEN_SEC,
+  };
+  target.coastal = coastal;
+  target.avenue = avenue;
+  target.pedCrossCoastal = coastal === 'red' && avenue === 'green';
+  target.pedCrossAvenue = avenue === 'red' && coastal === 'green';
+  target.secondsRemaining = secondsRemaining;
+  return target;
+}
+
+interface SignalLensGroup {
+  road: 'coastal' | 'avenue';
+  phaseOffset: number;
+  red: THREE.MeshStandardMaterial;
+  yellow: THREE.MeshStandardMaterial;
+  green: THREE.MeshStandardMaterial;
+  pedRed: THREE.MeshStandardMaterial;
+  pedGreen: THREE.MeshStandardMaterial;
 }
 
 export function buildTrafficSignals(
   group: THREE.Group,
   mounts: SignalMount[],
-  trackGeo: <T extends THREE.BufferGeometry>(geometry: T) => T,
-  trackMat: <T extends THREE.Material>(material: T) => T,
-) {
-  const housing = trackMat(new THREE.MeshStandardMaterial({ color: '#252b30', roughness: 0.82 }));
-  const concrete = trackMat(new THREE.MeshStandardMaterial({ color: '#bcbab1' }));
-  const cube = trackGeo(new THREE.BoxGeometry());
-  const lens = trackGeo(new THREE.CircleGeometry(0.108, 10));
-  const plane = trackGeo(new THREE.PlaneGeometry());
-  // Cache all countdown frames before the first animation update.
-  const countdownTextures = Array.from({ length: 24 }, (_, second) => displayTexture(String(second), '#ffcf38'));
-  const colors = { red: '#ff4638', yellow: '#ffcf38', green: '#45ee79' };
-  const makeFace = (mount: SignalMount) => ({
-    road: mount.road,
-    phaseOffset: mount.phaseOffset,
-    indicators: Object.entries(colors).map(([color, hex]) => ({
-      color, hex, material: trackMat(new THREE.MeshBasicMaterial({ color: '#18211f', toneMapped: false })),
-    })),
-    countdown: trackMat(new THREE.MeshBasicMaterial({ map: countdownTextures[0] })),
-    pedestrian: trackMat(new THREE.MeshBasicMaterial({ map: displayTexture('stop', '#ff4c40') })),
-  });
-  const faces = new Map<string, ReturnType<typeof makeFace>>();
-  const batches = new Map<THREE.Material, Map<THREE.BufferGeometry, THREE.Matrix4[]>>();
+  trackGeo: TrackGeo,
+  trackMat: TrackMat,
+): (sig: SignalState, nightFactor: number, elapsed: number) => void {
+  const poleMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#2b333b', roughness: 0.48, metalness: 0.56 }),
+  );
+  const baseMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#c8c1b4', roughness: 0.84 }),
+  );
+  const housingMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: '#1b2026', roughness: 0.62, metalness: 0.3 }),
+  );
+
+  const baseGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.16, 0.46));
+  const poleGeo = trackGeo(new THREE.CylinderGeometry(0.09, 0.12, 5.7, 8));
+  const collarGeo = trackGeo(new THREE.BoxGeometry(0.26, 0.24, 0.26));
+  const armUnitGeo = trackGeo(new THREE.BoxGeometry(1, 0.12, 0.12));
+  const headGeo = trackGeo(new THREE.BoxGeometry(0.36, 0.96, 0.28));
+  const visorGeo = trackGeo(new THREE.BoxGeometry(0.32, 0.06, 0.16));
+  const lensGeo = trackGeo(new THREE.CylinderGeometry(0.1, 0.1, 0.05, 8));
+  lensGeo.rotateX(Math.PI / 2);
+  const pedHeadGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.56, 0.22));
+  const pedLensGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.16, 0.04));
+
+  const lensGroups = new Map<string, SignalLensGroup>();
+  const getLensGroup = (road: 'coastal' | 'avenue', phaseOffset: number): SignalLensGroup => {
+    const key = `${road}:${phaseOffset}`;
+    const existing = lensGroups.get(key);
+    if (existing) return existing;
+    const makeLens = (color: string) =>
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color,
+          emissive: color,
+          emissiveIntensity: 0.08,
+          roughness: 0.3,
+          toneMapped: false,
+        }),
+      );
+    const created: SignalLensGroup = {
+      road,
+      phaseOffset,
+      red: makeLens('#ff3b30'),
+      yellow: makeLens('#ffcc00'),
+      green: makeLens('#34d058'),
+      pedRed: makeLens('#ff453a'),
+      pedGreen: makeLens('#30d158'),
+    };
+    lensGroups.set(key, created);
+    return created;
+  };
+
   for (const mount of mounts) {
     const rig = new THREE.Group();
     rig.position.set(mount.x, mount.ground, mount.z);
     rig.rotation.y = mount.yaw;
 
+    const base = new THREE.Mesh(baseGeo, baseMat);
+    base.position.y = 0.08;
+    const pole = new THREE.Mesh(poleGeo, poleMat);
+    pole.position.y = 2.85;
+    const collar = new THREE.Mesh(collarGeo, poleMat);
+    collar.position.y = 5.45;
+    const arm = new THREE.Mesh(armUnitGeo, poleMat);
+    arm.scale.x = mount.arm;
+    arm.position.set(-mount.arm * 0.5, 5.45, 0);
+    rig.add(base, pole, collar, arm);
 
-    function box(x: number, y: number, z: number, width: number, height: number, depth: number, material = housing) {
-      const mesh = new THREE.Mesh(cube, material);
-      mesh.position.set(x, y, z);
-      mesh.scale.set(width, height, depth);
-      rig.add(mesh);
-    }
+    const lenses = getLensGroup(mount.road, mount.phaseOffset ?? 0);
+    const headOffsets = mount.arm >= 5 ? [-mount.arm * 0.48, -mount.arm * 0.86] : [-mount.arm * 0.7];
+    for (const hx of headOffsets) {
+      const head = new THREE.Mesh(headGeo, housingMat);
+      head.position.set(hx, 5.05, 0);
+      rig.add(head);
 
-    box(0, 0.08, 0, 0.56, 0.16, 0.56, concrete);
-    box(0, 2.63, 0, 0.22, 5.1, 0.22);
-    box(-mount.arm / 2, 5.07, 0, mount.arm, 0.13, 0.17);
-    const key = `${mount.road}:${mount.phaseOffset ?? 0}`;
-    let face = faces.get(key);
-    if (!face) {
-      face = makeFace(mount);
-      faces.set(key, face);
-    }
-    const { indicators, countdown, pedestrian } = face;
-    for (const [x, y] of [[-mount.arm * 0.54, 4.58], [-mount.arm * 0.91, 4.58], [0, 3.27]]) {
-      box(x, y, 0.04, 0.38, 1.08, 0.30);
-      indicators.forEach(({ material }, index) => {
-        const lamp = new THREE.Mesh(lens, material);
-        lamp.position.set(x, y + 0.20 - index * 0.28, 0.196);
-        rig.add(lamp);
-      });
-      const display = new THREE.Mesh(plane, countdown);
-      display.scale.set(0.24, 0.16, 1);
-      display.position.set(x, y + 0.42, 0.198);
-      rig.add(display);
-    }
-    box(-0.13, 2.12, 0, 0.26, 0.35, 0.40);
-    const pedestrianFace = new THREE.Mesh(plane, pedestrian);
-    pedestrianFace.rotation.y = -Math.PI / 2;
-    pedestrianFace.position.set(-0.266, 2.12, 0);
-    pedestrianFace.scale.set(0.32, 0.26, 1);
-    rig.add(pedestrianFace);
-    rig.updateMatrixWorld(true);
-    for (const child of rig.children) {
-      if (!(child instanceof THREE.Mesh) || !(child.material instanceof THREE.Material)) continue;
-      const geometries = batches.get(child.material) ?? new Map<THREE.BufferGeometry, THREE.Matrix4[]>();
-      const matrices = geometries.get(child.geometry) ?? [];
-      matrices.push(child.matrixWorld.clone());
-      geometries.set(child.geometry, matrices);
-      batches.set(child.material, geometries);
-    }
-  }
-  for (const [material, geometries] of batches) {
-    for (const [geometry, matrices] of geometries) {
-      const instances = new THREE.InstancedMesh(geometry, material, matrices.length);
-      matrices.forEach((matrix, index) => instances.setMatrixAt(index, matrix));
-      group.add(instances);
-    }
-  }
-
-  return (primary: SignalState, night: number, elapsed: number) => {
-    for (const { road, phaseOffset, indicators, countdown, pedestrian } of faces.values()) {
-      const state = phaseOffset ? sampleSignalState(elapsed + phaseOffset) : primary;
-      for (const { color, hex, material } of indicators) {
-        const lit = state[road] === color;
-        material.color.set(lit ? hex : '#18211f').multiplyScalar(lit ? 1 + night * 0.35 : 1);
+      const aspects: Array<[number, THREE.MeshStandardMaterial]> = [
+        [0.28, lenses.red],
+        [0, lenses.yellow],
+        [-0.28, lenses.green],
+      ];
+      for (const [dy, mat] of aspects) {
+        const frontLens = new THREE.Mesh(lensGeo, mat);
+        frontLens.position.set(hx, 5.05 + dy, 0.14);
+        const backLens = new THREE.Mesh(lensGeo, mat);
+        backLens.position.set(hx, 5.05 + dy, -0.14);
+        const visor = new THREE.Mesh(visorGeo, housingMat);
+        visor.position.set(hx, 5.05 + dy + 0.12, 0.19);
+        rig.add(frontLens, backLens, visor);
       }
-      const walk = road === 'avenue' ? state.pedCrossAvenue : state.pedCrossCoastal;
-      pedestrian.map = displayTexture(walk ? 'walk' : 'stop', walk ? '#4ef088' : '#ff4c40');
-      countdown.map = countdownTextures[Math.ceil(state.secondsRemaining)];
+    }
+
+    const pedHead = new THREE.Mesh(pedHeadGeo, housingMat);
+    pedHead.position.set(-0.22, 2.65, 0);
+    const pRed = new THREE.Mesh(pedLensGeo, lenses.pedRed);
+    pRed.position.set(-0.22, 2.78, 0.11);
+    const pGreen = new THREE.Mesh(pedLensGeo, lenses.pedGreen);
+    pGreen.position.set(-0.22, 2.52, 0.11);
+    rig.add(pedHead, pRed, pGreen);
+
+    group.add(rig);
+  }
+
+  const scratch = sampleSignalState(0);
+
+  return (sig, nightFactor, elapsed) => {
+    const litBoost = 1.65 + nightFactor * 1.45;
+    const dimLevel = 0.04;
+    for (const lg of lensGroups.values()) {
+      const state =
+        lg.phaseOffset === 0 ? sig : sampleSignalState(elapsed + lg.phaseOffset, scratch);
+      const phase = lg.road === 'coastal' ? state.coastal : state.avenue;
+      lg.red.emissiveIntensity = phase === 'red' ? litBoost : dimLevel;
+      lg.yellow.emissiveIntensity = phase === 'yellow' ? litBoost : dimLevel;
+      lg.green.emissiveIntensity = phase === 'green' ? litBoost : dimLevel;
+
+      const pedGo = lg.road === 'coastal' ? state.pedCrossCoastal : state.pedCrossAvenue;
+      lg.pedGreen.emissiveIntensity = pedGo ? litBoost * 0.85 : dimLevel;
+      lg.pedRed.emissiveIntensity = pedGo ? dimLevel : litBoost * 0.85;
     }
   };
 }
