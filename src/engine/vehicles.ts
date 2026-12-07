@@ -91,7 +91,7 @@ export class VehicleAssetLibrary {
   private readonly textures: THREE.Texture[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly matCache = new Map<string, THREE.MeshLambertMaterial>();
-  private readonly texCache = new Map<string, THREE.CanvasTexture>();
+  private readonly busSignMats = new Map<string, THREE.MeshBasicMaterial>();
 
   private readonly shadowTex: THREE.CanvasTexture;
   private readonly headlightConeTex: THREE.CanvasTexture;
@@ -170,6 +170,22 @@ export class VehicleAssetLibrary {
     const m = this.trackMat(new THREE.MeshLambertMaterial({ color: hex }));
     this.matCache.set(key, m);
     return m;
+  }
+
+  private texturedMat(key: string, makeTexture: () => THREE.CanvasTexture): THREE.MeshLambertMaterial {
+    const cached = this.matCache.get(key);
+    if (cached) return cached;
+    const material = this.trackMat(new THREE.MeshLambertMaterial({ map: makeTexture() }));
+    this.matCache.set(key, material);
+    return material;
+  }
+
+  private busSignMat(route: string): THREE.MeshBasicMaterial {
+    const cached = this.busSignMats.get(route);
+    if (cached) return cached;
+    const material = this.trackMat(new THREE.MeshBasicMaterial({ map: this.buildBusFrontSignTexture(route) }));
+    this.busSignMats.set(route, material);
+    return material;
   }
 
   private panelMat(
@@ -281,12 +297,7 @@ export class VehicleAssetLibrary {
   private buildBusSideTexture(
     bodyHex: string,
     stripeHex: string,
-    routeNum: string,
   ): THREE.CanvasTexture {
-    const key = `bus:${bodyHex}:${stripeHex}:${routeNum}`;
-    const cached = this.texCache.get(key);
-    if (cached) return cached;
-
     const [c, ctx] = makePixelCanvas(64, 20);
     ctx.fillStyle = bodyHex;
     ctx.fillRect(0, 0, 64, 20);
@@ -311,15 +322,10 @@ export class VehicleAssetLibrary {
     ctx.strokeStyle = shadeHex(bodyHex, 0.6);
     ctx.strokeRect(0.5, 0.5, 63, 19);
 
-    const tex = this.trackTex(toPixelTexture(c));
-    this.texCache.set(key, tex);
-    return tex;
+    return this.trackTex(toPixelTexture(c));
   }
 
   private buildBusFrontSignTexture(routeNum: string): THREE.CanvasTexture {
-    const key = `bussign:${routeNum}`;
-    const cached = this.texCache.get(key);
-    if (cached) return cached;
     const [c, ctx] = makePixelCanvas(16, 6);
     ctx.fillStyle = '#1b232c';
     ctx.fillRect(0, 0, 16, 6);
@@ -328,15 +334,10 @@ export class VehicleAssetLibrary {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(routeNum, 8, 3.5);
-    const tex = this.trackTex(toPixelTexture(c));
-    this.texCache.set(key, tex);
-    return tex;
+    return this.trackTex(toPixelTexture(c));
   }
 
   private buildTaxiSideTexture(variant: 'mailinh' | 'vinasun'): THREE.CanvasTexture {
-    const key = `taxi:${variant}`;
-    const cached = this.texCache.get(key);
-    if (cached) return cached;
     const [c, ctx] = makePixelCanvas(32, 12);
     if (variant === 'mailinh') {
       ctx.fillStyle = '#1d8a4b';
@@ -360,15 +361,10 @@ export class VehicleAssetLibrary {
       ctx.strokeStyle = '#9aa5ad';
     }
     ctx.strokeRect(0.5, 0.5, 31, 11);
-    const tex = this.trackTex(toPixelTexture(c));
-    this.texCache.set(key, tex);
-    return tex;
+    return this.trackTex(toPixelTexture(c));
   }
 
   private buildTruckBoxTexture(brandColor: string): THREE.CanvasTexture {
-    const key = `truckbox:${brandColor}`;
-    const cached = this.texCache.get(key);
-    if (cached) return cached;
     const [c, ctx] = makePixelCanvas(32, 16);
     ctx.fillStyle = '#e8ecf0';
     ctx.fillRect(0, 0, 32, 16);
@@ -380,15 +376,10 @@ export class VehicleAssetLibrary {
     ctx.fillRect(6, 4, 8, 2);
     ctx.strokeStyle = '#9aa4ae';
     ctx.strokeRect(0.5, 0.5, 31, 15);
-    const tex = this.trackTex(toPixelTexture(c));
-    this.texCache.set(key, tex);
-    return tex;
+    return this.trackTex(toPixelTexture(c));
   }
 
   private buildDeliveryBoxTexture(bg: string, label: string): THREE.CanvasTexture {
-    const key = `dbox:${bg}:${label}`;
-    const cached = this.texCache.get(key);
-    if (cached) return cached;
     const [c, ctx] = makePixelCanvas(12, 10);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, 12, 10);
@@ -398,9 +389,7 @@ export class VehicleAssetLibrary {
     ctx.fillRect(3, 4, 6, 2);
     ctx.strokeStyle = shadeHex(bg, 0.58);
     ctx.strokeRect(0.5, 0.5, 11, 9);
-    const tex = this.trackTex(toPixelTexture(c));
-    this.texCache.set(key, tex);
-    return tex;
+    return this.trackTex(toPixelTexture(c));
   }
 
   private addBox(
@@ -644,9 +633,7 @@ export class VehicleAssetLibrary {
           helmetHex: '#169643',
           leanForward: 0.08,
         });
-        const boxMat = this.trackMat(
-          new THREE.MeshLambertMaterial({ map: this.buildDeliveryBoxTexture('#18a34a', 'grab') }),
-        );
+        const boxMat = this.texturedMat('box:grab', () => this.buildDeliveryBoxTexture('#18a34a', 'grab'));
         this.addBox(bodyPivot, 0.46, 0.42, 0.44, 0, 0.92, -0.48, boxMat);
       } else if (type === 'moto_be') {
         this.addRider(bodyPivot, rng, {
@@ -656,9 +643,7 @@ export class VehicleAssetLibrary {
           helmetHex: '#1c263d',
           leanForward: 0.08,
         });
-        const boxMat = this.trackMat(
-          new THREE.MeshLambertMaterial({ map: this.buildDeliveryBoxTexture('#f2c229', 'be') }),
-        );
+        const boxMat = this.texturedMat('box:be', () => this.buildDeliveryBoxTexture('#f2c229', 'be'));
         this.addBox(bodyPivot, 0.46, 0.42, 0.44, 0, 0.92, -0.48, boxMat);
       } else if (type === 'moto_shopee') {
         this.addRider(bodyPivot, rng, {
@@ -668,9 +653,7 @@ export class VehicleAssetLibrary {
           helmetHex: '#eb5528',
           leanForward: 0.08,
         });
-        const boxMat = this.trackMat(
-          new THREE.MeshLambertMaterial({ map: this.buildDeliveryBoxTexture('#eb5528', 'shopee') }),
-        );
+        const boxMat = this.texturedMat('box:shopee', () => this.buildDeliveryBoxTexture('#eb5528', 'shopee'));
         this.addBox(bodyPivot, 0.46, 0.42, 0.44, 0, 0.92, -0.48, boxMat);
       } else if (type === 'moto_two') {
         this.addRider(bodyPivot, rng, { z: 0.02, ySeat: 0.7, leanForward: 0.08 });
@@ -802,11 +785,8 @@ export class VehicleAssetLibrary {
       const isMaiLinh = type === 'taxi_mailinh';
       const baseHex = isMaiLinh ? '#1d8a4b' : '#edf1f2';
       const bodyMat = this.panelMat(baseHex);
-      const sideMat = this.trackMat(
-        new THREE.MeshLambertMaterial({
-          map: this.buildTaxiSideTexture(isMaiLinh ? 'mailinh' : 'vinasun'),
-        }),
-      );
+      const taxiVariant = isMaiLinh ? 'mailinh' : 'vinasun';
+      const sideMat = this.texturedMat(`taxi:${taxiVariant}`, () => this.buildTaxiSideTexture(taxiVariant));
       const lower = new THREE.Mesh(this.unitBox, [
         sideMat,
         sideMat,
@@ -1004,11 +984,8 @@ export class VehicleAssetLibrary {
       const cabColors = ['#e8ecef', '#2f65a3', '#c7443c'];
       const brandColors = ['#2b75b8', '#d95734', '#1f8a5b', '#e0a92b'];
       const cabMat = this.panelMat(cabColors[Math.floor(rng() * cabColors.length)]);
-      const boxSideMat = this.trackMat(
-        new THREE.MeshLambertMaterial({
-          map: this.buildTruckBoxTexture(brandColors[Math.floor(rng() * brandColors.length)]),
-        }),
-      );
+      const brandColor = brandColors[Math.floor(rng() * brandColors.length)];
+      const boxSideMat = this.texturedMat(`truckbox:${brandColor}`, () => this.buildTruckBoxTexture(brandColor));
       const boxTopMat = this.panelMat('#e2e7eb');
       const wr = 0.38;
 
@@ -1063,11 +1040,7 @@ export class VehicleAssetLibrary {
         { body: '#e8f0eb', stripe: '#228c56', route: '11' },
       ];
       const v = variants[Math.floor(rng() * variants.length)];
-      const sideMat = this.trackMat(
-        new THREE.MeshLambertMaterial({
-          map: this.buildBusSideTexture(v.body, v.stripe, v.route),
-        }),
-      );
+      const sideMat = this.texturedMat(`bus:${v.body}:${v.stripe}`, () => this.buildBusSideTexture(v.body, v.stripe));
       const endMat = this.panelMat(v.body, v.stripe, 0.62, 0.14);
       const roofMat = this.panelMat(mixHex(v.body, '#ffffff', 0.25));
       const wr = 0.42;
@@ -1085,9 +1058,7 @@ export class VehicleAssetLibrary {
       bodyPivot.add(shell);
 
       this.addBox(bodyPivot, 1.92, 0.86, 0.06, 0, 1.66, 3.57, this.glassMat);
-      const signMat = this.trackMat(
-        new THREE.MeshBasicMaterial({ map: this.buildBusFrontSignTexture(v.route) }),
-      );
+      const signMat = this.busSignMat(v.route);
       this.addBox(bodyPivot, 0.92, 0.26, 0.06, 0, 2.26, 3.57, signMat);
       this.addBox(bodyPivot, 1.78, 0.62, 0.06, 0, 1.74, -3.57, this.glassMat);
       this.addBox(bodyPivot, 1.24, 0.22, 2.2, 0, 2.56, 0.4, this.solidMat('#d5dce2'));
@@ -1174,6 +1145,6 @@ export class VehicleAssetLibrary {
     this.textures.length = 0;
     this.materials.length = 0;
     this.matCache.clear();
-    this.texCache.clear();
+    this.busSignMats.clear();
   }
 }
