@@ -30,11 +30,13 @@ import { DEFAULT_PLAYER_APPEARANCE } from './sprites';
 import { createProceduralTextures, type ProceduralTextureSet } from './textures';
 import { PlayerWaterEffects } from './waterEffects';
 import { buildRegionWorld, type BuiltWorld } from './worldBuilder';
+import { renderWorldMap, type BakedWorldMap } from '../map/mapRenderer';
 
 export interface EngineCallbacks {
   onPhaseChange: (phase: GamePhase) => void;
   onHudUpdate: (snapshot: GameHudSnapshot) => void;
   onPlayerPose?: (pose: PlayerWorldPose) => void;
+  onMapReady?: (bakedMap: BakedWorldMap) => void;
   onDialogueChange: (dialogue: DialogueState | null) => void;
   onMuteChange: (muted: boolean) => void;
   onCameraDistanceChange?: (distance: number) => void;
@@ -69,6 +71,7 @@ export class GameEngine {
   private npcManager!: NpcManager;
   private ambientLife!: AmbientLifeManager;
   private waterEffects!: PlayerWaterEffects;
+  private bakedMap: BakedWorldMap | null = null;
 
   private phase: GamePhase = 'title';
   private quality: QualityLevel = 'low';
@@ -248,6 +251,10 @@ export class GameEngine {
     this.world.coastalScenery.setCamera(this.cameraRig.camera);
     this.scene.add(this.world.root);
 
+    // Render and cache the top-down pixel-art world map once per region load
+    this.bakedMap = renderWorldMap(this.renderer, this.world.root, region);
+    this.callbacks.onMapReady?.(this.bakedMap);
+
     this.waterEffects = new PlayerWaterEffects();
     this.scene.add(this.waterEffects.group);
 
@@ -291,6 +298,10 @@ export class GameEngine {
       this.player.actor.y,
       this.player.actor.z,
     );
+  }
+
+  public getBakedMap(): BakedWorldMap | null {
+    return this.bakedMap;
   }
 
   public setPhase(nextPhase: GamePhase) {
@@ -994,8 +1005,17 @@ export class GameEngine {
     const { x, y, z } = this.player.actor;
     const facing = this.player.worldFacing;
     this.callbacks.onPlayerPose?.({
-      regionId: this.region.id, regionName: this.region.name,
-      x, y, z, facingX: facing.x, facingZ: facing.z,
+      regionId: this.region.id,
+      regionName: this.region.name,
+      x,
+      y,
+      z,
+      facingX: facing.x,
+      facingZ: facing.z,
+      boX: this.companion?.x,
+      boZ: this.companion?.z,
+      boEnabled: this.boEnabled,
+      cameraYaw: this.cameraRig.getYaw(),
     });
   }
 

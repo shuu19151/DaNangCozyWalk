@@ -2,20 +2,28 @@ export const EAST_SEA_PARK = {
   halfWidth: 17,
   bridgeX: -48,
   rearZ: -16.2,
-  avenueHalfWidth: 7,
-  avenueEndZ: -67,
-  sideStreetXs: [-59, -13],
-  boulevardBlocks: [
-    { x: -17.5, z: -37.7, width: 3.8, depth: 4.2, floors: 3, wall: '#d8ae92' },
-    { x: 12.3, z: -37.0, width: 4.5, depth: 3.6, floors: 3, wall: '#ccba95' },
-    { x: -18.7, z: -61.9, width: 4.6, depth: 3.5, floors: 4, wall: '#c0c8ae' },
-    { x: 13.5, z: -61.6, width: 5.8, depth: 3.8, floors: 5, wall: '#b2c5cb' },
-  ],
+  /** Half-width of the grand inland boulevard (27 tiles total: 3-4 lanes each way + wide planted median). */
+  avenueHalfWidth: 13.5,
+  /** Far inland reach of the straight boulevard toward the horizon haze. */
+  avenueEndZ: -210,
+  /** Second major signalized intersection (roundabout island + crosswalks). */
+  secondJunctionZ: -108,
+  sideStreetXs: [-59, 59],
+  /** Near-junction low/mid-rise blocks are now built directly with setbacks inside cityBoulevard.ts. */
+  boulevardBlocks: [] as Array<{
+    x: number;
+    z: number;
+    width: number;
+    depth: number;
+    floors: number;
+    wall: string;
+  }>,
+  /** Relocated farther down the avenue behind wide setbacks with gaps between them. */
   towers: [
-    { x: -43, z: -52, width: 17, depth: 19, floors: 27, glass: '#436179' },
-    { x: -24, z: -50, width: 15, depth: 20, floors: 32, glass: '#385b75' },
-    { x: 18, z: -49, width: 15, depth: 18, floors: 25, glass: '#446782' },
-    { x: 38, z: -51, width: 21, depth: 21, floors: 34, glass: '#366580' },
+    { x: -42, z: -138, width: 14, depth: 15, floors: 18, glass: '#4c6d85' },
+    { x: 40, z: -146, width: 15, depth: 16, floors: 20, glass: '#446782' },
+    { x: -46, z: -178, width: 16, depth: 16, floors: 25, glass: '#567891' },
+    { x: 44, z: -186, width: 16, depth: 17, floors: 27, glass: '#4d718a' },
   ],
   coastalHotels: [
     // X follows the boulevard. Setbacks are measured from the same curve as the road.

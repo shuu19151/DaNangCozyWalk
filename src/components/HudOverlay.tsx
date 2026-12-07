@@ -1,11 +1,18 @@
 import { Map as MapIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
+import type { WorldMapPlayer, WorldMapProgress } from '../data/worldMapState';
+import type { BakedWorldMap } from '../map/mapRenderer';
 import type { GameHudSnapshot } from '../types/game';
+import { Minimap, ScreenEdgeCompass } from './Minimap';
 
 interface HudOverlayProps {
   hud: GameHudSnapshot;
   muted: boolean;
   dialogueOpen: boolean;
+  bakedMap: BakedWorldMap | null;
+  mapPlayer: WorldMapPlayer | null;
+  mapProgress: WorldMapProgress;
+  onToggleMinimapRotate: () => void;
   onRotateCamera: (steps: number) => void;
   onToggleMute: () => void;
   onOpenTutorial: () => void;
@@ -19,6 +26,10 @@ export function HudOverlay({
   hud,
   muted,
   dialogueOpen,
+  bakedMap,
+  mapPlayer,
+  mapProgress,
+  onToggleMinimapRotate,
   onRotateCamera,
   onToggleMute,
   onOpenTutorial,
@@ -266,6 +277,23 @@ export function HudOverlay({
               className="w-11 h-11 rounded-full bg-[#dfaa46] border-2 border-[#fff0bd] shadow-md"
             />
           </div>
+        </div>
+      )}
+      {/* Faint screen-edge compass arrow pointing to tracked destination */}
+      {!dialogueOpen && (
+        <ScreenEdgeCompass player={mapPlayer} progress={mapProgress} />
+      )}
+
+      {/* Compact corner HUD minimap sharing the cached runtime world map & fog mask */}
+      {!dialogueOpen && (
+        <div className="absolute bottom-4 right-3 sm:bottom-5 sm:right-5">
+          <Minimap
+            bakedMap={bakedMap}
+            player={mapPlayer}
+            progress={mapProgress}
+            onToggleRotate={onToggleMinimapRotate}
+            onOpenMap={onOpenMap}
+          />
         </div>
       )}
     </div>

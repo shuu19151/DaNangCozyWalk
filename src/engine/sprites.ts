@@ -1397,6 +1397,67 @@ export function createCharacterSpriteSheet(
   return { texture, canvas, cols, rows: SHEET_ROWS };
 }
 
+export type CustomFrameOverlay = (
+  ctx: CanvasRenderingContext2D,
+  ox: number,
+  oy: number,
+  dir: SpriteDirection,
+  clip: 'idle' | 'walk',
+  frame: number,
+) => void;
+
+/**
+ * Bakes a 10-column (4 idle + 6 walk) x 4-row layered 32x48 pixel-art sheet
+ * using the exact same procedural renderer as interactable NPCs.
+ */
+export function createCustomCharacterSpriteSheet(
+  cacheKey: string,
+  design: CharacterDesign,
+  overlay?: CustomFrameOverlay,
+): SpriteSheetAsset {
+  const cols = IDLE_FRAMES + WALK_FRAMES;
+  let canvas = bakedCanvasCache.get(cacheKey);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = CELL_W * cols;
+    canvas.height = CELL_H * SHEET_ROWS;
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const dirs: SpriteDirection[] = ['down', 'up', 'left', 'right'];
+    for (let r = 0; r < dirs.length; r++) {
+      const dir = dirs[r];
+      for (let f = 0; f < IDLE_FRAMES; f++) {
+        const ox = f * CELL_W;
+        const oy = r * CELL_H;
+        drawHumanoidFrame(ctx, ox, oy, design, dir, 'idle', f);
+        if (overlay) overlay(ctx, ox, oy, dir, 'idle', f);
+      }
+      for (let f = 0; f < WALK_FRAMES; f++) {
+        const ox = (IDLE_FRAMES + f) * CELL_W;
+        const oy = r * CELL_H;
+        drawHumanoidFrame(ctx, ox, oy, design, dir, 'walk', f);
+        if (overlay) overlay(ctx, ox, oy, dir, 'walk', f);
+      }
+    }
+    bakedCanvasCache.set(cacheKey, canvas);
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.minFilter = THREE.NearestFilter;
+  texture.magFilter = THREE.NearestFilter;
+  texture.generateMipmaps = false;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.repeat.set(1 / cols, 1 / SHEET_ROWS);
+  setSpriteCell(texture, 'down', 0, cols, SHEET_ROWS);
+  texture.needsUpdate = true;
+
+  return { texture, canvas, cols, rows: SHEET_ROWS };
+}
+
 export function setSpriteCell(
   texture: THREE.CanvasTexture,
   dir: SpriteDirection,

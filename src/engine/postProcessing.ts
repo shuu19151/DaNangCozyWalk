@@ -20,32 +20,36 @@ uniform float focusCenter;
 uniform float focusRadius;
 
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  float dist = abs(uv.y - focusCenter);
-  // Extra gentle softness in the far upper third for background DOF
-  float farExtra = smoothstep(0.66, 0.96, uv.y) * 0.25;
-  float blurMask = clamp(smoothstep(focusRadius, focusRadius + 0.32, dist) + farExtra, 0.0, 1.0);
+  float topDist = max(0.0, uv.y - focusCenter);
+  float bottomDist = max(0.0, focusCenter - uv.y);
+
+  // Preserve cozy miniature DOF toward the far upper horizon while keeping
+  // foreground pixel-art sprites and vehicles near the bottom edge crisp.
+  float topMask = smoothstep(focusRadius, focusRadius + 0.30, topDist)
+    + smoothstep(0.66, 0.96, uv.y) * 0.25;
+  float bottomMask = smoothstep(focusRadius + 0.26, focusRadius + 0.48, bottomDist) * 0.16;
+  float blurMask = clamp(max(topMask, bottomMask), 0.0, 1.0);
 
   vec3 graded = inputColor.rgb;
 
   if (blurMask > 0.005 && blurAmount > 0.0001) {
-    vec2 s1 = texelSize * (1.1 + blurMask * blurAmount);
-    vec2 s2 = texelSize * (2.2 + blurMask * blurAmount * 1.85);
-    vec4 acc = inputColor * 0.20;
-    acc += texture2D(inputBuffer, uv + vec2(s1.x, 0.0)) * 0.08;
-    acc += texture2D(inputBuffer, uv - vec2(s1.x, 0.0)) * 0.08;
-    acc += texture2D(inputBuffer, uv + vec2(0.0, s1.y)) * 0.08;
-    acc += texture2D(inputBuffer, uv - vec2(0.0, s1.y)) * 0.08;
-    acc += texture2D(inputBuffer, uv + vec2(s1.x, s1.y)) * 0.06;
-    acc += texture2D(inputBuffer, uv + vec2(-s1.x, s1.y)) * 0.06;
-    acc += texture2D(inputBuffer, uv + vec2(s1.x, -s1.y)) * 0.06;
-    acc += texture2D(inputBuffer, uv + vec2(-s1.x, -s1.y)) * 0.06;
+    // Tight Gaussian 9-tap kernel (avoids sparse 2-ring sprite doubling/ghosting)
+    float radius = min(2.4, 0.65 + blurMask * blurAmount * 0.48);
+    vec2 s = texelSize * radius;
+    vec2 uvMax = vec2(1.0) - texelSize * 0.5;
+    vec2 uvMin = texelSize * 0.5;
 
-    acc += texture2D(inputBuffer, uv + vec2(s2.x, 0.0)) * 0.06;
-    acc += texture2D(inputBuffer, uv - vec2(s2.x, 0.0)) * 0.06;
-    acc += texture2D(inputBuffer, uv + vec2(0.0, s2.y)) * 0.06;
-    acc += texture2D(inputBuffer, uv - vec2(0.0, s2.y)) * 0.06;
+    vec3 acc = inputColor.rgb * 0.25;
+    acc += texture2D(inputBuffer, clamp(uv + vec2(s.x, 0.0), uvMin, uvMax)).rgb * 0.125;
+    acc += texture2D(inputBuffer, clamp(uv - vec2(s.x, 0.0), uvMin, uvMax)).rgb * 0.125;
+    acc += texture2D(inputBuffer, clamp(uv + vec2(0.0, s.y), uvMin, uvMax)).rgb * 0.125;
+    acc += texture2D(inputBuffer, clamp(uv - vec2(0.0, s.y), uvMin, uvMax)).rgb * 0.125;
+    acc += texture2D(inputBuffer, clamp(uv + vec2(s.x, s.y), uvMin, uvMax)).rgb * 0.0625;
+    acc += texture2D(inputBuffer, clamp(uv + vec2(-s.x, s.y), uvMin, uvMax)).rgb * 0.0625;
+    acc += texture2D(inputBuffer, clamp(uv + vec2(s.x, -s.y), uvMin, uvMax)).rgb * 0.0625;
+    acc += texture2D(inputBuffer, clamp(uv + vec2(-s.x, -s.y), uvMin, uvMax)).rgb * 0.0625;
 
-    graded = mix(inputColor.rgb, acc.rgb, blurMask * 0.92);
+    graded = mix(inputColor.rgb, acc, blurMask * 0.85);
   }
 
   // Subtle HD-2D contrast & saturation punch

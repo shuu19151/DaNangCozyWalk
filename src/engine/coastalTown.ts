@@ -1598,21 +1598,9 @@ export function buildCoastalTownRig(
         flagMeshes[i].rotation.y = Math.sin(elapsed * 4.2 + i * 0.9) * 0.28;
       }
 
-      // Pooled far NPCs: frustum-culled and quality-budgeted
+      // Legacy mini far NPC sprites replaced by full-scale layered pixel-art ambientPeople
       for (let i = 0; i < farNpcPool.length; i++) {
-        const npc = farNpcPool[i];
-        if (isLow && !npc.lowKeep) {
-          npc.mesh.visible = false;
-          continue;
-        }
-        const curX = npc.baseX + Math.sin(elapsed * npc.speed + npc.phase) * npc.roamRange;
-        npcTestSphere.center.set(curX, npc.mesh.position.y + 0.6, npc.baseZ);
-        const visible = frustum.intersectsSphere(npcTestSphere);
-        npc.mesh.visible = visible;
-        if (visible) {
-          npc.mesh.position.x = curX;
-          npc.mesh.rotation.set(0, cameraYaw, 0, 'YXZ');
-        }
+        farNpcPool[i].mesh.visible = false;
       }
     },
     dispose: () => {

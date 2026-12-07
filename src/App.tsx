@@ -3,13 +3,20 @@ import { CameraDebugPanel } from './components/CameraDebugPanel';
 import { DialogueBox } from './components/DialogueBox';
 import { HudOverlay } from './components/HudOverlay';
 import { WorldMap } from './components/WorldMap';
-import { mapToWorld, playableRegionAt } from './data/worldMap';
+import type { MapPoint } from './data/worldMap';
 import { loadWorldMap, saveWorldMap } from './data/worldMapSave';
 import { discoverLandmarks, getWorldMapPlayer, type WorldMapPlayer } from './data/worldMapState';
+import {
+  createCustomMarker,
+  MAX_CUSTOM_MARKERS,
+  type CustomMapMarker,
+  type MarkerCategory,
+} from './map/mapMarkers';
+import type { BakedWorldMap } from './map/mapRenderer';
 import { PauseModal } from './components/PauseModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TutorialModal } from './components/TutorialModal';
-import { DEFAULT_REGION_ID } from './data/regions';
+import { DEFAULT_REGION_ID, getRegionById } from './data/regions';
 import { DEFAULT_CAMERA_TUNING } from './engine/cameraRig';
 import { GameEngine } from './engine/GameEngine';
 import { clamp } from './engine/math';
@@ -172,6 +179,7 @@ export default function App() {
   const [hud, setHud] = useState<GameHudSnapshot>(INITIAL_HUD);
   const [mapProgress, setMapProgress] = useState(loadWorldMap);
   const [mapPlayer, setMapPlayer] = useState<WorldMapPlayer | null>(null);
+  const [bakedMap, setBakedMap] = useState<BakedWorldMap | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [dialogue, setDialogue] = useState<DialogueState | null>(null);
   const [showTutorial, setShowTutorial] = useState<boolean>(false);
@@ -210,6 +218,7 @@ export default function App() {
           setMapPlayer(getWorldMapPlayer(pose));
           setMapProgress((current) => discoverLandmarks(current, pose));
         },
+        onMapReady: (nextMap) => setBakedMap(nextMap),
         onDialogueChange: (d) => setDialogue(d),
         onMuteChange: (m) => setMuted(m),
         onCameraDistanceChange: (dist) => {
@@ -236,6 +245,8 @@ export default function App() {
       initialBoFriendship,
     );
     engineRef.current = engine;
+    const initialMap = engine.getBakedMap();
+    if (initialMap) setBakedMap(initialMap);
 
     if (autostart) {
       engine.setPhase('playing');
@@ -255,7 +266,11 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const mapKey = e.code === 'KeyM';
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target !== null &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      const mapKey = e.code === 'KeyM' && !isTyping;
       if ((mapOpen && (mapKey || e.code === 'Escape')) ||
           (phase === 'playing' && !showTutorial && mapKey)) {
         e.preventDefault();
@@ -346,6 +361,70 @@ export default function App() {
     engineRef.current?.setPhase('title');
   }, []);
 
+  const handleToggleMinimapRotate = useCallback(() => {
+    setMapProgress((current) => ({ ...current, minimapRotate: !current.minimapRotate }));
+  }, []);
+
+  const handleSetDestination = useCallback(
+    (waypoint: MapPoint | null, landmarkId?: string | null) => {
+      setMapProgress((current) => ({
+        ...current,
+        waypoint,
+        trackedLandmarkId: landmarkId ?? null,
+      }));
+    },
+    [],
+  );
+
+  const handleAddCustomMarker = useCallback(
+    (point: MapPoint, name?: string): CustomMapMarker | null => {
+      const existing = mapProgress.customMarkers ?? [];
+      if (existing.length >= MAX_CUSTOM_MARKERS) return null;
+      const marker = createCustomMarker(
+        point,
+        existing.length,
+        mapPlayer?.pose.regionId ?? DEFAULT_REGION_ID,
+        name,
+      );
+      setMapProgress((current) => {
+        const list = current.customMarkers ?? [];
+        if (list.length >= MAX_CUSTOM_MARKERS) return current;
+        return { ...current, customMarkers: [...list, marker] };
+      });
+      return marker;
+    },
+    [mapPlayer?.pose.regionId, mapProgress.customMarkers],
+  );
+
+  const handleRenameCustomMarker = useCallback((id: string, name: string) => {
+    const trimmed = name.trim().slice(0, 32);
+    if (!trimmed) return;
+    setMapProgress((current) => ({
+      ...current,
+      customMarkers: (current.customMarkers ?? []).map((m) =>
+        m.id === id ? { ...m, name: trimmed } : m,
+      ),
+    }));
+  }, []);
+
+  const handleDeleteCustomMarker = useCallback((id: string) => {
+    setMapProgress((current) => ({
+      ...current,
+      customMarkers: (current.customMarkers ?? []).filter((m) => m.id !== id),
+    }));
+  }, []);
+
+  const handleToggleMapCategory = useCallback((category: MarkerCategory) => {
+    setMapProgress((current) => {
+      const list = current.hiddenCategories ?? [];
+      const exists = list.includes(category);
+      return {
+        ...current,
+        hiddenCategories: exists ? list.filter((c) => c !== category) : [...list, category],
+      };
+    });
+  }, []);
+
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#0b1628]">
       {/* Isolated WebGL canvas mount */}
@@ -368,6 +447,10 @@ export default function App() {
           hud={hud}
           muted={muted}
           dialogueOpen={dialogue !== null}
+          bakedMap={bakedMap}
+          mapPlayer={mapPlayer}
+          mapProgress={mapProgress}
+          onToggleMinimapRotate={handleToggleMinimapRotate}
           onRotateCamera={(steps) => engineRef.current?.rotateCamera(steps)}
           onToggleMute={handleToggleMute}
           onOpenTutorial={() => setShowTutorial(true)}
@@ -397,14 +480,15 @@ export default function App() {
 
       {mapOpen && mapPlayer && (
         <WorldMap
+          bakedMap={bakedMap}
+          region={getRegionById(mapPlayer.pose.regionId)}
           player={mapPlayer}
           progress={mapProgress}
-          isWaypointClear={(point) => {
-            const regionId = playableRegionAt(point);
-            const position = regionId && mapToWorld(regionId, point);
-            return Boolean(regionId && position && engineRef.current?.canPlayerOccupy(regionId, position.x, position.z));
-          }}
-          onWaypoint={(waypoint) => setMapProgress((current) => ({ ...current, waypoint }))}
+          onSetDestination={handleSetDestination}
+          onAddCustomMarker={handleAddCustomMarker}
+          onRenameCustomMarker={handleRenameCustomMarker}
+          onDeleteCustomMarker={handleDeleteCustomMarker}
+          onToggleCategory={handleToggleMapCategory}
           onClose={() => changeMapVisibility(false)}
         />
       )}

@@ -178,6 +178,10 @@ export interface PlayerWorldPose {
   z: number;
   facingX: number;
   facingZ: number;
+  boX?: number;
+  boZ?: number;
+  boEnabled?: boolean;
+  cameraYaw?: number;
 }
 
 export interface GameHudSnapshot {

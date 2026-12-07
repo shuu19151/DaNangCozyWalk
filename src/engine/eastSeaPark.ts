@@ -107,12 +107,17 @@ export function buildEastSeaPark(
     }
   }
 
-  const floorHeight = 2.9;
   const hotelTowers = EAST_SEA_PARK.coastalHotels.map((hotel) => ({
     ...hotel,
     z: curveOffset(hotel.x) - hotel.setback,
+    isAvenueTower: false,
   }));
-  const plazaTowers = towers.map((tower) => ({ ...tower, bays: tower.width < 17 ? 5 : 7, balcony: tower.width < 17 ? 0.16 : 0.46 }));
+  const plazaTowers = towers.map((tower) => ({
+    ...tower,
+    bays: tower.width < 17 ? 5 : 7,
+    balcony: tower.width < 17 ? 0.16 : 0.46,
+    isAvenueTower: true,
+  }));
   const panelGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
   const panelMaterial = trackMat(new THREE.MeshStandardMaterial({
     roughness: 0.42,
@@ -120,7 +125,8 @@ export function buildEastSeaPark(
     emissive: '#294252',
     emissiveIntensity: 0.24,
   }));
-  for (const { x, z, width, depth: towerDepth, floors, glass, bays, balcony } of [...plazaTowers, ...hotelTowers]) {
+  for (const { x, z, width, depth: towerDepth, floors, glass, bays, balcony, isAvenueTower } of [...plazaTowers, ...hotelTowers]) {
+    const floorHeight = isAvenueTower ? 1.45 : 2.9;
     const height = floors * floorHeight;
     const baseY = 0.24;
     const glazing = trackMat(new THREE.MeshStandardMaterial({

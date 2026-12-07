@@ -1468,12 +1468,14 @@ export function buildFarHorizonRig(
         const cz = riverCurveFn(jx);
         const jz = cz + zOff + (rand() - 0.5) * 0.6;
 
-        // Reserve the riverfront streets and the bridge approaches.
+        // Reserve the riverfront streets, the grand inland boulevard corridor, and bridge approaches.
         if (Math.abs(jx - EAST_SEA_PARK.bridgeX) < 4.4 && Math.abs(zOff - riverMidOff) < 16) continue;
+        // Keep the straight boulevard asphalt & sidewalks clear across all bands
+        if (Math.abs(jx) < EAST_SEA_PARK.avenueHalfWidth + 6.5 && jz > EAST_SEA_PARK.avenueEndZ - 24) continue;
         if (bIdx === 0 && (
-          (Math.abs(jx) < 11 && jz > EAST_SEA_PARK.avenueEndZ - 4) ||
-          (jx > -64 && jx < 56 && Math.abs(jz - EAST_SEA_PARK.avenueEndZ) < 4.2) ||
-          (EAST_SEA_PARK.sideStreetXs.some((x) => Math.abs(jx - x) < 3.8) && jz > EAST_SEA_PARK.avenueEndZ)
+          (Math.abs(jx) < EAST_SEA_PARK.avenueHalfWidth + 24 && jz > EAST_SEA_PARK.avenueEndZ - 4) ||
+          (jx > -78 && jx < 78 && Math.abs(jz - EAST_SEA_PARK.secondJunctionZ) < 8.5) ||
+          (EAST_SEA_PARK.sideStreetXs.some((sx) => Math.abs(jx - sx) < 3.8) && jz > EAST_SEA_PARK.avenueEndZ)
         )) continue;
 
         const nearParkTower = EAST_SEA_PARK.towers.some((tower) =>

@@ -13,6 +13,12 @@ import {
 import { buildDistantSkylineRig } from './skyline';
 import { buildCoastalTownRig } from './coastalTown';
 import { buildFarHorizonRig } from './farHorizon';
+import {
+  VehicleAssetLibrary,
+  type VehicleInstance,
+  type VehicleType,
+} from './vehicles';
+import { buildAmbientPeopleRig } from './ambientPeople';
 
 /**
  * Gentle bay curve offset along +Z for x > 24 so the Võ Nguyên Giáp coastline,
@@ -439,16 +445,14 @@ function createCurvedStripGeometry(
 // ============================================================================
 
 interface TrafficVehicle {
-  kind: 'moto' | 'car' | 'taxi' | 'bus' | 'cyclo';
+  instance: VehicleInstance;
+  type: VehicleType;
   laneZ: number;
   dir: 1 | -1;
   x: number;
   baseSpeed: number;
   curSpeed: number;
-  mesh: THREE.Object3D;
-  spriteMesh?: THREE.Mesh;
-  lightsGroup?: THREE.Group;
-  isBillboard: boolean;
+  phase: number;
 }
 
 export interface CoastalSceneryRig {
@@ -568,10 +572,20 @@ export function buildCoastalSceneryRig(
     new THREE.Mesh(farCurbGeo, curbMat),
   );
 
-  buildCityBoulevard(group, textures.asphaltGrain, sidewalkMat, medianGrassMat, trackGeo, trackMat);
+  const boulevard = buildCityBoulevard(
+    group,
+    textures.asphaltGrain,
+    sidewalkMat,
+    medianGrassMat,
+    textures.palmBark,
+    textures.palmLeaf,
+    trackGeo,
+    trackMat,
+  );
 
-  // Leave the junction open through the median and its kerbs.
-  for (const [from, to] of [[roadXMin, -avenueHalfWidth], [avenueHalfWidth, roadXMax]]) {
+  // Leave the wide channelized T-junction open through the coastal median and its kerbs.
+  const junctionClearX = avenueHalfWidth + 6.5;
+  for (const [from, to] of [[roadXMin, -junctionClearX], [junctionClearX, roadXMax]]) {
     const medianGeo = trackGeo(createCurvedStripGeometry(from, to, roadSegs, -24.4, -26.4, 0.33, 24));
     group.add(new THREE.Mesh(medianGeo, medianGrassMat));
     for (const cz of [-18.4, -24.4, -26.4, -32.4]) {
@@ -580,8 +594,8 @@ export function buildCoastalSceneryRig(
     }
   }
 
-  // Crosswalks at regular intervals
-  const crosswalkXs = [-26, 0, 22, 48];
+  // Crosswalks outside the T-junction (junction crosswalks are drawn by buildCityBoulevard)
+  const crosswalkXs = [-44, 48];
   const cwMat = trackMat(
     new THREE.MeshBasicMaterial({
       map: getCrosswalkTexture(),
@@ -597,7 +611,7 @@ export function buildCoastalSceneryRig(
     const rot = -Math.atan(getBayCurveSlope(cx));
     for (const laneMid of [-21.4, -29.4]) {
       const cw = new THREE.Mesh(cwGeo, cwMat);
-      cw.position.set(cx, cx === 0 ? 0.315 : 0.295, czBase + laneMid);
+      cw.position.set(cx, 0.295, czBase + laneMid);
       cw.rotation.y = rot;
       group.add(cw);
     }
@@ -634,9 +648,9 @@ export function buildCoastalSceneryRig(
   const medPalmCoords: Array<[number, number, number]> = [];
   for (let px = -64; px <= 84; px += 7.4) {
     const cz = getBayCurveOffsetZ(px);
-    if (Math.abs(px) > avenueHalfWidth + 0.5) medPalmCoords.push([px, cz - 24.85, 0.96]);
+    if (Math.abs(px) > junctionClearX + 0.6) medPalmCoords.push([px, cz - 24.85, 0.96]);
     const offsetX = px + 3.4;
-    if (Math.abs(offsetX) > avenueHalfWidth + 0.5) {
+    if (Math.abs(offsetX) > junctionClearX + 0.6) {
       medPalmCoords.push([offsetX, getBayCurveOffsetZ(offsetX) - 25.95, 1.04]);
     }
   }
@@ -677,12 +691,9 @@ export function buildCoastalSceneryRig(
     const cz = getBayCurveOffsetZ(lx);
     rLampCoords.push([lx, cz - 17.8]);
     const inlandX = lx + 5.5;
-    if (Math.abs(inlandX) > avenueHalfWidth + 0.8) {
+    if (Math.abs(inlandX) > junctionClearX + 1.0) {
       rLampCoords.push([inlandX, getBayCurveOffsetZ(inlandX) - 32.9]);
     }
-  }
-  for (const z of [-41, -51, -61]) {
-    rLampCoords.push([-9.7, z], [9.7, z - 1.4]);
   }
   const rLampPosts = new THREE.InstancedMesh(rLampPostGeo, rLampPostMat, rLampCoords.length);
   const rLampBulbs = new THREE.InstancedMesh(rLampBulbGeo, rLampBulbMat, rLampCoords.length);
@@ -741,142 +752,65 @@ export function buildCoastalSceneryRig(
     group.add(sGroup);
   }
 
-  // Ambient pooled traffic (motorbikes, cars, taxis, bus, cyclo)
+  // Ambient pooled 3D low-poly traffic (true yaw along the curving coastal road)
+  const vehicleLib = new VehicleAssetLibrary();
   const vehicles: TrafficVehicle[] = [];
-  const headMat = trackMat(new THREE.MeshBasicMaterial({ color: '#fff3ba', fog: false }));
-  const tailMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ff3d3d', fog: false }));
-  const lampDotGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.14, 0.16));
-
-  const carBodyGeo = trackGeo(new THREE.BoxGeometry(2.3, 0.65, 1.15));
-  const carCabinGeo = trackGeo(new THREE.BoxGeometry(1.3, 0.48, 1.0));
-  const busBodyGeo = trackGeo(new THREE.BoxGeometry(4.6, 1.45, 1.35));
-
-  const motoGeo = trackGeo(new THREE.PlaneGeometry(1.35, 1.12));
-  motoGeo.translate(0, 0.56, 0);
-  const cycloGeo = trackGeo(new THREE.PlaneGeometry(1.6, 1.25));
-  cycloGeo.translate(0, 0.62, 0);
-
-  const carColors = ['#dce3eb', '#3b5875', '#8f3934', '#4d6b57'];
-  const taxiMat = trackMat(new THREE.MeshStandardMaterial({ color: '#e3b334', roughness: 0.45 }));
-  const busMat = trackMat(new THREE.MeshStandardMaterial({ color: '#337cb0', roughness: 0.5 }));
-  const winStripMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#27394d', roughness: 0.25 }),
-  );
 
   const vehicleSpecs: Array<{
-    kind: TrafficVehicle['kind'];
+    type: VehicleType;
     laneZ: number;
     dir: 1 | -1;
     x: number;
     speed: number;
-    variant: 0 | 1 | 2;
   }> = [
     // Seaward lanes (-19.7 slow, -22.5 fast -> +X)
-    { kind: 'moto', laneZ: -19.7, dir: 1, x: -62, speed: 6.2, variant: 0 },
-    { kind: 'moto', laneZ: -19.9, dir: 1, x: -41, speed: 6.8, variant: 1 },
-    { kind: 'cyclo', laneZ: -19.3, dir: 1, x: -18, speed: 2.5, variant: 0 },
-    { kind: 'moto', laneZ: -19.7, dir: 1, x: -4, speed: 6.5, variant: 2 },
-    { kind: 'taxi', laneZ: -22.5, dir: 1, x: -52, speed: 8.0, variant: 0 },
-    { kind: 'car', laneZ: -22.5, dir: 1, x: -12, speed: 8.4, variant: 0 },
-    { kind: 'moto', laneZ: -19.8, dir: 1, x: 18, speed: 6.1, variant: 0 },
-    { kind: 'bus', laneZ: -22.6, dir: 1, x: 38, speed: 5.6, variant: 0 },
-    { kind: 'moto', laneZ: -19.6, dir: 1, x: 56, speed: 6.6, variant: 1 },
+    { type: 'moto_solo', laneZ: -19.7, dir: 1, x: -64, speed: 6.2 },
+    { type: 'moto_two', laneZ: -19.9, dir: 1, x: -42, speed: 6.6 },
+    { type: 'cyclo', laneZ: -19.1, dir: 1, x: -18, speed: 2.5 },
+    { type: 'moto_grab', laneZ: -19.7, dir: 1, x: -4, speed: 6.7 },
+    { type: 'taxi_mailinh', laneZ: -22.5, dir: 1, x: -52, speed: 8.0 },
+    { type: 'hatchback', laneZ: -22.5, dir: 1, x: -12, speed: 8.3 },
+    { type: 'moto_cargo', laneZ: -19.8, dir: 1, x: 18, speed: 5.9 },
+    { type: 'bus', laneZ: -22.6, dir: 1, x: 38, speed: 5.5 },
+    { type: 'moto_shopee', laneZ: -19.6, dir: 1, x: 56, speed: 6.6 },
     // Inland lanes (-27.8 fast, -30.5 slow -> -X)
-    { kind: 'moto', laneZ: -30.5, dir: -1, x: 74, speed: 6.3, variant: 2 },
-    { kind: 'car', laneZ: -27.8, dir: -1, x: 46, speed: 8.2, variant: 1 },
-    { kind: 'moto', laneZ: -30.6, dir: -1, x: 14, speed: 6.7, variant: 0 },
-    { kind: 'taxi', laneZ: -27.9, dir: -1, x: -8, speed: 7.9, variant: 0 },
-    { kind: 'moto', laneZ: -30.4, dir: -1, x: -34, speed: 6.4, variant: 1 },
+    { type: 'moto_be', laneZ: -30.5, dir: -1, x: 74, speed: 6.4 },
+    { type: 'suv', laneZ: -27.8, dir: -1, x: 46, speed: 8.1 },
+    { type: 'moto_solo', laneZ: -30.6, dir: -1, x: 14, speed: 6.5 },
+    { type: 'taxi_vinasun', laneZ: -27.9, dir: -1, x: -8, speed: 7.9 },
+    { type: 'bicycle', laneZ: -31.1, dir: -1, x: -34, speed: 3.4 },
     // Medium/High extra vehicles
-    { kind: 'moto', laneZ: -19.8, dir: 1, x: 78, speed: 6.4, variant: 2 },
-    { kind: 'car', laneZ: -22.5, dir: 1, x: 64, speed: 8.1, variant: 2 },
-    { kind: 'moto', laneZ: -30.5, dir: -1, x: 58, speed: 6.9, variant: 0 },
-    { kind: 'bus', laneZ: -27.8, dir: -1, x: 26, speed: 5.5, variant: 0 },
-    { kind: 'moto', laneZ: -30.4, dir: -1, x: -56, speed: 6.2, variant: 1 },
-    { kind: 'cyclo', laneZ: -31.0, dir: -1, x: 32, speed: 2.4, variant: 0 },
+    { type: 'moto_two', laneZ: -19.8, dir: 1, x: 78, speed: 6.4 },
+    { type: 'pickup', laneZ: -22.5, dir: 1, x: 64, speed: 8.0 },
+    { type: 'xeloi', laneZ: -30.4, dir: -1, x: 58, speed: 5.2 },
+    { type: 'minibus', laneZ: -27.8, dir: -1, x: 26, speed: 6.9 },
+    { type: 'moto_cargo', laneZ: -30.4, dir: -1, x: -56, speed: 6.1 },
+    { type: 'cyclo', laneZ: -31.0, dir: -1, x: 32, speed: 2.4 },
+    { type: 'mpv', laneZ: -22.5, dir: 1, x: -30, speed: 7.9 },
+    { type: 'truck', laneZ: -27.8, dir: -1, x: -42, speed: 6.0 },
   ];
 
   vehicleSpecs.forEach((vs, idx) => {
-    const vGroup = new THREE.Group();
-    const lightsGroup = new THREE.Group();
-    let spriteMesh: THREE.Mesh | undefined;
-    let isBillboard = false;
-
-    if (vs.kind === 'moto' || vs.kind === 'cyclo') {
-      isBillboard = true;
-      const tex =
-        vs.kind === 'cyclo' ? getCycloSpriteTexture() : getMotoSpriteTexture(vs.variant);
-      const mat = trackMat(
-        new THREE.MeshStandardMaterial({
-          map: tex,
-          alphaTest: 0.5,
-          side: THREE.DoubleSide,
-          roughness: 0.8,
-        }),
-      );
-      spriteMesh = new THREE.Mesh(vs.kind === 'cyclo' ? cycloGeo : motoGeo, mat);
-      spriteMesh.scale.x = vs.dir;
-      vGroup.add(spriteMesh);
-
-      const hl = new THREE.Mesh(lampDotGeo, headMat);
-      hl.position.set(vs.dir * 0.55, 0.52, 0);
-      const tl = new THREE.Mesh(lampDotGeo, tailMat);
-      tl.position.set(-vs.dir * 0.55, 0.45, 0);
-      lightsGroup.add(hl, tl);
-      vGroup.add(lightsGroup);
-    } else if (vs.kind === 'bus') {
-      const body = new THREE.Mesh(busBodyGeo, busMat);
-      body.position.y = 0.8;
-      const win = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.1, 0.48, 1.38)), winStripMat);
-      win.position.y = 1.05;
-      vGroup.add(body, win);
-      for (const lz of [-0.42, 0.42]) {
-        const hl = new THREE.Mesh(lampDotGeo, headMat);
-        hl.position.set(vs.dir * 2.32, 0.48, lz);
-        const tl = new THREE.Mesh(lampDotGeo, tailMat);
-        tl.position.set(-vs.dir * 2.32, 0.55, lz);
-        lightsGroup.add(hl, tl);
-      }
-      vGroup.add(lightsGroup);
-    } else {
-      const cMat =
-        vs.kind === 'taxi'
-          ? taxiMat
-          : trackMat(
-              new THREE.MeshStandardMaterial({
-                color: carColors[idx % carColors.length],
-                roughness: 0.45,
-              }),
-            );
-      const body = new THREE.Mesh(carBodyGeo, cMat);
-      body.position.y = 0.4;
-      const cabin = new THREE.Mesh(carCabinGeo, winStripMat);
-      cabin.position.set(-vs.dir * 0.1, 0.9, 0);
-      vGroup.add(body, cabin);
-      for (const lz of [-0.36, 0.36]) {
-        const hl = new THREE.Mesh(lampDotGeo, headMat);
-        hl.position.set(vs.dir * 1.18, 0.42, lz);
-        const tl = new THREE.Mesh(lampDotGeo, tailMat);
-        tl.position.set(-vs.dir * 1.18, 0.45, lz);
-        lightsGroup.add(hl, tl);
-      }
-      vGroup.add(lightsGroup);
-    }
-
-    group.add(vGroup);
+    const inst = vehicleLib.create(vs.type, 5100 + idx * 41);
+    group.add(inst.group);
     vehicles.push({
-      kind: vs.kind,
+      instance: inst,
+      type: vs.type,
       laneZ: vs.laneZ,
       dir: vs.dir,
       x: vs.x,
       baseSpeed: vs.speed,
       curSpeed: vs.speed,
-      mesh: vGroup,
-      spriteMesh,
-      lightsGroup,
-      isBillboard,
+      phase: idx * 1.19,
     });
   });
+
+  // Layered 32x48 pixel-art ambient pedestrians (promenade, crosswalks, boulevard sidewalks & benches)
+  const ambientPeople = buildAmbientPeopleRig(
+    EAST_SEA_PARK.avenueHalfWidth,
+    getBayCurveOffsetZ,
+  );
+  group.add(ambientPeople.group);
 
   // ==========================================================================
   // 4. FAR & MID BEACH DETAILS (Curving Sand Extension, Tents, Straw Umbrellas, Towers, Beachgoers)
@@ -938,54 +872,87 @@ export function buildCoastalSceneryRig(
       rLampBulbMat.emissiveIntensity = 0.5 + lampGlow * 2.8;
       lightPoolMat.opacity = Math.min(0.62, lampGlow * 0.55);
 
-      // Ambient traffic (crosswalk stop cycle every 18s for 3.2s)
-      const activeTrafficLimit = isLow ? 13 : vehicles.length;
-      const crosswalkPhase = elapsed % 18;
-      const stopActive = crosswalkPhase > 13.5 && crosswalkPhase < 16.8;
+      // Update grand inland boulevard traffic signals, pooled vehicles, pedestrians & night lighting
+      const signalState = boulevard.update(dt, elapsed, quality, sample, horizonColor);
+
+      // Ambient coastal road traffic synchronized with the T-junction signal phase
+      const activeTrafficLimit = isLow ? 14 : vehicles.length;
+      const stopActive = signalState.coastal !== 'green';
+      const junctionStopXs = [-24.8, 24.8];
 
       for (let i = 0; i < vehicles.length; i++) {
         const v = vehicles[i];
-        v.mesh.visible = i < activeTrafficLimit;
-        if (!v.mesh.visible) continue;
+        const active = i < activeTrafficLimit;
+        v.instance.group.visible = active;
+        if (!active) continue;
 
         let targetSpeed = v.baseSpeed;
         if (stopActive) {
-          // Check if approaching a crosswalk within stopping distance (1.2..5.5 units ahead)
-          for (const cx of crosswalkXs) {
-            const ahead = (cx - v.x) * v.dir;
-            if (ahead > 1.0 && ahead < 5.2) {
+          for (const sx of junctionStopXs) {
+            const ahead = (sx - v.x) * v.dir - v.instance.length * 0.5;
+            if (ahead > -0.2 && ahead < 6.4) {
               targetSpeed = 0;
               break;
             }
           }
         }
-        v.curSpeed += (targetSpeed - v.curSpeed) * Math.min(1, dt * 5.0);
+
+        // Smooth same-lane spacing so coastal vehicles never overlap
+        for (let j = 0; j < activeTrafficLimit; j++) {
+          if (i === j) continue;
+          const other = vehicles[j];
+          if (other.dir !== v.dir) continue;
+          if (Math.abs(other.laneZ - v.laneZ) > 1.35) continue;
+          const gap = (other.x - v.x) * v.dir - (other.instance.length + v.instance.length) * 0.5;
+          if (gap > -0.5 && gap < 4.2) {
+            if (gap < 1.4) {
+              targetSpeed = 0;
+              break;
+            }
+            targetSpeed = Math.min(targetSpeed, other.curSpeed + ((gap - 1.4) / 2.8) * 2.0);
+          }
+        }
+
+        const braking = targetSpeed < v.curSpeed - 0.8 || (targetSpeed === 0 && v.curSpeed < 1.8);
+        const accel = targetSpeed < v.curSpeed ? 6.8 : 3.4;
+        v.curSpeed += (targetSpeed - v.curSpeed) * Math.min(1, dt * accel);
         v.x += v.dir * v.curSpeed * dt;
         if (v.x > roadXMax - 2) v.x = roadXMin + 2;
         if (v.x < roadXMin + 2) v.x = roadXMax - 2;
 
         const wz = getBayCurveOffsetZ(v.x) + v.laneZ;
-        v.mesh.position.set(v.x, 0.29, wz);
+        const slope = getBayCurveSlope(v.x);
+        const yaw = Math.atan2(v.dir, v.dir * slope);
 
-        if (v.isBillboard) {
-          v.mesh.rotation.set(0, cameraYaw, 0, 'YXZ');
-          if (v.spriteMesh) {
-            const screenDir = Math.cos(cameraYaw) * v.dir >= 0 ? 1 : -1;
-            v.spriteMesh.scale.x = screenDir;
-          }
-        } else {
-          v.mesh.rotation.set(0, -Math.atan(getBayCurveSlope(v.x)), 0);
-        }
+        const speedNorm = Math.min(1, v.curSpeed / 6.0);
+        const bobAmp = v.instance.isTwoWheeler ? 0.015 : 0.008;
+        const bobY = Math.sin(elapsed * 13.0 + v.phase) * bobAmp * speedNorm;
+        const curveLean = v.instance.isTwoWheeler ? slope * v.dir * 0.08 * speedNorm : 0;
 
-        if (v.lightsGroup) {
-          v.lightsGroup.visible = nightFactor > 0.16;
-        }
+        v.instance.group.position.set(v.x, 0.29, wz);
+        v.instance.group.rotation.set(0, yaw, 0);
+        v.instance.setMotion(curveLean, bobY);
+        v.instance.setNightLights(nightFactor, braking, 0, elapsed);
       }
+
+      // Layered 32x48 pixel-art background pedestrians
+      ambientPeople.update(
+        dt,
+        elapsed,
+        cameraYaw,
+        quality,
+        nightFactor,
+        signalState,
+        duskFactor,
+      );
     },
     dispose: () => {
+      boulevard.dispose();
       farHorizon.dispose();
       distantSkyline.dispose();
       coastalTown.dispose();
+      ambientPeople.dispose();
+      vehicleLib.dispose();
       geos.forEach((g) => g.dispose());
       mats.forEach((m) => m.dispose());
     },

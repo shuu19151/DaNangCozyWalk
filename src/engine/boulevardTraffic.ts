@@ -1,0 +1,390 @@
+import * as THREE from 'three';
+import type { QualityLevel } from '../types/game';
+import { hash2 } from './math';
+import {
+  VehicleAssetLibrary,
+  type VehicleInstance,
+  type VehicleType,
+} from './vehicles';
+
+export type SignalColor = 'green' | 'yellow' | 'red';
+
+export interface SignalState {
+  coastal: SignalColor;
+  avenue: SignalColor;
+  /** True when pedestrians may safely cross the inland avenue arm (avenue traffic is RED). */
+  pedCrossAvenue: boolean;
+  /** True when pedestrians may safely cross the coastal road (coastal traffic is RED). */
+  pedCrossCoastal: boolean;
+}
+
+const CYCLE_TOTAL = 26.0;
+
+/**
+ * Deterministic 26-second T-junction traffic signal cycle:
+ * - 0..11s:   Coastal GREEN,  Avenue RED
+ * - 11..13s:  Coastal YELLOW, Avenue RED
+ * - 13..14s:  All-RED clearance
+ * - 14..23s:  Coastal RED,    Avenue GREEN
+ * - 23..25s:  Coastal RED,    Avenue YELLOW
+ * - 25..26s:  All-RED clearance
+ */
+export function sampleSignalState(elapsed: number): SignalState {
+  const t = ((elapsed % CYCLE_TOTAL) + CYCLE_TOTAL) % CYCLE_TOTAL;
+  if (t < 11.0) {
+    return { coastal: 'green', avenue: 'red', pedCrossAvenue: true, pedCrossCoastal: false };
+  }
+  if (t < 13.0) {
+    return { coastal: 'yellow', avenue: 'red', pedCrossAvenue: false, pedCrossCoastal: false };
+  }
+  if (t < 14.0) {
+    return { coastal: 'red', avenue: 'red', pedCrossAvenue: false, pedCrossCoastal: false };
+  }
+  if (t < 23.0) {
+    return { coastal: 'red', avenue: 'green', pedCrossAvenue: false, pedCrossCoastal: true };
+  }
+  if (t < 25.0) {
+    return { coastal: 'red', avenue: 'yellow', pedCrossAvenue: false, pedCrossCoastal: false };
+  }
+  return { coastal: 'red', avenue: 'red', pedCrossAvenue: false, pedCrossCoastal: false };
+}
+
+interface PooledVehicle {
+  instance: VehicleInstance;
+  type: VehicleType;
+  /** -1 = moving inland (-Z), +1 = moving seaward toward T-junction (+Z). */
+  dirZ: -1 | 1;
+  /** Lane index within direction (0 = inner/left-turn, 1 = center, 2 = outer/motorbike). */
+  lane: number;
+  laneX: number;
+  z: number;
+  x: number;
+  yaw: number;
+  baseSpeed: number;
+  curSpeed: number;
+  length: number;
+  turnChoice: 'left' | 'right';
+  turning: boolean;
+  turnT: number;
+  turnP0X: number;
+  turnP0Z: number;
+  turnP1X: number;
+  turnP1Z: number;
+  turnP2X: number;
+  turnP2Z: number;
+  lean: number;
+  phase: number;
+  lowKeep: boolean;
+}
+
+export interface BoulevardTrafficRig {
+  group: THREE.Group;
+  update: (dt: number, elapsed: number, quality: QualityLevel, nightFactor: number) => SignalState;
+  dispose: () => void;
+}
+
+/**
+ * Builds pooled 3D low-poly pixel-art traffic along the grand inland boulevard:
+ * motorbikes (solo, two-rider, cargo, Grab green, Be yellow, Shopee orange),
+ * bicycles, Mai Linh & Vinasun taxis, hatchbacks, SUVs, MPVs, pickups,
+ * 16-seat minibuses, delivery trucks, city buses, and three-wheeled xe lôi.
+ * Every vehicle rotates around true path yaw with brake lights, turn signals,
+ * subtle turn lean, and suspension bob. Non-colliding decoration only.
+ */
+export function buildBoulevardTraffic(
+  _halfWidth: number,
+  endZ: number,
+  secondJunctionZ: number,
+): BoulevardTrafficRig {
+  const group = new THREE.Group();
+  const lib = new VehicleAssetLibrary();
+
+  // Stop line for seaward (+Z) vehicles approaching the T-junction
+  const STOP_LINE_SEAWARD = -38.8;
+  // Secondary intersection stop lines
+  const STOP_2_INLAND = secondJunctionZ + 10.5;
+  const STOP_2_SEAWARD = secondJunctionZ - 10.5;
+  const ROAD_Y = 0.36;
+
+  // Vietnam right-hand traffic:
+  // Seaward (+Z, toward beach): right side is -X (lanes at -4.0, -7.2, -10.6)
+  // Inland (-Z, away from beach): right side is +X (lanes at +4.0, +7.2, +10.6)
+  const SEA_LANES = [-4.0, -7.2, -10.6];
+  const IN_LANES = [4.0, 7.2, 10.6];
+
+  const vehicles: PooledVehicle[] = [];
+  const span = Math.max(40, Math.abs(endZ) - 56);
+
+  // Curated Vietnamese traffic mix (32 pooled vehicles total, 18 active on Low quality)
+  const motoTypes: VehicleType[] = [
+    'moto_solo',
+    'moto_two',
+    'moto_grab',
+    'moto_cargo',
+    'moto_solo',
+    'moto_shopee',
+    'moto_two',
+    'moto_be',
+    'moto_solo',
+    'bicycle',
+    'moto_cargo',
+    'moto_solo',
+    'moto_grab',
+    'moto_two',
+    'moto_shopee',
+    'moto_solo',
+    'bicycle',
+    'moto_be',
+  ];
+
+  motoTypes.forEach((vType, i) => {
+    const dirZ: -1 | 1 = i % 2 === 0 ? 1 : -1;
+    const isBike = vType === 'bicycle';
+    const lane = isBike ? 2 : i % 5 === 0 ? 1 : 2;
+    const jitter = isBike ? (dirZ === 1 ? -0.65 : 0.65) : (hash2(i, 3, 19) - 0.5) * 1.25;
+    const baseX = (dirZ === 1 ? SEA_LANES[lane] : IN_LANES[lane]) + jitter;
+    const z = endZ + 12 + ((i * 19.7) % span);
+    const inst = lib.create(vType, 1100 + i * 37);
+    group.add(inst.group);
+
+    vehicles.push({
+      instance: inst,
+      type: vType,
+      dirZ,
+      lane,
+      laneX: baseX,
+      z,
+      x: baseX,
+      yaw: dirZ === 1 ? 0 : Math.PI,
+      baseSpeed: isBike ? 3.8 + hash2(i, 4, 17) * 0.9 : 7.0 + hash2(i, 7, 11) * 2.4,
+      curSpeed: isBike ? 3.6 : 6.4,
+      length: inst.length + 0.55,
+      turnChoice: lane === 2 ? 'right' : i % 3 === 0 ? 'left' : 'right',
+      turning: false,
+      turnT: 0,
+      turnP0X: 0,
+      turnP0Z: 0,
+      turnP1X: 0,
+      turnP1Z: 0,
+      turnP2X: 0,
+      turnP2Z: 0,
+      lean: 0,
+      phase: i * 1.37,
+      lowKeep: i < 11,
+    });
+  });
+
+  const fourWheelTypes: VehicleType[] = [
+    'taxi_mailinh',
+    'taxi_vinasun',
+    'hatchback',
+    'suv',
+    'mpv',
+    'pickup',
+    'taxi_mailinh',
+    'minibus',
+    'truck',
+    'bus',
+    'xeloi',
+    'hatchback',
+    'taxi_vinasun',
+    'suv',
+  ];
+
+  fourWheelTypes.forEach((vType, i) => {
+    const dirZ: -1 | 1 = i % 2 === 0 ? 1 : -1;
+    const isHeavy = vType === 'bus' || vType === 'truck' || vType === 'minibus' || vType === 'xeloi';
+    const lane = isHeavy ? 1 : i % 3 === 0 ? 0 : 1;
+    const baseX = dirZ === 1 ? SEA_LANES[lane] : IN_LANES[lane];
+    const z = endZ + 18 + ((i * 25.4 + 11) % (span - 4));
+    const inst = lib.create(vType, 2200 + i * 53);
+    group.add(inst.group);
+
+    const speed =
+      vType === 'bus'
+        ? 5.6
+        : vType === 'truck'
+          ? 6.2
+          : vType === 'xeloi'
+            ? 5.4
+            : vType === 'minibus'
+              ? 7.2
+              : 8.2 + hash2(i, 13, 31) * 1.9;
+
+    vehicles.push({
+      instance: inst,
+      type: vType,
+      dirZ,
+      lane,
+      laneX: baseX,
+      z,
+      x: baseX,
+      yaw: dirZ === 1 ? 0 : Math.PI,
+      baseSpeed: speed,
+      curSpeed: speed * 0.9,
+      length: inst.length + 0.95,
+      turnChoice: lane === 0 ? 'left' : 'right',
+      turning: false,
+      turnT: 0,
+      turnP0X: 0,
+      turnP0Z: 0,
+      turnP1X: 0,
+      turnP1Z: 0,
+      turnP2X: 0,
+      turnP2Z: 0,
+      lean: 0,
+      phase: i * 2.13,
+      lowKeep: i < 7,
+    });
+  });
+
+  function startJunctionTurn(v: PooledVehicle) {
+    v.turning = true;
+    v.turnT = 0;
+    v.turnP0X = v.x;
+    v.turnP0Z = v.z;
+    if (v.turnChoice === 'right') {
+      // Right turn from -X seaward lanes onto south-bound (-X) inland coastal carriageway
+      v.turnP1X = v.x;
+      v.turnP1Z = -29.4;
+      v.turnP2X = -46;
+      v.turnP2Z = -29.4;
+    } else {
+      // Left turn across junction onto north-bound (+X) seaward coastal carriageway
+      v.turnP1X = v.x + 2.5;
+      v.turnP1Z = -21.4;
+      v.turnP2X = 46;
+      v.turnP2Z = -21.4;
+    }
+  }
+
+  return {
+    group,
+    update: (dt, elapsed, quality, nightFactor) => {
+      const clampedDt = Math.min(dt, 0.05);
+      const isLow = quality === 'low';
+      const sig = sampleSignalState(elapsed);
+      const sig2 = sampleSignalState(elapsed + 9.0);
+
+      for (let i = 0; i < vehicles.length; i++) {
+        const v = vehicles[i];
+        const active = !isLow || v.lowKeep;
+        v.instance.group.visible = active;
+        if (!active) continue;
+
+        let braking = false;
+        let turnDir: -1 | 0 | 1 = 0;
+        let targetLean = 0;
+
+        if (v.turning) {
+          const arcLen = v.turnChoice === 'right' ? 38 : 54;
+          v.curSpeed += (v.baseSpeed * 0.82 - v.curSpeed) * Math.min(1, clampedDt * 4.5);
+          v.turnT += (v.curSpeed * clampedDt) / arcLen;
+          turnDir = v.turnChoice === 'left' ? 1 : -1;
+
+          // Smooth lean peaked in the middle of the corner
+          const turnEnv = Math.sin(Math.min(1, v.turnT) * Math.PI);
+          const maxLean = v.instance.isTwoWheeler ? 0.16 : 0.028;
+          targetLean = (v.turnChoice === 'left' ? -1 : 1) * maxLean * turnEnv;
+
+          if (v.turnT >= 1.0) {
+            v.turning = false;
+            v.turnT = 0;
+            v.z = endZ + 4 + hash2(i, Math.floor(elapsed), 13) * 14;
+            v.x = v.laneX;
+            v.yaw = 0;
+            targetLean = 0;
+            turnDir = 0;
+          } else {
+            const t = v.turnT;
+            const omt = 1 - t;
+            const nx = omt * omt * v.turnP0X + 2 * omt * t * v.turnP1X + t * t * v.turnP2X;
+            const nz = omt * omt * v.turnP0Z + 2 * omt * t * v.turnP1Z + t * t * v.turnP2Z;
+            const dx = 2 * omt * (v.turnP1X - v.turnP0X) + 2 * t * (v.turnP2X - v.turnP1X);
+            const dz = 2 * omt * (v.turnP1Z - v.turnP0Z) + 2 * t * (v.turnP2Z - v.turnP1Z);
+            v.x = nx;
+            v.z = nz;
+            v.yaw = Math.atan2(dx, dz);
+          }
+        } else {
+          let targetSpeed = v.baseSpeed;
+
+          // Signal turn indicator when approaching T-junction stop line
+          if (v.dirZ === 1 && v.z > STOP_LINE_SEAWARD - 14) {
+            turnDir = v.turnChoice === 'left' ? 1 : -1;
+          }
+
+          // 1. Primary T-junction signal (seaward +Z traffic stops at STOP_LINE_SEAWARD)
+          if (v.dirZ === 1 && sig.avenue !== 'green') {
+            const distToStop = STOP_LINE_SEAWARD - (v.z + v.length * 0.5);
+            if (distToStop >= -0.3 && distToStop < 7.8) {
+              targetSpeed =
+                v.instance.isTwoWheeler && v.turnChoice === 'right' && sig.coastal === 'red'
+                  ? 2.8
+                  : 0;
+            }
+          }
+
+          // 2. Secondary signalized intersection at z = secondJunctionZ
+          if (sig2.avenue !== 'green') {
+            if (v.dirZ === 1) {
+              const d2 = STOP_2_SEAWARD - (v.z + v.length * 0.5);
+              if (d2 >= -0.3 && d2 < 6.8) targetSpeed = 0;
+            } else {
+              const d2 = v.z - v.length * 0.5 - STOP_2_INLAND;
+              if (d2 >= -0.3 && d2 < 6.8) targetSpeed = 0;
+            }
+          }
+
+          // 3. Queue smoothly behind the closest active vehicle ahead in the same lane
+          for (let j = 0; j < vehicles.length; j++) {
+            if (i === j) continue;
+            const other = vehicles[j];
+            if (other.turning || other.dirZ !== v.dirZ) continue;
+            if (isLow && !other.lowKeep) continue;
+            if (Math.abs(other.laneX - v.laneX) > 1.45) continue;
+            const gap = (other.z - v.z) * v.dirZ - (other.length + v.length) * 0.5;
+            if (gap > -0.8 && gap < 4.8) {
+              if (gap < 1.55) {
+                targetSpeed = 0;
+                break;
+              }
+              const factor = (gap - 1.55) / 3.25;
+              targetSpeed = Math.min(targetSpeed, other.curSpeed + factor * 2.4);
+            }
+          }
+
+          braking = targetSpeed < v.curSpeed - 0.8 || (targetSpeed === 0 && v.curSpeed < 1.8);
+          const accel = targetSpeed < v.curSpeed ? 7.5 : 3.2;
+          v.curSpeed += (targetSpeed - v.curSpeed) * Math.min(1, clampedDt * accel);
+          v.z += v.dirZ * v.curSpeed * clampedDt;
+          v.x = v.laneX;
+          v.yaw = v.dirZ === 1 ? 0 : Math.PI;
+
+          if (v.dirZ === 1 && v.z >= -34.2) {
+            startJunctionTurn(v);
+          }
+          if (v.dirZ === -1 && v.z < endZ - 14) {
+            v.z = -31.5 - hash2(i, Math.floor(elapsed * 0.5), 29) * 5;
+          }
+        }
+
+        // Smooth lean + subtle suspension bob proportional to speed
+        v.lean += (targetLean - v.lean) * Math.min(1, clampedDt * 8.0);
+        const speedNorm = Math.min(1, v.curSpeed / 6.0);
+        const bobAmp = v.instance.isTwoWheeler ? 0.016 : 0.009;
+        const bobY = Math.sin(elapsed * 13.5 + v.phase) * bobAmp * speedNorm;
+
+        v.instance.group.position.set(v.x, ROAD_Y, v.z);
+        v.instance.group.rotation.set(0, v.yaw, 0);
+        v.instance.setMotion(v.lean, bobY);
+        v.instance.setNightLights(nightFactor, braking, turnDir, elapsed);
+      }
+
+      return sig;
+    },
+    dispose: () => {
+      lib.dispose();
+    },
+  };
+}

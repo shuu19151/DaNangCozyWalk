@@ -1,107 +1,1299 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
-import { hash2 } from './math';
+import type { QualityLevel } from '../types/game';
+import { buildBoulevardTraffic, type SignalState } from './boulevardTraffic';
+import { hash2, type DayCycleSample } from './math';
 
 type TrackGeometry = <T extends THREE.BufferGeometry>(geometry: T) => T;
 type TrackMaterial = <T extends THREE.Material>(material: T) => T;
 
+export interface CityBoulevardRig {
+  update: (
+    dt: number,
+    elapsed: number,
+    quality: QualityLevel,
+    sample: DayCycleSample,
+    horizonColor: THREE.Color,
+  ) => SignalState;
+  dispose: () => void;
+}
+
+function makeLaneArrowTexture(kind: 'straight' | 'left' | 'right' | 'leftStraight'): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 64, 128);
+  ctx.fillStyle = '#e7e1cf';
+  ctx.strokeStyle = '#e7e1cf';
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'miter';
+
+  if (kind === 'straight' || kind === 'leftStraight') {
+    ctx.fillRect(28, 38, 8, 78);
+    ctx.beginPath();
+    ctx.moveTo(32, 10);
+    ctx.lineTo(14, 42);
+    ctx.lineTo(50, 42);
+    ctx.closePath();
+    ctx.fill();
+  }
+  if (kind === 'left' || kind === 'leftStraight') {
+    ctx.beginPath();
+    ctx.moveTo(32, kind === 'left' ? 114 : 92);
+    ctx.lineTo(32, 62);
+    ctx.quadraticCurveTo(32, 46, 18, 46);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(4, 46);
+    ctx.lineTo(22, 32);
+    ctx.lineTo(22, 60);
+    ctx.closePath();
+    ctx.fill();
+  }
+  if (kind === 'right') {
+    ctx.beginPath();
+    ctx.moveTo(32, 114);
+    ctx.lineTo(32, 62);
+    ctx.quadraticCurveTo(32, 46, 46, 46);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(60, 46);
+    ctx.lineTo(42, 32);
+    ctx.lineTo(42, 60);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeDirectionSignTexture(lines: string[], bg = '#0f5c96', accent = '#ffffff'): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 96;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 6;
+  ctx.strokeRect(5, 5, 246, 86);
+  ctx.fillStyle = accent;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const fontSize = lines.length >= 3 ? 20 : 25;
+  ctx.font = `bold ${fontSize}px system-ui, sans-serif`;
+  const step = 74 / Math.max(1, lines.length);
+  lines.forEach((line, idx) => {
+    ctx.fillText(line, 128, 12 + step * (idx + 0.5), 232);
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeSpeedSignTexture(limit: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 64, 64);
+  ctx.beginPath();
+  ctx.arc(32, 32, 29, 0, Math.PI * 2);
+  ctx.fillStyle = '#f8f6ee';
+  ctx.fill();
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#cf2e2a';
+  ctx.stroke();
+  ctx.fillStyle = '#1d2226';
+  ctx.font = 'bold 26px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(limit, 32, 34);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a crisp regular-grid facade texture with floor bands, spandrels,
+ * and calm 28-32% lit windows (no per-pixel random noise).
+ */
+function makeFacadeTextures(
+  cols: number,
+  rows: number,
+  wallHex: string,
+  bandHex: string,
+  glassHex: string,
+  seed: number,
+): { dayTex: THREE.CanvasTexture; nightTex: THREE.CanvasTexture } {
+  const cellW = 8;
+  const cellH = 8;
+  const w = cols * cellW;
+  const h = rows * cellH;
+  const dayC = document.createElement('canvas');
+  dayC.width = w;
+  dayC.height = h;
+  const dCtx = dayC.getContext('2d')!;
+
+  const nightC = document.createElement('canvas');
+  nightC.width = w;
+  nightC.height = h;
+  const nCtx = nightC.getContext('2d')!;
+
+  dCtx.fillStyle = wallHex;
+  dCtx.fillRect(0, 0, w, h);
+  nCtx.fillStyle = '#000000';
+  nCtx.fillRect(0, 0, w, h);
+
+  const warmTones = ['#ffe29c', '#ffd178', '#fff0c4', '#b8e0f5'];
+
+  for (let r = 0; r < rows; r++) {
+    const y = r * cellH;
+    // Horizontal floor band / balcony slab
+    dCtx.fillStyle = bandHex;
+    dCtx.fillRect(0, y, w, 2);
+    for (let c = 0; c < cols; c++) {
+      const x = c * cellW;
+      // Large 5x4 window pane inside 8x8 cell
+      dCtx.fillStyle = glassHex;
+      dCtx.fillRect(x + 1, y + 3, 6, 4);
+      dCtx.fillStyle = 'rgba(255,255,255,0.16)';
+      dCtx.fillRect(x + 1, y + 3, 6, 1);
+
+      // Calm 29% lit windows at night in warm/cool interior tones
+      const rnd = hash2(c, r, seed);
+      if (rnd > 0.71) {
+        nCtx.fillStyle = warmTones[Math.floor(hash2(c + 7, r + 3, seed) * warmTones.length)];
+        nCtx.fillRect(x + 1, y + 3, 6, 4);
+      }
+    }
+  }
+
+  const dayTex = new THREE.CanvasTexture(dayC);
+  dayTex.colorSpace = THREE.SRGBColorSpace;
+  dayTex.magFilter = THREE.NearestFilter;
+  dayTex.minFilter = THREE.NearestFilter;
+  dayTex.generateMipmaps = false;
+
+  const nightTex = new THREE.CanvasTexture(nightC);
+  nightTex.colorSpace = THREE.SRGBColorSpace;
+  nightTex.magFilter = THREE.NearestFilter;
+  nightTex.minFilter = THREE.NearestFilter;
+  nightTex.generateMipmaps = false;
+
+  return { dayTex, nightTex };
+}
+
+function makeLightPoolTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
+  grad.addColorStop(0, 'rgba(255, 212, 134, 0.85)');
+  grad.addColorStop(0.45, 'rgba(255, 184, 92, 0.35)');
+  grad.addColorStop(1, 'rgba(255, 168, 70, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeHorizonGlowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createRadialGradient(128, 60, 8, 128, 56, 128);
+  grad.addColorStop(0, 'rgba(255, 196, 120, 0.58)');
+  grad.addColorStop(0.5, 'rgba(220, 152, 92, 0.22)');
+  grad.addColorStop(1, 'rgba(90, 80, 110, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeFarMountainTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  ctx.clearRect(0, 0, 256, 64);
+  ctx.beginPath();
+  ctx.moveTo(0, 64);
+  const pts: Array<[number, number]> = [
+    [0, 50],
+    [24, 38],
+    [52, 44],
+    [82, 26],
+    [110, 32],
+    [136, 18],
+    [164, 28],
+    [198, 22],
+    [228, 36],
+    [256, 46],
+  ];
+  for (const [x, y] of pts) ctx.lineTo(x, y);
+  ctx.lineTo(256, 64);
+  ctx.closePath();
+  ctx.fillStyle = '#4e6f8c';
+  ctx.fill();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  return tex;
+}
+
+/**
+ * Reworked grand inland boulevard (Phạm Văn Đồng) and its channelized T-junction
+ * with the coastal road (Võ Nguyên Giáp). Purely non-colliding decoration.
+ */
 export function buildCityBoulevard(
   group: THREE.Group,
   asphaltGrain: THREE.Texture,
   sidewalk: THREE.Material,
   grass: THREE.Material,
+  palmBark: THREE.Texture,
+  palmLeaf: THREE.Texture,
   trackGeo: TrackGeometry,
   trackMat: TrackMaterial,
-) {
-  const { avenueHalfWidth: halfWidth, avenueEndZ: endZ, sideStreetXs } = EAST_SEA_PARK;
-  const asphalt = trackMat(new THREE.MeshStandardMaterial({ map: asphaltGrain, roughness: 0.94 }));
-  const marking = trackMat(new THREE.MeshBasicMaterial({ color: '#d8d1bd' }));
-  const curb = trackMat(new THREE.MeshStandardMaterial({ color: '#b8b1a1' }));
-  const pole = trackMat(new THREE.MeshStandardMaterial({ color: '#474d4d' }));
-  const foliage = trackMat(new THREE.MeshStandardMaterial({ color: '#597b44', roughness: 0.94 }));
-  const signalRed = trackMat(new THREE.MeshBasicMaterial({ color: '#f06143' }));
-  const signalGreen = trackMat(new THREE.MeshBasicMaterial({ color: '#80db79' }));
-  const ground = trackGeo(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
+): CityBoulevardRig {
+  const { avenueHalfWidth: halfW, avenueEndZ: endZ, secondJunctionZ, sideStreetXs } = EAST_SEA_PARK;
+  const ownTextures: THREE.Texture[] = [];
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    ownTextures.push(t);
+    return t;
+  };
 
-  function strip(x: number, z: number, width: number, length: number, y: number, material: THREE.Material) {
-    const geometry = material === asphalt ? trackGeo(ground.clone()) : ground;
+  const blvdGroup = new THREE.Group();
+  blvdGroup.name = 'city-boulevard-rig';
+  group.add(blvdGroup);
+
+  // Materials
+  const asphalt = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: asphaltGrain,
+      color: '#464d54',
+      roughness: 0.78,
+      metalness: 0.08,
+    }),
+  );
+  const markingWhite = trackMat(new THREE.MeshBasicMaterial({ color: '#e6e0ce' }));
+  const markingYellow = trackMat(new THREE.MeshBasicMaterial({ color: '#ebc34d' }));
+  const curbMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ccc4b4', roughness: 0.82 }));
+  const sidewalkTileMat = sidewalk;
+  const setbackConcreteMat = trackMat(new THREE.MeshStandardMaterial({ color: '#c4bcb0', roughness: 0.88 }));
+  const sandLotMat = trackMat(new THREE.MeshStandardMaterial({ color: '#d7c39c', roughness: 0.96 }));
+  const steelMat = trackMat(new THREE.MeshStandardMaterial({ color: '#455059', roughness: 0.46, metalness: 0.58 }));
+  const foliageMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4d7c41', roughness: 0.92 }));
+  const fenceBlueMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2b6da3', roughness: 0.55, metalness: 0.2 }));
+  const craneYellowMat = trackMat(new THREE.MeshStandardMaterial({ color: '#e2a72b', roughness: 0.5, metalness: 0.35 }));
+  const darkRoofMat = trackMat(new THREE.MeshStandardMaterial({ color: '#535c63', roughness: 0.85 }));
+  const glassTintMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4e7891', roughness: 0.28, metalness: 0.3 }));
+
+  const groundUnit = trackGeo(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
+
+  function strip(
+    x: number,
+    z: number,
+    width: number,
+    length: number,
+    y: number,
+    material: THREE.Material,
+    rotY = 0,
+  ) {
+    const geometry = material === asphalt ? trackGeo(groundUnit.clone()) : groundUnit;
     if (material === asphalt) {
       const uv = geometry.attributes.uv;
       for (let i = 0; i < uv.count; i++) {
-        uv.setXY(i, (x + (uv.getX(i) - 0.5) * width) / 7,
-          (z + (uv.getY(i) - 0.5) * length) / 7);
+        uv.setXY(
+          i,
+          (x + (uv.getX(i) - 0.5) * width) / 6.5,
+          (z + (uv.getY(i) - 0.5) * length) / 6.5,
+        );
       }
     }
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, y, z);
     mesh.scale.set(width, 1, length);
+    mesh.rotation.y = rotY;
     mesh.receiveShadow = true;
-    group.add(mesh);
+    blvdGroup.add(mesh);
+    return mesh;
   }
 
-  // A T-junction at the inland end connects the avenue to a parallel riverfront street.
+  function addBox(
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    mat: THREE.Material,
+    castShadow = false,
+  ) {
+    const m = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, d)), mat);
+    m.position.set(x, y, z);
+    m.castShadow = castShadow;
+    m.receiveShadow = true;
+    blvdGroup.add(m);
+    return m;
+  }
+
+  // ============================================================================
+  // 1. GRAND BOULEVARD ASPHALT & SECOND INTERSECTION (straight to horizon)
+  // ============================================================================
   const mouthZ = -18.4;
-  const coastalEdge = -32.4;
-  strip(0, (mouthZ + coastalEdge) / 2, 2 * halfWidth, mouthZ - coastalEdge, 0.30, asphalt);
-  strip(0, (coastalEdge + endZ) / 2, 2 * halfWidth, coastalEdge - endZ, 0.35, asphalt);
-  strip(-4, endZ + 0.4, 116, 6.4, 0.351, asphalt);
-  for (const x of sideStreetXs) {
-    strip(x, (endZ - 32.4) / 2, 5, -32.4 - endZ, 0.352, asphalt);
-  }
+  const coastalEdgeZ = -32.4;
+  const farHorizonZ = endZ - 28; // -238
+  const farGroundLen = coastalEdgeZ - farHorizonZ;
+
+  // Extended flat urban ground apron behind the coastal road down to the horizon
+  strip(0, (coastalEdgeZ + farHorizonZ) / 2, 160, farGroundLen, 0.21, grass);
+
+  // Main T-junction asphalt box (widened for slip lanes and large curb-return radii)
+  const junctionBoxW = (halfW + 10.5) * 2;
+  strip(0, (mouthZ + coastalEdgeZ) / 2, junctionBoxW, mouthZ - coastalEdgeZ, 0.305, asphalt);
+
+  // Dead-straight grand boulevard asphalt (27 tiles wide, extending far inland)
+  strip(0, (coastalEdgeZ + farHorizonZ) / 2, halfW * 2, coastalEdgeZ - farHorizonZ, 0.34, asphalt);
+
+  // Flared corner aprons under the smooth quarter-circle curb returns & right-turn slip lanes
   for (const side of [-1, 1]) {
-    const sidewalkStart = -33;
-    const sidewalkEnd = endZ + 3.6;
-    strip(side * (halfWidth + 1.25), (sidewalkStart + sidewalkEnd) / 2, 2.5,
-      sidewalkStart - sidewalkEnd, 0.36, sidewalk);
-    strip(side * (halfWidth - 0.15), (sidewalkStart + sidewalkEnd) / 2, 0.12,
-      sidewalkStart - sidewalkEnd, 0.365, marking);
-    for (let z = -37.5; z >= endZ + 5; z -= 4.6) {
-      strip(side * 4, z, 0.12, 2.1, 0.355, marking);
+    const flareShape = new THREE.Shape();
+    const r = 9.5;
+    flareShape.moveTo(0, 0);
+    flareShape.lineTo(side * r, 0);
+    flareShape.quadraticCurveTo(0, 0, 0, -r);
+    flareShape.closePath();
+    const flareGeo = trackGeo(new THREE.ShapeGeometry(flareShape, 12).rotateX(-Math.PI / 2));
+    const flareMesh = new THREE.Mesh(flareGeo, asphalt);
+    flareMesh.position.set(side * halfW, 0.338, coastalEdgeZ);
+    flareMesh.receiveShadow = true;
+    blvdGroup.add(flareMesh);
+
+    // Outer smooth curved sidewalk curb return (quarter-circle arc)
+    const curbArcPts: THREE.Vector2[] = [];
+    for (let s = 0; s <= 10; s++) {
+      const a = (s / 10) * (Math.PI / 2);
+      const px = side * (halfW + r - Math.sin(a) * r);
+      const pz = coastalEdgeZ - (r - Math.cos(a) * r);
+      curbArcPts.push(new THREE.Vector2(px, pz));
+    }
+    for (let s = 0; s < curbArcPts.length - 1; s++) {
+      const p0 = curbArcPts[s];
+      const p1 = curbArcPts[s + 1];
+      const len = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      const ang = -Math.atan2(p1.y - p0.y, p1.x - p0.x);
+      strip((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, len + 0.18, 0.34, 0.375, curbMat, ang);
+    }
+
+    // Channelized triangular grass corner traffic island (with pedestrian refuge & slip lane!)
+    const islShape = new THREE.Shape();
+    islShape.moveTo(side * (halfW + 0.3), 0.2);
+    islShape.lineTo(side * (halfW + 5.6), 0.2);
+    islShape.quadraticCurveTo(side * (halfW + 1.8), 2.1, side * (halfW + 0.3), 5.6);
+    islShape.closePath();
+    const islCurbGeo = trackGeo(
+      new THREE.ExtrudeGeometry(islShape, { depth: 0.14, bevelEnabled: false }).rotateX(-Math.PI / 2),
+    );
+    const islCurb = new THREE.Mesh(islCurbGeo, curbMat);
+    islCurb.position.set(0, 0.33, coastalEdgeZ - 1.1);
+    islCurb.receiveShadow = true;
+    blvdGroup.add(islCurb);
+
+    const islGrass = new THREE.Mesh(trackGeo(new THREE.ShapeGeometry(islShape, 8).rotateX(-Math.PI / 2)), grass);
+    islGrass.position.set(side * -0.15, 0.478, coastalEdgeZ - 1.25);
+    islGrass.scale.set(0.84, 1, 0.84);
+    blvdGroup.add(islGrass);
+
+    // Slip-lane mini zebra crosswalk connecting sidewalk to triangular refuge island
+    for (let k = -2; k <= 2; k++) {
+      strip(
+        side * (halfW + 5.4 + k * 0.28),
+        coastalEdgeZ - 4.8 + k * 0.28,
+        0.26,
+        1.45,
+        0.348,
+        markingWhite,
+        side * (Math.PI / 4),
+      );
     }
   }
 
-  const medianLength = -37.5 - (endZ + 4);
-  const medianZ = -37.5 - medianLength / 2;
-  strip(0, medianZ, 2.3, medianLength, 0.37, curb);
-  strip(0, medianZ, 1.88, medianLength - 0.3, 0.38, grass);
-  const shrub = trackGeo(new THREE.IcosahedronGeometry(0.55, 0));
-  for (let z = -39; z > endZ + 5; z -= 3.1) {
-    const plant = new THREE.Mesh(shrub, foliage);
-    plant.position.set((hash2(Math.round(z), 4, 62) - 0.5) * 0.55, 0.68, z);
-    plant.scale.set(1, 0.6, 0.87);
-    group.add(plant);
+  // Second signalized intersection cross street (z = -108) + distant third cross street (z = -168)
+  strip(0, secondJunctionZ, 152, 13.0, 0.342, asphalt);
+  strip(0, -168, 148, 9.0, 0.342, asphalt);
+  // Secondary parallel side streets
+  for (const sx of sideStreetXs) {
+    strip(sx, (coastalEdgeZ + endZ) / 2, 6.2, coastalEdgeZ - endZ, 0.341, asphalt);
   }
 
-  // The side street crossing and stop bars leave the landscaped island clear.
-  for (let x = -halfWidth + 0.38; x < halfWidth; x += 0.68) {
-    strip(x, -34.1, 0.34, 1.15, 0.36, marking);
-  }
-  strip(-3.9, -35.55, 5.7, 0.15, 0.357, marking);
-  for (let x = -52; x < 51; x += 4.6) {
-    if (Math.abs(x) > 8 && sideStreetXs.every((streetX) => Math.abs(x - streetX) > 3)) {
-      strip(x, endZ + 0.4, 2.1, 0.13, 0.355, marking);
+  // Small landscaped round island at the center of the second intersection (0, -108)
+  const roundCurb = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(3.2, 3.4, 0.18, 20)),
+    curbMat,
+  );
+  roundCurb.position.set(0, 0.42, secondJunctionZ);
+  roundCurb.receiveShadow = true;
+  const roundGrass = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(2.85, 2.85, 0.06, 20)),
+    grass,
+  );
+  roundGrass.position.set(0, 0.51, secondJunctionZ);
+  const roundRing = new THREE.Mesh(
+    trackGeo(new THREE.RingGeometry(3.75, 4.05, 24).rotateX(-Math.PI / 2)),
+    markingWhite,
+  );
+  roundRing.position.set(0, 0.352, secondJunctionZ);
+  blvdGroup.add(roundCurb, roundGrass, roundRing);
+
+  // ============================================================================
+  // 2. WIDE TILED SIDEWALKS (3 tiles wide) & PLANTED MEDIAN (3.6 tiles wide)
+  // ============================================================================
+  const sidewalkW = 3.0;
+  const sidewalkSegments: Array<[number, number]> = [
+    [coastalEdgeZ - 9.0, secondJunctionZ + 6.8],
+    [secondJunctionZ - 6.8, -168 + 4.8],
+    [-168 - 4.8, farHorizonZ],
+  ];
+  for (const side of [-1, 1]) {
+    for (const [zStart, zEnd] of sidewalkSegments) {
+      const len = zStart - zEnd;
+      const midZ = (zStart + zEnd) / 2;
+      strip(side * (halfW + sidewalkW / 2), midZ, sidewalkW, len, 0.38, sidewalkTileMat);
+      // Raised concrete curb along road edge
+      strip(side * (halfW + 0.14), midZ, 0.28, len, 0.4, curbMat);
+      // Solid white road edge line
+      strip(side * (halfW - 0.35), midZ, 0.16, len, 0.348, markingWhite);
+      // Solid inner yellow/white median edge line
+      strip(side * 2.15, midZ, 0.14, len, 0.348, markingYellow);
     }
   }
 
-  const signalPost = trackGeo(new THREE.CylinderGeometry(0.065, 0.085, 2.6, 6));
-  const signalHousing = trackGeo(new THREE.BoxGeometry(0.26, 0.62, 0.24));
-  const lens = trackGeo(new THREE.BoxGeometry(0.14, 0.12, 0.027));
-  // Signals serve the continuous coastal traffic. Inland lanes have a red phase.
-  for (const [x, z, yaw, isCoastal] of [
-    [-8.3, -17.9, -Math.PI / 2, true],
-    [8.3, -33.5, Math.PI / 2, true],
-    [-8.3, -33.5, Math.PI, false],
+  // Wide planted boulevard median (3.6 tiles wide) with gaps & left-turn pockets at intersections
+  const medianW = 3.6;
+  const medianSegments: Array<[number, number]> = [
+    [-44.5, secondJunctionZ + 14.5],
+    [secondJunctionZ - 14.5, -168 + 11.5],
+    [-168 - 11.5, farHorizonZ + 4],
+  ];
+  for (const [zStart, zEnd] of medianSegments) {
+    const len = zStart - zEnd;
+    const midZ = (zStart + zEnd) / 2;
+    addBox(medianW, 0.14, len, 0, 0.4, midZ, curbMat);
+    strip(0, midZ, medianW - 0.52, len - 0.5, 0.475, grass);
+    // Rounded end caps on median noses
+    for (const endCapZ of [zStart, zEnd]) {
+      const cap = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(medianW / 2, medianW / 2, 0.14, 12)),
+        curbMat,
+      );
+      cap.position.set(0, 0.4, endCapZ);
+      blvdGroup.add(cap);
+    }
+  }
+
+  // Double yellow center line through median breaks (left-turn pockets)
+  for (const [zStart, zEnd] of [
+    [-38.8, -44.2],
+    [secondJunctionZ + 7.2, secondJunctionZ + 14.2],
+    [secondJunctionZ - 7.2, secondJunctionZ - 14.2],
+    [-168 + 5.2, -168 + 11.2],
+    [-168 - 5.2, -168 - 11.2],
+  ]) {
+    const len = Math.abs(zStart - zEnd);
+    const midZ = (zStart + zEnd) / 2;
+    strip(-0.16, midZ, 0.12, len, 0.35, markingYellow);
+    strip(0.16, midZ, 0.12, len, 0.35, markingYellow);
+  }
+
+  // White dashed lane dividers (3 lanes each direction: dividers at ±5.6 and ±8.9)
+  const dashPositions: Array<[number, number, number, number]> = [];
+  for (const side of [-1, 1]) {
+    for (const lx of [5.6, 8.9]) {
+      for (let z = -40.5; z > farHorizonZ + 8; z -= 5.2) {
+        if (Math.abs(z - secondJunctionZ) < 8.5 || Math.abs(z + 168) < 6.5) continue;
+        dashPositions.push([side * lx, z, 0.14, 2.4]);
+      }
+    }
+  }
+  // Cross-street dashed center lines at z = -108
+  for (let x = -72; x <= 72; x += 5.2) {
+    if (Math.abs(x) < halfW + 4) continue;
+    dashPositions.push([x, secondJunctionZ, 2.4, 0.14]);
+  }
+  const dashInst = new THREE.InstancedMesh(groundUnit, markingWhite, dashPositions.length);
+  const dummy = new THREE.Object3D();
+  dashPositions.forEach(([x, z, w, l], idx) => {
+    dummy.position.set(x, 0.348, z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(w, 1, l);
+    dummy.updateMatrix();
+    dashInst.setMatrixAt(idx, dummy.matrix);
+  });
+  dashInst.instanceMatrix.needsUpdate = true;
+  blvdGroup.add(dashInst);
+
+  // Stop lines & wide zebra crossings on EVERY arm of the T-junction and second intersection
+  // 1) T-junction inland arm (z = -35.8) + seaward stop line (z = -38.8)
+  for (let x = -halfW + 0.65; x <= halfW - 0.65; x += 0.96) {
+    if (Math.abs(x) < 1.3) continue;
+    strip(x, -35.8, 0.48, 2.6, 0.352, markingWhite);
+  }
+  strip(-7.6, -38.8, 10.6, 0.42, 0.353, markingWhite);
+
+  // 2) T-junction coastal arms (x = -22.5 and x = +22.5) + stop lines
+  for (const cwX of [-22.5, 22.5]) {
+    for (let z = -31.8; z <= -19.0; z += 0.92) {
+      if (Math.abs(z + 25.4) < 1.3) continue;
+      strip(cwX, z, 2.4, 0.44, 0.318, markingWhite);
+    }
+    const stopX = cwX < 0 ? cwX - 2.3 : cwX + 2.3;
+    strip(stopX, cwX < 0 ? -21.4 : -29.4, 0.38, 5.4, 0.319, markingWhite);
+  }
+
+  // 3) Second signalized intersection crosswalks (all 4 arms at z = -108)
+  for (const cz of [secondJunctionZ + 8.0, secondJunctionZ - 8.0]) {
+    for (let x = -halfW + 0.7; x <= halfW - 0.7; x += 1.05) {
+      if (Math.abs(x) < 1.5) continue;
+      strip(x, cz, 0.5, 2.2, 0.352, markingWhite);
+    }
+  }
+  strip(-7.6, secondJunctionZ - 10.5, 10.6, 0.36, 0.353, markingWhite);
+  strip(7.6, secondJunctionZ + 10.5, 10.6, 0.36, 0.353, markingWhite);
+  for (const cx of [-halfW - 2.2, halfW + 2.2]) {
+    for (let z = secondJunctionZ - 5.4; z <= secondJunctionZ + 5.4; z += 1.05) {
+      strip(cx, z, 2.1, 0.48, 0.352, markingWhite);
+    }
+  }
+
+  // Curved dashed white & yellow turning guide arcs across the middle of the T-junction
+  function drawGuideArc(
+    p0: [number, number],
+    p1: [number, number],
+    p2: [number, number],
+    steps: number,
+    mat: THREE.Material,
+  ) {
+    for (let i = 0; i < steps; i += 2) {
+      const t = (i + 0.5) / steps;
+      const omt = 1 - t;
+      const x = omt * omt * p0[0] + 2 * omt * t * p1[0] + t * t * p2[0];
+      const z = omt * omt * p0[1] + 2 * omt * t * p1[1] + t * t * p2[1];
+      const dx = 2 * omt * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]);
+      const dz = 2 * omt * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]);
+      strip(x, z, 0.14, 1.05, 0.318, mat, Math.atan2(dx, dz));
+    }
+  }
+  // Left-turn yellow guide arcs (avenue -> seaward coastal north-bound, and coastal -> inland avenue)
+  drawGuideArc([-3.8, -33.6], [-2.5, -21.4], [19.5, -21.4], 22, markingYellow);
+  drawGuideArc([-6.8, -33.6], [-4.5, -23.0], [19.5, -23.0], 22, markingWhite);
+  drawGuideArc([19.5, -27.8], [4.2, -27.8], [4.2, -33.6], 16, markingYellow);
+  // Right-turn white guide arcs
+  drawGuideArc([-10.6, -33.6], [-10.6, -29.6], [-19.5, -29.6], 14, markingWhite);
+  drawGuideArc([-19.5, -22.2], [7.2, -22.2], [7.2, -33.6], 20, markingWhite);
+
+  // Directional lane arrows painted before the T-junction and second intersection
+  const arrLeftMat = trackMat(
+    new THREE.MeshBasicMaterial({ map: trackTex(makeLaneArrowTexture('left')), transparent: true, depthWrite: false }),
+  );
+  const arrRightMat = trackMat(
+    new THREE.MeshBasicMaterial({ map: trackTex(makeLaneArrowTexture('right')), transparent: true, depthWrite: false }),
+  );
+  const arrStrMat = trackMat(
+    new THREE.MeshBasicMaterial({ map: trackTex(makeLaneArrowTexture('straight')), transparent: true, depthWrite: false }),
+  );
+  const arrLeftStrMat = trackMat(
+    new THREE.MeshBasicMaterial({ map: trackTex(makeLaneArrowTexture('leftStraight')), transparent: true, depthWrite: false }),
+  );
+  // Seaward approach to T-junction (+Z direction -> rotY = Math.PI so tip faces +Z)
+  for (const az of [-43.5, -56.0]) {
+    strip(-3.9, az, 1.5, 3.2, 0.352, arrLeftMat, Math.PI);
+    strip(-7.2, az, 1.5, 3.2, 0.352, arrLeftMat, Math.PI);
+    strip(-10.8, az, 1.5, 3.2, 0.352, arrRightMat, Math.PI);
+  }
+  // Inland departure arrows (-Z direction -> rotY = 0)
+  strip(3.9, -48, 1.5, 3.2, 0.352, arrStrMat, 0);
+  strip(7.2, -48, 1.5, 3.2, 0.352, arrStrMat, 0);
+  strip(10.8, -48, 1.5, 3.2, 0.352, arrStrMat, 0);
+  // Second intersection approach arrows
+  strip(3.9, secondJunctionZ + 14.5, 1.5, 3.2, 0.352, arrLeftStrMat, 0);
+  strip(7.2, secondJunctionZ + 14.5, 1.5, 3.2, 0.352, arrStrMat, 0);
+  strip(-3.9, secondJunctionZ - 14.5, 1.5, 3.2, 0.352, arrLeftStrMat, Math.PI);
+  strip(-7.2, secondJunctionZ - 14.5, 1.5, 3.2, 0.352, arrStrMat, Math.PI);
+
+  // ============================================================================
+  // 3. INSTANCED PALMS, SHRUBS & PAIRED MEDIAN / SIDEWALK STREET LAMPS
+  // ============================================================================
+  const trunkParts: THREE.BufferGeometry[] = [];
+  for (let s = 0; s < 4; s++) {
+    const seg = new THREE.CylinderGeometry(0.15 - s * 0.018, 0.17 - s * 0.018, 0.82, 6);
+    seg.translate(Math.sin(s * 0.25) * 0.08, 0.4 + s * 0.78, 0);
+    trunkParts.push(seg);
+  }
+  const palmTrunkGeo = trackGeo(mergeGeometries(trunkParts));
+  trunkParts.forEach((g) => g.dispose());
+  const palmTrunkMat = trackMat(new THREE.MeshStandardMaterial({ map: palmBark, roughness: 0.88 }));
+
+  const frondParts: THREE.BufferGeometry[] = [];
+  for (let f = 0; f < 6; f++) {
+    const fr = new THREE.ConeGeometry(0.36, 1.75, 4);
+    fr.scale(1, 1, 0.2);
+    fr.rotateX(Math.PI * 0.62);
+    fr.translate(0, 0.04, 0.85);
+    fr.rotateY((f / 6) * Math.PI * 2);
+    frondParts.push(fr);
+  }
+  const palmCanopyGeo = trackGeo(mergeGeometries(frondParts));
+  frondParts.forEach((g) => g.dispose());
+  const palmCanopyMat = trackMat(new THREE.MeshStandardMaterial({ map: palmLeaf, roughness: 0.76 }));
+
+  const palmCoords: Array<[number, number, number]> = [];
+  const shrubCoords: Array<[number, number, number]> = [];
+
+  // Median palms & ornamental shrubs
+  for (const [zStart, zEnd] of medianSegments) {
+    for (let z = zStart - 3.2; z > zEnd + 3.2; z -= 8.8) {
+      palmCoords.push([0, z, 0.82 + hash2(Math.round(z), 1, 12) * 0.22]);
+    }
+    for (let z = zStart - 1.8; z > zEnd + 1.8; z -= 3.2) {
+      shrubCoords.push([(hash2(Math.round(z), 2, 19) - 0.5) * 1.4, z, 0.65 + hash2(Math.round(z), 5, 19) * 0.35]);
+    }
+  }
+  // Roundabout island centerpiece palm & shrubs
+  palmCoords.push([0, secondJunctionZ, 1.05]);
+  for (let a = 0; a < 6; a++) {
+    const ang = (a / 6) * Math.PI * 2;
+    shrubCoords.push([Math.cos(ang) * 1.6, secondJunctionZ + Math.sin(ang) * 1.6, 0.75]);
+  }
+  // Corner triangular traffic island palms & shrubs
+  for (const side of [-1, 1]) {
+    palmCoords.push([side * (halfW + 1.7), coastalEdgeZ - 2.6, 0.78]);
+    shrubCoords.push([side * (halfW + 3.4), coastalEdgeZ - 1.9, 0.65]);
+    shrubCoords.push([side * (halfW + 1.2), coastalEdgeZ - 4.4, 0.6]);
+  }
+  // Outer sidewalk palms along both sides of the boulevard
+  for (const side of [-1, 1]) {
+    for (const [zStart, zEnd] of sidewalkSegments) {
+      for (let z = zStart - 3; z > zEnd + 3; z -= 11.5) {
+        palmCoords.push([side * (halfW + sidewalkW - 0.6), z, 0.92 + hash2(Math.round(z), side + 4, 33) * 0.2]);
+      }
+    }
+  }
+
+  const palmTrunks = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, palmCoords.length);
+  const palmCanopies = new THREE.InstancedMesh(palmCanopyGeo, palmCanopyMat, palmCoords.length);
+  const tmpColor = new THREE.Color();
+  palmCoords.forEach(([px, pz, sc], i) => {
+    dummy.position.set(px, 0.42, pz);
+    dummy.rotation.set(0, i * 1.37, 0);
+    dummy.scale.setScalar(sc);
+    dummy.updateMatrix();
+    palmTrunks.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(px, 0.42 + 3.25 * sc, pz);
+    dummy.updateMatrix();
+    palmCanopies.setMatrixAt(i, dummy.matrix);
+    const shade = 0.88 + hash2(i, 3, 91) * 0.24;
+    palmCanopies.setColorAt(i, tmpColor.setRGB(shade * 0.95, shade, shade * 0.88));
+  });
+  palmTrunks.instanceMatrix.needsUpdate = true;
+  palmCanopies.instanceMatrix.needsUpdate = true;
+  blvdGroup.add(palmTrunks, palmCanopies);
+
+  const shrubGeo = trackGeo(new THREE.IcosahedronGeometry(0.48, 0));
+  const shrubInst = new THREE.InstancedMesh(shrubGeo, foliageMat, shrubCoords.length);
+  shrubCoords.forEach(([sx, sz, sc], i) => {
+    dummy.position.set(sx, 0.64, sz);
+    dummy.rotation.set(0, i * 0.9, 0);
+    dummy.scale.set(sc * 1.15, sc * 0.65, sc);
+    dummy.updateMatrix();
+    shrubInst.setMatrixAt(i, dummy.matrix);
+    const tint = i % 4 === 0 ? 0x7aa352 : i % 3 === 0 ? 0x426e39 : 0x568447;
+    shrubInst.setColorAt(i, tmpColor.setHex(tint));
+  });
+  shrubInst.instanceMatrix.needsUpdate = true;
+  blvdGroup.add(shrubInst);
+
+  // Paired double-arm median street lamps every ~28m + outer sidewalk single lamps
+  const medianLampZs: number[] = [];
+  for (let z = -47; z > endZ - 10; z -= 26) {
+    if (Math.abs(z - secondJunctionZ) < 16 || Math.abs(z + 168) < 12) continue;
+    medianLampZs.push(z);
+  }
+  const outerLampCoords: Array<[number, number, number]> = []; // [x, z, armDirX]
+  for (const side of [-1, 1]) {
+    for (let z = -43; z > endZ; z -= 24) {
+      if (Math.abs(z - secondJunctionZ) < 11 || Math.abs(z + 168) < 8) continue;
+      outerLampCoords.push([side * (halfW + sidewalkW - 0.35), z, -side]);
+    }
+  }
+
+  const totalPosts = medianLampZs.length + outerLampCoords.length;
+  const totalBulbs = medianLampZs.length * 2 + outerLampCoords.length;
+
+  const lampPostGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.12, 5.2, 6));
+  lampPostGeo.translate(0, 2.6, 0);
+  const lampArmGeo = trackGeo(new THREE.BoxGeometry(1.5, 0.09, 0.09));
+  const lampBulbGeo = trackGeo(new THREE.BoxGeometry(0.45, 0.14, 0.24));
+  const lampBulbMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#fff4d4',
+      emissive: new THREE.Color('#ffbe5e'),
+      emissiveIntensity: 0.4,
+      toneMapped: false,
+    }),
+  );
+  const poolTex = trackTex(makeLightPoolTexture());
+  const poolMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: poolTex,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+
+  const postInst = new THREE.InstancedMesh(lampPostGeo, steelMat, totalPosts);
+  const armInst = new THREE.InstancedMesh(lampArmGeo, steelMat, totalBulbs);
+  const bulbInst = new THREE.InstancedMesh(lampBulbGeo, lampBulbMat, totalBulbs);
+  const poolInst = new THREE.InstancedMesh(groundUnit, poolMat, totalBulbs);
+
+  let pIdx = 0;
+  let bIdx = 0;
+  for (const lz of medianLampZs) {
+    dummy.position.set(0, 0.44, lz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1.05, 1);
+    dummy.updateMatrix();
+    postInst.setMatrixAt(pIdx++, dummy.matrix);
+
+    for (const dir of [-1, 1]) {
+      dummy.position.set(dir * 0.78, 5.6, lz);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      armInst.setMatrixAt(bIdx, dummy.matrix);
+
+      dummy.position.set(dir * 1.45, 5.52, lz);
+      dummy.updateMatrix();
+      bulbInst.setMatrixAt(bIdx, dummy.matrix);
+
+      dummy.position.set(dir * 3.8, 0.365, lz);
+      dummy.scale.set(8.6, 1, 8.6);
+      dummy.updateMatrix();
+      poolInst.setMatrixAt(bIdx, dummy.matrix);
+      bIdx++;
+    }
+  }
+  for (const [lx, lz, armDir] of outerLampCoords) {
+    dummy.position.set(lx, 0.38, lz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(0.85, 0.88, 0.85);
+    dummy.updateMatrix();
+    postInst.setMatrixAt(pIdx++, dummy.matrix);
+
+    dummy.position.set(lx + armDir * 0.72, 4.75, lz);
+    dummy.scale.set(0.95, 1, 1);
+    dummy.updateMatrix();
+    armInst.setMatrixAt(bIdx, dummy.matrix);
+
+    dummy.position.set(lx + armDir * 1.32, 4.68, lz);
+    dummy.updateMatrix();
+    bulbInst.setMatrixAt(bIdx, dummy.matrix);
+
+    dummy.position.set(lx + armDir * 3.2, 0.365, lz);
+    dummy.scale.set(7.2, 1, 7.2);
+    dummy.updateMatrix();
+    poolInst.setMatrixAt(bIdx, dummy.matrix);
+    bIdx++;
+  }
+  postInst.instanceMatrix.needsUpdate = true;
+  armInst.instanceMatrix.needsUpdate = true;
+  bulbInst.instanceMatrix.needsUpdate = true;
+  poolInst.instanceMatrix.needsUpdate = true;
+  blvdGroup.add(postInst, armInst, bulbInst, poolInst);
+
+  // ============================================================================
+  // 4. MAST-ARM TRAFFIC SIGNALS, POLICE BOOTH, BUS SHELTERS & VIETNAMESE SIGNS
+  // ============================================================================
+  const makeLensMat = (hex: string) =>
+    trackMat(new THREE.MeshBasicMaterial({ color: hex, toneMapped: false }));
+  const lensOffMat = trackMat(new THREE.MeshBasicMaterial({ color: '#1d2224' }));
+
+  const sigCoastalR = makeLensMat('#ff3b30');
+  const sigCoastalY = makeLensMat('#ffd034');
+  const sigCoastalG = makeLensMat('#34e06c');
+  const sigAveR = makeLensMat('#ff3b30');
+  const sigAveY = makeLensMat('#ffd034');
+  const sigAveG = makeLensMat('#34e06c');
+  const pedAveWalk = makeLensMat('#4ef088');
+  const pedAveStop = makeLensMat('#ff4c40');
+  const pedCoastWalk = makeLensMat('#4ef088');
+  const pedCoastStop = makeLensMat('#ff4c40');
+
+  function addMastArmSignal(
+    x: number,
+    z: number,
+    yaw: number,
+    armLen: number,
+    isCoastal: boolean,
+  ) {
+    const rig = new THREE.Group();
+    rig.position.set(x, 0.36, z);
+    rig.rotation.y = yaw;
+
+    const pole = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.11, 0.14, 5.4, 8)), steelMat);
+    pole.position.y = 2.7;
+    // In right-hand traffic, when local +Z faces oncoming drivers, the road lies to local -X.
+    const arm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(armLen, 0.14, 0.14)), steelMat);
+    arm.position.set(-armLen / 2, 5.25, 0);
+    rig.add(pole, arm);
+
+    const headGeo = trackGeo(new THREE.BoxGeometry(0.38, 1.05, 0.3));
+    const lensGeo = trackGeo(new THREE.CircleGeometry(0.12, 10));
+    const rMat = isCoastal ? sigCoastalR : sigAveR;
+    const yMat = isCoastal ? sigCoastalY : sigAveY;
+    const gMat = isCoastal ? sigCoastalG : sigAveG;
+
+    for (const frac of [0.55, 0.92]) {
+      const hx = -armLen * frac;
+      const box = new THREE.Mesh(headGeo, darkRoofMat);
+      box.position.set(hx, 4.95, 0);
+      rig.add(box);
+      const lR = new THREE.Mesh(lensGeo, rMat);
+      lR.position.set(hx, 5.28, 0.16);
+      const lY = new THREE.Mesh(lensGeo, yMat);
+      lY.position.set(hx, 4.95, 0.16);
+      const lG = new THREE.Mesh(lensGeo, gMat);
+      lG.position.set(hx, 4.62, 0.16);
+      rig.add(lR, lY, lG);
+    }
+
+    // Pedestrian signal head mounted lower on the vertical pole, facing across the crosswalk (-X)
+    const pedGroup = new THREE.Group();
+    pedGroup.position.set(-0.16, 2.55, 0);
+    pedGroup.rotation.y = -Math.PI / 2;
+    const pedBox = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.56, 0.22)), darkRoofMat);
+    const pTop = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(0.16, 0.16)),
+      isCoastal ? pedCoastStop : pedAveStop,
+    );
+    pTop.position.set(0, 0.13, 0.12);
+    const pBot = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(0.16, 0.16)),
+      isCoastal ? pedCoastWalk : pedAveWalk,
+    );
+    pBot.position.set(0, -0.13, 0.12);
+    pedGroup.add(pedBox, pTop, pBot);
+    rig.add(pedGroup);
+
+    blvdGroup.add(rig);
+  }
+
+  // Primary T-junction mast arms
+  addMastArmSignal(-halfW - 1.2, -33.2, Math.PI, 6.2, false); // Faces seaward avenue traffic
+  addMastArmSignal(halfW + 1.2, -33.2, 0, 5.4, false); // Secondary avenue head
+  addMastArmSignal(-21.2, -17.6, -Math.PI / 2, 5.2, true); // Coastal north-bound
+  addMastArmSignal(21.2, -33.2, Math.PI / 2, 5.2, true); // Coastal south-bound
+  // Secondary intersection mast arms (z = -108)
+  addMastArmSignal(-halfW - 1.0, secondJunctionZ - 6.5, Math.PI, 5.6, false);
+  addMastArmSignal(halfW + 1.0, secondJunctionZ + 6.5, 0, 5.6, false);
+
+  // Small blue-and-white Police Booth (Chốt CSGT) on the north-west corner setback
+  const boothX = halfW + 6.6;
+  const boothZ = -37.2;
+  const boothWhite = trackMat(new THREE.MeshStandardMaterial({ color: '#eef2f5', roughness: 0.7 }));
+  const boothBlue = trackMat(new THREE.MeshStandardMaterial({ color: '#1b5f96', roughness: 0.55 }));
+  addBox(2.2, 0.18, 2.2, boothX, 0.46, boothZ, setbackConcreteMat);
+  addBox(1.8, 1.1, 1.8, boothX, 1.1, boothZ, boothWhite, true);
+  addBox(1.82, 0.24, 1.82, boothX, 1.15, boothZ, boothBlue);
+  addBox(1.72, 0.85, 1.72, boothX, 2.05, boothZ, glassTintMat);
+  addBox(2.35, 0.22, 2.35, boothX, 2.58, boothZ, boothBlue, true);
+  const beaconPolice = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.22, 8)),
+    trackMat(new THREE.MeshBasicMaterial({ color: '#3ea6ff', toneMapped: false })),
+  );
+  beaconPolice.position.set(boothX, 2.8, boothZ);
+  blvdGroup.add(beaconPolice);
+
+  // Two Bus Stop Shelters along outer boulevard setbacks
+  for (const [bx, bz, faceDir] of [
+    [-halfW - 2.1, -54, 1],
+    [halfW + 2.1, -56, -1],
   ] as const) {
-    const signal = new THREE.Group();
-    signal.position.set(x, 0.24, z);
-    signal.rotation.y = yaw;
-    const post = new THREE.Mesh(signalPost, pole);
-    post.position.y = 1.3;
-    const housing = new THREE.Mesh(signalHousing, pole);
-    housing.position.y = 2.62;
-    const light = new THREE.Mesh(lens, isCoastal ? signalGreen : signalRed);
-    light.position.set(0, isCoastal ? 2.43 : 2.81, 0.13);
-    signal.add(post, housing, light);
-    group.add(signal);
+    addBox(0.1, 2.3, 4.6, bx - faceDir * 0.55, 1.52, bz, glassTintMat);
+    addBox(1.5, 0.14, 5.0, bx, 2.68, bz, boothBlue, true);
+    addBox(0.5, 0.42, 3.4, bx - faceDir * 0.22, 0.62, bz, curbMat);
+    addBox(0.08, 2.6, 0.08, bx + faceDir * 0.5, 1.65, bz - 2.1, steelMat);
+    addBox(0.08, 2.6, 0.08, bx + faceDir * 0.5, 1.65, bz + 2.1, steelMat);
   }
+
+  // Vietnamese Direction Signs (VÕ NGUYÊN GIÁP, ĐÀ NẴNG, SƠN TRÀ, CẦU SÔNG HÀN)
+  const signLitMats: THREE.MeshStandardMaterial[] = [];
+  function addDirectionSign(
+    x: number,
+    z: number,
+    yaw: number,
+    lines: string[],
+    w = 3.8,
+    h = 1.45,
+    bg = '#0f5c96',
+  ) {
+    const tex = trackTex(makeDirectionSignTexture(lines, bg));
+    const mat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: new THREE.Color('#ffffff'),
+        emissiveIntensity: 0.08,
+        roughness: 0.45,
+      }),
+    );
+    signLitMats.push(mat);
+    const g = new THREE.Group();
+    g.position.set(x, 0.36, z);
+    g.rotation.y = yaw;
+    const p1 = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.07, 0.08, 4.1, 6)), steelMat);
+    p1.position.set(-w * 0.32, 2.05, 0);
+    const p2 = p1.clone();
+    p2.position.x = w * 0.32;
+    const board = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w, h, 0.12)), mat);
+    board.position.set(0, 3.85, 0);
+    g.add(p1, p2, board);
+    blvdGroup.add(g);
+  }
+
+  addDirectionSign(-halfW - 2.3, -44.5, Math.PI, ['← SƠN TRÀ', 'VÕ NGUYÊN GIÁP', 'MỸ KHÊ →'], 4.2, 1.65);
+  addDirectionSign(halfW + 2.3, -42.0, 0, ['↑ CẦU SÔNG HÀN', 'TT TP. ĐÀ NẴNG'], 4.0, 1.45);
+  addDirectionSign(-24.5, -34.2, 0, ['ĐÀ NẴNG ↑', 'VÕ NGUYÊN GIÁP'], 3.4, 1.25, '#196f4b');
+  addDirectionSign(24.5, -34.2, 0, ['SƠN TRÀ →', 'CHÙA LINH ỨNG'], 3.4, 1.25, '#196f4b');
+
+  // Speed limit signs (50 / 60)
+  const spd50Mat = trackMat(
+    new THREE.MeshBasicMaterial({ map: trackTex(makeSpeedSignTexture('50')), transparent: true, side: THREE.DoubleSide }),
+  );
+  const spd60Mat = trackMat(
+    new THREE.MeshBasicMaterial({ map: trackTex(makeSpeedSignTexture('60')), transparent: true, side: THREE.DoubleSide }),
+  );
+  const spdGeo = trackGeo(new THREE.PlaneGeometry(0.9, 0.9));
+  for (const [sx, sz, yaw, is60] of [
+    [halfW + 1.8, -50, 0, true],
+    [-halfW - 1.8, -52, Math.PI, false],
+    [halfW + 1.8, -94, 0, true],
+  ] as const) {
+    const p = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.045, 0.05, 2.6, 6)), steelMat);
+    p.position.set(sx, 1.66, sz);
+    const plate = new THREE.Mesh(spdGeo, is60 ? spd60Mat : spd50Mat);
+    plate.position.set(sx, 2.95, sz);
+    plate.rotation.y = yaw;
+    blvdGroup.add(p, plate);
+  }
+
+  // Street vendors on outer corners (colorful parasol + cart)
+  const parasolGeo = trackGeo(new THREE.ConeGeometry(1.15, 0.45, 7));
+  for (const [vx, vz, col] of [
+    [-halfW - 4.2, -39.5, '#d95843'],
+    [halfW + 4.4, -40.5, '#2b88a8'],
+    [-halfW - 3.8, -64.0, '#e3a535'],
+  ] as const) {
+    addBox(1.1, 0.85, 0.65, vx, 0.82, vz, boothWhite);
+    addBox(0.06, 2.1, 0.06, vx, 1.4, vz, steelMat);
+    const para = new THREE.Mesh(
+      parasolGeo,
+      trackMat(new THREE.MeshStandardMaterial({ color: col, roughness: 0.78 })),
+    );
+    para.position.set(vx, 2.55, vz);
+    blvdGroup.add(para);
+  }
+
+  // ============================================================================
+  // 5. SETBACK BUILDINGS ALONG THE AVENUE (ALL SET BACK >= 6-8 TILES FROM ROAD!)
+  // ============================================================================
+  const nightFacadeMats: THREE.MeshStandardMaterial[] = [];
+  const aviationBeacons: THREE.Mesh[] = [];
+  const beaconMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ff2f26', toneMapped: false }));
+  const beaconGeo = trackGeo(new THREE.SphereGeometry(0.28, 6, 6));
+
+  function makeBuildingMat(
+    cols: number,
+    rows: number,
+    wallHex: string,
+    bandHex: string,
+    glassHex: string,
+    seed: number,
+  ) {
+    const { dayTex, nightTex } = makeFacadeTextures(cols, rows, wallHex, bandHex, glassHex, seed);
+    trackTex(dayTex);
+    trackTex(nightTex);
+    const mat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: dayTex,
+        emissiveMap: nightTex,
+        emissive: new THREE.Color('#ffffff'),
+        emissiveIntensity: 0.0,
+        roughness: 0.76,
+      }),
+    );
+    nightFacadeMats.push(mat);
+    return mat;
+  }
+
+  // --- SOUTH SIDE NEAR JUNCTION (x <= -23, set back 6.5–10 tiles behind sidewalk) ---
+  // 1) 6-floor boutique hotel with wide glass lobby & driveway (z = -50)
+  const hotelX = -31.5;
+  const hotelZ = -51;
+  strip(-23.5, hotelZ, 14, 18, 0.35, setbackConcreteMat); // Paved forecourt & driveway
+  // Driveway grass planter & awning canopy
+  addBox(3.2, 0.25, 6.2, -21.2, 0.48, hotelZ, grass);
+  addBox(14.0, 2.8, 16.0, hotelX, 1.75, hotelZ, glassTintMat, true); // Wide lobby podium
+  addBox(4.8, 0.32, 8.6, hotelX + 8.5, 3.05, hotelZ, curbMat, true); // Porte-cochère canopy
+  addBox(0.28, 2.6, 0.28, hotelX + 10.4, 1.65, hotelZ - 3.6, curbMat);
+  addBox(0.28, 2.6, 0.28, hotelX + 10.4, 1.65, hotelZ + 3.6, curbMat);
+  const hotelMat = makeBuildingMat(6, 5, '#e6dcc8', '#c9bfa8', '#4f7185', 101);
+  addBox(12.2, 11.2, 14.0, hotelX - 0.6, 3.15 + 5.6, hotelZ, hotelMat, true); // 6 floors total (~14.3m)
+  addBox(12.6, 0.5, 14.4, hotelX - 0.6, 14.55, hotelZ, darkRoofMat);
+
+  // 2) Row of 3-4 floor Vietnamese shop-houses set back behind parking aprons (z = -69..-91)
+  const shophouses = [
+    { z: -69, floors: 4, w: 8.5, d: 6.2, wall: '#e2c4a8', roof: '#b55640', seed: 111 },
+    { z: -76.5, floors: 3, w: 8.0, d: 6.0, wall: '#d8dec7', roof: '#4e7366', seed: 112 },
+    { z: -84, floors: 4, w: 8.6, d: 6.2, wall: '#e8d7ae', roof: '#a86442', seed: 113 },
+    { z: -91.5, floors: 3, w: 8.2, d: 5.8, wall: '#cbd8de', roof: '#495f70', seed: 114 },
+  ];
+  for (const sh of shophouses) {
+    const sx = -27.5;
+    strip(-20.2, sh.z, 7.6, sh.d + 1.2, 0.35, setbackConcreteMat);
+    const shH = sh.floors * 1.95;
+    const mat = makeBuildingMat(3, sh.floors, sh.wall, '#cfc7b6', '#465e6e', sh.seed);
+    addBox(sh.w, shH, sh.d, sx, 0.35 + shH / 2, sh.z, mat, true);
+    addBox(sh.w + 0.4, 0.35, sh.d + 0.4, sx, 0.35 + shH + 0.16, sh.z, trackMat(new THREE.MeshStandardMaterial({ color: sh.roof, roughness: 0.8 })));
+    addBox(1.5, 0.16, sh.d * 0.88, sx + sh.w / 2 + 0.7, 2.25, sh.z, fenceBlueMat);
+  }
+
+  // --- NORTH SIDE NEAR JUNCTION (x >= +23, set back 6.5–10 tiles behind sidewalk) ---
+  // 1) Café with open parking lot & outdoor umbrellas (z = -47)
+  strip(24.5, -47.5, 16, 13, 0.35, setbackConcreteMat);
+  addBox(9.2, 3.6, 8.2, 29.8, 2.15, -47.5, makeBuildingMat(4, 2, '#f0e2ca', '#8f6b47', '#5a7882', 201), true);
+  addBox(10.0, 0.35, 9.0, 29.8, 4.1, -47.5, trackMat(new THREE.MeshStandardMaterial({ color: '#6e4f34', roughness: 0.85 })));
+  // Low timber fence along setback edge
+  addBox(0.18, 0.65, 11.5, 17.6, 0.68, -47.5, curbMat);
+  for (const uz of [-44.5, -50.2]) {
+    const p = new THREE.Mesh(parasolGeo, trackMat(new THREE.MeshStandardMaterial({ color: '#f0dfc2', roughness: 0.8 })));
+    p.position.set(22.8, 2.35, uz);
+    blvdGroup.add(p);
+  }
+
+  // 2) Petrolimex-style Gas Station (z = -63.5)
+  const gsX = 27.5;
+  const gsZ = -63.5;
+  strip(25.2, gsZ, 17.5, 14.0, 0.35, setbackConcreteMat);
+  const gasBlue = trackMat(new THREE.MeshStandardMaterial({ color: '#11589c', roughness: 0.45 }));
+  const gasOrange = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#f27c24',
+      emissive: new THREE.Color('#ff8e33'),
+      emissiveIntensity: 0.25,
+      roughness: 0.4,
+    }),
+  );
+  // Canopy roof & lit orange fascia
+  addBox(11.5, 0.85, 10.5, gsX, 4.9, gsZ, gasBlue, true);
+  addBox(11.7, 0.28, 10.7, gsX, 5.2, gsZ, gasOrange);
+  for (const [cx, cz] of [
+    [-3.6, -3.2],
+    [3.6, -3.2],
+    [-3.6, 3.2],
+    [3.6, 3.2],
+  ]) {
+    addBox(0.45, 4.6, 0.45, gsX + cx, 2.6, gsZ + cz, boothWhite);
+  }
+  // Fuel pump islands
+  for (const pz of [-2.0, 2.0]) {
+    addBox(2.2, 0.2, 0.9, gsX, 0.45, gsZ + pz, curbMat);
+    addBox(0.55, 1.35, 0.48, gsX - 0.5, 1.15, gsZ + pz, gasOrange);
+    addBox(0.55, 1.35, 0.48, gsX + 0.5, 1.15, gsZ + pz, gasBlue);
+  }
+  // Glowing price totem near the sidewalk setback
+  addBox(0.6, 5.6, 1.3, 19.2, 3.15, gsZ - 5.2, gasBlue);
+  addBox(0.65, 1.6, 1.15, 19.2, 4.6, gsZ - 5.2, gasOrange);
+
+  // 3) Vacant sandy lot with corrugated blue-and-white construction fence (z = -79)
+  strip(27.5, -79.5, 18.5, 13.5, 0.34, sandLotMat);
+  addBox(0.18, 1.65, 13.8, 18.4, 1.18, -79.5, fenceBlueMat);
+  addBox(0.22, 0.42, 13.8, 18.4, 1.55, -79.5, boothWhite);
+  addBox(18.5, 1.65, 0.18, 27.5, 1.18, -72.6, fenceBlueMat);
+  addBox(18.5, 1.65, 0.18, 27.5, 1.18, -86.4, fenceBlueMat);
+
+  // 4) Active construction site with concrete core & slowly slewing Tower Crane (z = -95.5)
+  const siteX = 29.0;
+  const siteZ = -95.5;
+  strip(siteX, siteZ, 18, 12, 0.34, sandLotMat);
+  addBox(0.18, 1.65, 12.2, 19.6, 1.18, siteZ, fenceBlueMat);
+  addBox(10.5, 6.2, 8.2, siteX + 1.5, 3.45, siteZ, curbMat, true); // Unfinished concrete podium
+  // Tower crane mast
+  addBox(1.1, 24.5, 1.1, siteX - 3.0, 12.6, siteZ - 1.2, craneYellowMat, true);
+  const craneJibGroup = new THREE.Group();
+  craneJibGroup.position.set(siteX - 3.0, 24.8, siteZ - 1.2);
+  const jibArm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(19.5, 0.85, 0.85)), craneYellowMat);
+  jibArm.position.set(5.5, 0, 0);
+  const counterWeight = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 1.3, 1.2)), curbMat);
+  counterWeight.position.set(-4.2, -0.1, 0);
+  const cranePeak = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.9, 2.8, 4)), craneYellowMat);
+  cranePeak.position.set(0, 1.6, 0);
+  const cable = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 9.5, 4)), steelMat);
+  cable.position.set(11.5, -4.8, 0);
+  const craneBeacon = new THREE.Mesh(beaconGeo, beaconMat);
+  craneBeacon.position.set(0, 3.15, 0);
+  aviationBeacons.push(craneBeacon);
+  craneJibGroup.add(jibArm, counterWeight, cranePeak, cable, craneBeacon);
+  blvdGroup.add(craneJibGroup);
+
+  // --- MID & FAR AVENUE LAYERED SKYLINE (heights rise gently with distance, wide gaps) ---
+  const layeredBlocks: Array<{
+    x: number;
+    z: number;
+    w: number;
+    d: number;
+    h: number;
+    cols: number;
+    rows: number;
+    wall: string;
+    glass: string;
+    beacon?: boolean;
+    seed: number;
+  }> = [
+    // Mid-rise blocks (8-12 floors, just past the second intersection at z = -108)
+    { x: -30, z: -124, w: 12, d: 11, h: 17, cols: 5, rows: 8, wall: '#dfe2e0', glass: '#56798f', seed: 301 },
+    { x: 31, z: -128, w: 13, d: 11, h: 19, cols: 5, rows: 9, wall: '#e2d9c8', glass: '#4f7285', seed: 302 },
+    // Taller spaced towers (15-24 floors) farther down with generous gaps between them
+    { x: -32, z: -156, w: 12, d: 12, h: 27, cols: 5, rows: 12, wall: '#cfd9e0', glass: '#587d96', beacon: true, seed: 303 },
+    { x: 32, z: -160, w: 13, d: 12, h: 29, cols: 6, rows: 13, wall: '#d6dee3', glass: '#527791', beacon: true, seed: 304 },
+    { x: -33, z: -194, w: 13, d: 13, h: 35, cols: 6, rows: 15, wall: '#c7d5e0', glass: '#6489a3', beacon: true, seed: 305 },
+    { x: 33, z: -198, w: 14, d: 13, h: 38, cols: 6, rows: 16, wall: '#c5d3de', glass: '#5e839e', beacon: true, seed: 306 },
+  ];
+
+  for (const tb of layeredBlocks) {
+    // Grounding parking lot + podium + trees
+    strip(tb.x + (tb.x < 0 ? 4.5 : -4.5), tb.z, tb.w + 8, tb.d + 7, 0.35, setbackConcreteMat);
+    addBox(tb.w + 2.2, 3.0, tb.d + 2.0, tb.x, 1.85, tb.z, glassTintMat);
+    const mat = makeBuildingMat(tb.cols, tb.rows, tb.wall, '#b8c3c9', tb.glass, tb.seed);
+    addBox(tb.w, tb.h, tb.d, tb.x, 3.35 + tb.h / 2, tb.z, mat);
+    addBox(tb.w * 0.72, 1.4, tb.d * 0.72, tb.x, 3.35 + tb.h + 0.7, tb.z, darkRoofMat);
+    if (tb.beacon) {
+      const b = new THREE.Mesh(beaconGeo, beaconMat);
+      b.position.set(tb.x, 3.35 + tb.h + 1.8, tb.z);
+      blvdGroup.add(b);
+      aviationBeacons.push(b);
+    }
+  }
+
+  // Far end of the avenue: dim warm city glow at night + dark mountain silhouette
+  const horizonGlowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: trackTex(makeHorizonGlowTexture()),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    }),
+  );
+  const horizonGlow = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(130, 32)), horizonGlowMat);
+  horizonGlow.position.set(0, 14, farHorizonZ - 6);
+  blvdGroup.add(horizonGlow);
+
+  const farMtnMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      map: trackTex(makeFarMountainTexture()),
+      color: '#6e8ea8',
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    }),
+  );
+  const farMtn = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(210, 46)), farMtnMat);
+  farMtn.position.set(0, 20, farHorizonZ - 12);
+  blvdGroup.add(farMtn);
+
+  // ============================================================================
+  // 6. POOLED TRAFFIC & STREET LIFE
+  // ============================================================================
+  const traffic = buildBoulevardTraffic(halfW, endZ, secondJunctionZ);
+  blvdGroup.add(traffic.group);
+
+  const dayMtnCol = new THREE.Color('#6f91ab');
+  const nightMtnCol = new THREE.Color('#192536');
+
+  return {
+    update: (dt, elapsed, quality, sample, horizonColor) => {
+      const { nightFactor, goldenFactor } = sample;
+      const sig = traffic.update(dt, elapsed, quality, nightFactor);
+
+      // Update live traffic signal lenses (dim inactive, bright glowing active)
+      sigCoastalR.color.setHex(sig.coastal === 'red' ? 0xff3b30 : 0x261515);
+      sigCoastalY.color.setHex(sig.coastal === 'yellow' ? 0xffd034 : 0x262010);
+      sigCoastalG.color.setHex(sig.coastal === 'green' ? 0x34e06c : 0x112418);
+
+      sigAveR.color.setHex(sig.avenue === 'red' ? 0xff3b30 : 0x261515);
+      sigAveY.color.setHex(sig.avenue === 'yellow' ? 0xffd034 : 0x262010);
+      sigAveG.color.setHex(sig.avenue === 'green' ? 0x34e06c : 0x112418);
+
+      pedAveWalk.color.setHex(sig.pedCrossAvenue ? 0x4ef088 : 0x112418);
+      pedAveStop.color.setHex(sig.pedCrossAvenue ? 0x261515 : 0xff4c40);
+      pedCoastWalk.color.setHex(sig.pedCrossCoastal ? 0x4ef088 : 0x112418);
+      pedCoastStop.color.setHex(sig.pedCrossCoastal ? 0x261515 : 0xff4c40);
+      void lensOffMat;
+
+      // Soft wet-looking sheen on asphalt at night & warm lamp light pools
+      const lampGlow = Math.max(0, (nightFactor - 0.08) / 0.92 + goldenFactor * 0.35);
+      asphalt.roughness = 0.78 - Math.min(0.42, nightFactor * 0.44);
+      lampBulbMat.emissiveIntensity = 0.25 + lampGlow * 2.4;
+      poolMat.opacity = Math.min(0.48, lampGlow * 0.44);
+      poolInst.visible = lampGlow > 0.06;
+
+      // Calm lit windows (28-32% baked into nightTex) & backlit Vietnamese street signs
+      const winGlow = Math.max(0, (nightFactor - 0.14) / 0.86) * 0.95 + goldenFactor * 0.18;
+      for (let i = 0; i < nightFacadeMats.length; i++) {
+        nightFacadeMats[i].emissiveIntensity = winGlow;
+      }
+      const signGlow = 0.06 + lampGlow * 0.58;
+      for (let i = 0; i < signLitMats.length; i++) {
+        signLitMats[i].emissiveIntensity = signGlow;
+      }
+
+      // Gently blinking red aviation beacons on tall towers & crane
+      const pulse = Math.sin(elapsed * 2.4) > 0.15;
+      const showBeacon = nightFactor > 0.12 && pulse;
+      for (let i = 0; i < aviationBeacons.length; i++) {
+        aviationBeacons[i].visible = showBeacon;
+      }
+
+      // Gentle wind slew on the tower crane jib
+      craneJibGroup.rotation.y = Math.sin(elapsed * 0.085) * 0.38 - 0.45;
+
+      // Dim hazy city glow & mountain silhouette at the vanishing point
+      horizonGlowMat.opacity = Math.min(0.65, nightFactor * 0.58 + goldenFactor * 0.28);
+      farMtnMat.color.copy(dayMtnCol).lerp(nightMtnCol, nightFactor).lerp(horizonColor, 0.32);
+
+      return sig;
+    },
+    dispose: () => {
+      traffic.dispose();
+      ownTextures.forEach((t) => t.dispose());
+    },
+  };
 }

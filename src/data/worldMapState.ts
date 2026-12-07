@@ -1,4 +1,12 @@
 import type { PlayerWorldPose } from '../types/game';
+import {
+  decodeDiscoveryMask,
+  DEFAULT_REVEAL_RADIUS_TILES,
+  encodeDiscoveryMask,
+  LANDMARK_REVEAL_RADIUS_TILES,
+  revealWorldCircle,
+} from '../map/discovery';
+import type { CustomMapMarker, MarkerCategory } from '../map/mapMarkers';
 import { mapLandmarks } from './mapLandmarks';
 import { mapRegions } from './mapRegions';
 import { mapHeading, worldToMap, type MapPoint } from './worldMap';
@@ -6,6 +14,16 @@ import { mapHeading, worldToMap, type MapPoint } from './worldMap';
 export interface WorldMapProgress {
   waypoint: MapPoint | null;
   discovered: string[];
+  /** Compact base64-encoded fog-of-war bit array (added field; backwards compatible). */
+  revealedMask?: string;
+  /** Up to 10 custom player pin markers with optional names (added field). */
+  customMarkers?: CustomMapMarker[];
+  /** Optional tracked landmark ID set via "Đặt làm điểm đến" (added field). */
+  trackedLandmarkId?: string | null;
+  /** Optional hidden legend categories (added field). */
+  hiddenCategories?: MarkerCategory[];
+  /** Corner minimap orientation preference: true = rotate with camera, false = north-up (added field). */
+  minimapRotate?: boolean;
 }
 
 export interface WorldMapPlayer {
@@ -17,8 +35,12 @@ export interface WorldMapPlayer {
 
 export function getWorldMapPlayer(pose: PlayerWorldPose): WorldMapPlayer {
   const region = mapRegions[pose.regionId];
-  const local = region?.locations.find((area) =>
-    pose.x > area.minX && pose.x < area.maxX && pose.z >= area.minZ && pose.z <= area.maxZ,
+  const local = region?.locations.find(
+    (area) =>
+      pose.x >= area.minX &&
+      pose.x <= area.maxX &&
+      pose.z >= area.minZ &&
+      pose.z <= area.maxZ,
   );
   return {
     pose,
@@ -28,10 +50,41 @@ export function getWorldMapPlayer(pose: PlayerWorldPose): WorldMapPlayer {
   };
 }
 
-export function discoverLandmarks(progress: WorldMapProgress, pose: PlayerWorldPose): WorldMapProgress {
-  const nearby = mapLandmarks.filter(({ id, anchor }) =>
-    anchor?.regionId === pose.regionId && !progress.discovered.includes(id) &&
-    Math.hypot(anchor.x - pose.x, anchor.z - pose.z) <= 12,
+/**
+ * Discovers nearby landmarks and reveals the compact fog-of-war bit array (~25 tile radius)
+ * around the player's position. Returns the exact same reference if nothing changed.
+ */
+export function discoverLandmarks(
+  progress: WorldMapProgress,
+  pose: PlayerWorldPose,
+): WorldMapProgress {
+  const nearby = mapLandmarks.filter(
+    ({ id, anchor }) =>
+      anchor?.regionId === pose.regionId &&
+      !progress.discovered.includes(id) &&
+      Math.hypot(anchor.x - pose.x, anchor.z - pose.z) <= 14,
   );
-  return nearby.length ? { ...progress, discovered: [...progress.discovered, ...nearby.map(({ id }) => id)] } : progress;
+
+  const mask = decodeDiscoveryMask(progress.revealedMask);
+  let maskChanged = revealWorldCircle(mask, pose.x, pose.z, DEFAULT_REVEAL_RADIUS_TILES);
+
+  for (const lm of nearby) {
+    if (lm.anchor) {
+      if (revealWorldCircle(mask, lm.anchor.x, lm.anchor.z, LANDMARK_REVEAL_RADIUS_TILES)) {
+        maskChanged = true;
+      }
+    }
+  }
+
+  if (!nearby.length && !maskChanged && progress.revealedMask) {
+    return progress;
+  }
+
+  return {
+    ...progress,
+    discovered: nearby.length
+      ? [...progress.discovered, ...nearby.map(({ id }) => id)]
+      : progress.discovered,
+    revealedMask: encodeDiscoveryMask(mask),
+  };
 }
