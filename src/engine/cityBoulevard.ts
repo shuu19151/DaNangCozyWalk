@@ -355,6 +355,12 @@ export function buildCityBoulevard(
     strip(sx, (coastalEdgeZ + secondJunctionZ) / 2, 6.2, coastalEdgeZ - secondJunctionZ, 0.341, asphalt);
   }
 
+  reserveArea('second-junction-cross-street', 'road', 0, secondJunctionZ, 152, 13.0);
+  for (const sx of sideStreetXs) {
+    reserveArea(`side-street-${sx}`, 'road', sx, (coastalEdgeZ + secondJunctionZ) / 2, 6.2, coastalEdgeZ - secondJunctionZ);
+  }
+  reserveArea('second-junction-roundabout', 'road', 0, secondJunctionZ, 8.1, 8.1); // island + ring, r = 4.05
+
   // Small landscaped round island at the center of the second intersection (0, -108)
   const roundCurb = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(3.2, 3.4, 0.18, 20)),
@@ -1124,9 +1130,9 @@ export function buildCityBoulevard(
     { x: -30, z: -124, w: 12, d: 11, cols: 5, rows: 8, wall: '#dfe2e0', glass: '#56798f', seed: 301 },
     { x: 43, z: -128, w: 13, d: 11, cols: 5, rows: 9, wall: '#e2d9c8', glass: '#4f7285', seed: 302 },
     // Taller spaced towers (15-24 floors) farther down with generous gaps between them
-    { x: -32, z: -156, w: 12, d: 12, cols: 5, rows: 12, wall: '#cfd9e0', glass: '#587d96', beacon: true, seed: 303 },
-    { x: 69, z: -157, w: 13, d: 12, cols: 6, rows: 13, wall: '#d6dee3', glass: '#527791', beacon: true, seed: 304 },
-    { x: -17, z: -169, w: 13, d: 13, cols: 6, rows: 15, wall: '#c7d5e0', glass: '#6489a3', beacon: true, seed: 305 },
+    { x: -30, z: -156, w: 12, d: 12, cols: 5, rows: 12, wall: '#cfd9e0', glass: '#587d96', beacon: true, seed: 303 },
+    { x: 69, z: -160, w: 13, d: 12, cols: 6, rows: 13, wall: '#d6dee3', glass: '#527791', beacon: true, seed: 304 },
+    { x: -14, z: -169, w: 13, d: 13, cols: 6, rows: 15, wall: '#c7d5e0', glass: '#6489a3', beacon: true, seed: 305 },
     { x: 111, z: -169, w: 14, d: 13, cols: 6, rows: 16, wall: '#c5d3de', glass: '#5e839e', beacon: true, seed: 306 },
   ];
 

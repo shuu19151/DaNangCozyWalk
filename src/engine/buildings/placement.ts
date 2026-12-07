@@ -191,6 +191,32 @@ export function reserveArea(id: string, kind: ReservedKind, x: number, z: number
   placement.reserve({ id, kind, minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
 }
 
+/**
+ * Reserve a strip that follows a curve in z: for x in [x0, x1], covers z in [zA, zB] shifted by curveZ(x).
+ * Sampled every `step` metres into AABB segments (each spans the curve's min/max over its slice).
+ */
+export function reserveCurvedStrip(
+  id: string, kind: ReservedKind, x0: number, x1: number, step: number, zA: number, zB: number,
+  curveZ: (x: number) => number,
+) {
+  const n = Math.max(1, Math.ceil((x1 - x0) / step));
+  for (let i = 0; i < n; i++) {
+    const a = x0 + ((x1 - x0) * i) / n;
+    const b = x0 + ((x1 - x0) * (i + 1)) / n;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let k = 0; k <= 4; k++) {
+      const c = curveZ(a + ((b - a) * k) / 4);
+      lo = Math.min(lo, c);
+      hi = Math.max(hi, c);
+    }
+    placement.reserve({
+      id: `${id}-${i}`, kind, minX: a, maxX: b,
+      minZ: Math.min(zA, zB) + lo, maxZ: Math.max(zA, zB) + hi,
+    });
+  }
+}
+
 /** Dev check: log every overlap with both entries' ids and positions. */
 export function reportPlacementOverlaps() {
   const overlaps = placement.findOverlaps();

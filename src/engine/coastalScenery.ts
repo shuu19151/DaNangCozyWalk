@@ -1,4 +1,5 @@
 import { createPalmKit } from './street/palm';
+import { reserveCurvedStrip } from './buildings/placement';
 import { buildCoastalCrosswalks } from './street/crosswalk';
 import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
 import { getVergeTexture } from './streetscape';
@@ -483,8 +484,8 @@ export function buildCoastalSceneryRig(
   // ==========================================================================
   // 1. 360° FAR TERRAIN & HORIZON RING (Delegated to farHorizon.ts)
   // ==========================================================================
-  const farHorizon = buildFarHorizonRig(getBayCurveOffsetZ, textures);
-  group.add(farHorizon.group);
+  // Built after the near-field boulevard below so far tube-houses can avoid it via the placement registry.
+  let farHorizon!: ReturnType<typeof buildFarHorizonRig>;
 
   // ==========================================================================
   // 2. ĐÀ NẴNG DISTANT CITY SKYLINE (Delegated to skyline.ts)
@@ -498,6 +499,10 @@ export function buildCoastalSceneryRig(
   const roadXMin = -76;
   const roadXMax = 94;
   const roadSegs = 28;
+  // Keep buildings off the curved coastal carriageway and its two sidewalks
+  reserveCurvedStrip('coastal-road', 'road', roadXMin, roadXMax, 1, -32.4, -18.4, getBayCurveOffsetZ);
+  reserveCurvedStrip('coastal-walk-land', 'sidewalk', roadXMin, roadXMax, 1, -35.4, -32.4, getBayCurveOffsetZ);
+  reserveCurvedStrip('coastal-walk-sea', 'sidewalk', roadXMin, roadXMax, 1, -18.4, -16.2, getBayCurveOffsetZ);
 
   const asphaltMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -623,6 +628,9 @@ export function buildCoastalSceneryRig(
     trackGeo,
     trackMat,
   );
+
+  farHorizon = buildFarHorizonRig(getBayCurveOffsetZ, textures);
+  group.add(farHorizon.group);
 
   // Leave the wide channelized T-junction open through the coastal median and its kerbs.
   const junctionClearX = avenueHalfWidth + 6.5;

@@ -1,5 +1,5 @@
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
-import { registerBuilding } from './buildings/placement';
+import { footprintOf, placement } from './buildings/placement';
 import { FAR_FLOOR_HEIGHT } from './buildings/scale';
 import { isInlandRoadNear } from './math';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
@@ -1547,7 +1547,7 @@ export function buildFarHorizonRig(
         const roofKind: 'flat' | 'red' | 'gray' =
           rPick < 0.46 ? 'flat' : rPick < 0.76 ? 'red' : 'gray';
 
-        houses.push({
+        const house: TubeHouseEntry = {
           x: jx,
           z: jz,
           w,
@@ -1559,7 +1559,10 @@ export function buildFarHorizonRig(
           roofKind,
           hasTank: !isFar && roofKind === 'flat' && rand() > 0.52,
           lowKeep: bIdx === 0 ? hIdx % 2 === 0 : bIdx === 1 ? hIdx % 3 === 0 : hIdx % 3 === 0,
-        });
+        };
+        // Near-field buildings, fences and roads register first; skip houses that would sit on them
+        // (random draws above stay unconditional so the rest of the city layout is unchanged).
+        if (placement.tryPlace(footprintOf({ id: `far-tube-house-${hIdx}`, layer: 'far', x: jx, z: jz, w, d, rotY: house.rotY }))) houses.push(house);
         hIdx++;
       }
     }
@@ -1592,7 +1595,6 @@ export function buildFarHorizonRig(
   const tankHouses: TubeHouseEntry[] = [];
 
   houses.forEach((hs, idx) => {
-    registerBuilding({ id: `far-tube-house-${idx}`, layer: 'far', x: hs.x, z: hs.z, w: hs.w, d: hs.d, rotY: hs.rotY });
     dummy.position.set(hs.x, 0.24 + hs.h * 0.5, hs.z);
     dummy.rotation.set(0, hs.rotY, 0);
     dummy.scale.set(hs.w, hs.h, hs.d);

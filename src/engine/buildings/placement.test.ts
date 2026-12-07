@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PlacementRegistry, footprintOf, type OrientedRect } from './placement';
+import { PlacementRegistry, footprintOf, placement, reserveCurvedStrip, type OrientedRect } from './placement';
 
 const rect = (id: string, x: number, z: number, w = 4, d = 4, extra: Partial<OrientedRect> = {}) =>
   footprintOf({ id, layer: 'frontage', x, z, w, d, ...extra });
@@ -50,4 +50,16 @@ test('same id replaces its earlier footprint', () => {
   r.add(rect('a', 50, 0));
   assert.equal(r.size, 1);
   assert.equal(r.conflictsOf(rect('b', 0, 0)).length, 0);
+});
+
+test('curved strip reservation follows the curve and blocks only on the road', () => {
+  placement.reset();
+  const curve = (x: number) => (x <= 24 ? 0 : Math.min(1, (x - 24) / 76) ** 2 * 28);
+  reserveCurvedStrip('road', 'road', -76, 94, 8, -32.4, -18.4, curve);
+  const at = (x: number, z: number) => placement.conflictsOf(footprintOf({ id: 't', layer: 'frontage', x, z, w: 2, d: 2 })).length;
+  assert.equal(at(0, -25), 1); // straight section
+  assert.equal(at(90, -25 + curve(90)), 1); // on the bent road
+  assert.equal(at(90, -25), 0); // road has curved away from the straight line
+  assert.equal(at(0, -38), 0); // landside setback is clear
+  placement.reset();
 });
