@@ -1,9 +1,15 @@
+import {
+  AVENUE_BEND_END, AVENUE_BEND_RADIUS, AVENUE_BEND_START, AVENUE_JUNCTION_DISTANCE,
+  AVENUE_START_Z, NGO_QUYEN_JUNCTION,
+} from '../data/avenueRoute';
 import { AVENUE_WALK_ANCHOR, AVENUE_WALK_END_Z } from '../data/eastSeaPark';
 import { MY_KHE_BEACH_REGION } from '../data/regions/myKheBeach';
-import { playableRegionAt, worldXZToMap } from '../data/worldMap';
+import { playableRegionAt, worldToMap } from '../data/worldMap';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  avenueCenterAt,
+  avenueFrameAt,
   cameraRelativeMove,
   computeWaterAccelLambda,
   computeWaterMoveSpeed,
@@ -241,6 +247,64 @@ test('the avenue walk connects the coast to both sidewalks and stops before the 
   assert.equal(resolveMovementWithCollisions(x, z, 0, -5, radius, [], bounds).z, AVENUE_WALK_END_Z + radius);
   assert.equal(resolveMovementWithCollisions(x, z, 5, 0, radius, [], bounds).x, -13.5 - radius);
   assert.equal(groundHeightAt(x, z, bounds), 0.38);
-  assert.equal(playableRegionAt(worldXZToMap(AVENUE_WALK_ANCHOR.x, AVENUE_WALK_ANCHOR.z)), id);
-  assert.equal(playableRegionAt(worldXZToMap(0, -70)), undefined);
+  assert.equal(playableRegionAt(worldToMap(id, AVENUE_WALK_ANCHOR.x, AVENUE_WALK_ANCHOR.z)!), id);
+  assert.equal(playableRegionAt(worldToMap(id, 0, -70)!), undefined);
+});
+
+test('connected pedestrian paths admit crossings and keep the player on sidewalks', () => {
+  const connected: RegionBounds = {
+    ...bounds,
+    pedestrianPaths: [
+      { minX: -1.6, maxX: 1.6, minZ: -22, maxZ: -13 },
+      { minX: -8, maxX: 8, minZ: -22, maxZ: -20 },
+      { minX: 6, maxX: 8, minZ: -30, maxZ: -20 },
+    ],
+  };
+  const step = (x: number, z: number, dx: number, dz: number) =>
+    resolveMovementWithCollisions(x, z, dx, dz, 0.42, [], connected);
+
+  assert.deepEqual(step(0, -13.5, 0, -0.2), { x: 0, z: -13.7 });
+  assert.deepEqual(step(4, -13.5, 0, -0.2), { x: 4, z: -13.58 });
+  assert.deepEqual(step(1, -21, 0.3, 0), { x: 1.3, z: -21 });
+  assert.deepEqual(step(7, -21.2, 0, -0.3), { x: 7, z: -21.5 });
+  assert.deepEqual(step(6.5, -25, -0.3, 0), { x: 6.42, z: -25 });
+
+  const swimming = { ...connected, swimMaxZ: swimBounds.swimMaxZ };
+  assert.deepEqual(
+    resolveMovementWithCollisions(0, 9, 0, 0.5, 0.42, [], swimming, true),
+    { x: 0, z: 9.5 },
+  );
+  assert.deepEqual(
+    resolveMovementWithCollisions(0, -13.5, 0, -0.2, 0.42, [], swimming, true),
+    { x: 0, z: -13.7 },
+  );
+});
+
+
+test('Phạm Văn Đồng runs west from the park and turns 45 degrees north before Ngô Quyền', () => {
+  assert.deepEqual(avenueCenterAt(0), { x: 0, z: AVENUE_START_Z, heading: 0 });
+  assert.equal(avenueCenterAt(AVENUE_BEND_START - 1).heading, 0);
+  assert.equal(avenueCenterAt(AVENUE_BEND_END + 1).heading, Math.PI / 4);
+  assert.deepEqual(avenueCenterAt(AVENUE_JUNCTION_DISTANCE), NGO_QUYEN_JUNCTION);
+  const stub = avenueCenterAt(AVENUE_JUNCTION_DISTANCE + 8);
+  assert.ok(stub.x > NGO_QUYEN_JUNCTION.x && stub.z < NGO_QUYEN_JUNCTION.z);
+  assert.ok(Math.abs((stub.x - NGO_QUYEN_JUNCTION.x) + (stub.z - NGO_QUYEN_JUNCTION.z)) < 1e-9);
+});
+
+test('the inland route and lane offsets are continuous across both arc joints', () => {
+  for (const joint of [AVENUE_BEND_START, AVENUE_BEND_END]) {
+    for (const offset of [-15, 0, 15]) {
+      const before = avenueFrameAt(joint - 1e-7, offset);
+      const after = avenueFrameAt(joint + 1e-7, offset);
+      assert.ok(Math.hypot(after.x - before.x, after.z - before.z) < 1e-6);
+      assert.ok(Math.abs(after.heading - before.heading) < 1e-6);
+    }
+  }
+
+  const mid = AVENUE_BEND_START + AVENUE_BEND_RADIUS * Math.PI / 8;
+  const center = avenueCenterAt(mid);
+  const scratch = { x: 0, z: 0, heading: 0 };
+  assert.equal(avenueFrameAt(mid, 10.6, scratch), scratch);
+  assert.ok(scratch.x > center.x && scratch.z > center.z);
+  assert.ok(Math.abs(Math.hypot(scratch.x - center.x, scratch.z - center.z) - 10.6) < 1e-9);
 });

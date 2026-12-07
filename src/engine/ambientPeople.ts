@@ -8,7 +8,7 @@ import {
   type CustomFrameOverlay,
   type ShadeRamp,
 } from './sprites';
-import type { SignalState } from './trafficSignals';
+import type { SignalState } from './street/trafficSignals';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

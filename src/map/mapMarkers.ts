@@ -1,5 +1,5 @@
 import { mapLandmarks, type LandmarkIconKind } from '../data/mapLandmarks';
-import { worldXZToMap, type MapPoint } from '../data/worldMap';
+import { worldToMap, worldXZToMap, type MapPoint } from '../data/worldMap';
 import type { RegionDefinition } from '../types/game';
 
 export type MarkerCategory =
@@ -85,7 +85,7 @@ export function buildMapMarkers(
 
   // 1. Landmarks (explorable + locked)
   for (const lm of mapLandmarks) {
-    const pt = worldXZToMap(lm.worldX, lm.worldZ);
+    const pt = (lm.anchor && worldToMap(lm.anchor.regionId, lm.worldX, lm.worldZ)) ?? worldXZToMap(lm.worldX, lm.worldZ);
     items.push({
       id: `lm-${lm.id}`,
       landmarkId: lm.id,
@@ -106,7 +106,7 @@ export function buildMapMarkers(
   // 2. Food stalls & seaside cafes from RegionDefinition.buildings
   for (const b of region.buildings) {
     if (b.style === 'cafe' || b.style === 'kiosk') {
-      const pt = worldXZToMap(b.x, b.z);
+      const pt = worldToMap(region.id, b.x, b.z) ?? worldXZToMap(b.x, b.z);
       items.push({
         id: `food-${b.id}`,
         category: 'food',
@@ -128,7 +128,7 @@ export function buildMapMarkers(
       npc.spriteRole === 'street_food_vendor' ||
       npc.spriteRole === 'coconut_seller' ||
       npc.spriteRole === 'bartender';
-    const pt = worldXZToMap(npc.x, npc.z);
+    const pt = worldToMap(region.id, npc.x, npc.z) ?? worldXZToMap(npc.x, npc.z);
     if (isFood) {
       items.push({
         id: `npc-food-${npc.id}`,
@@ -160,7 +160,7 @@ export function buildMapMarkers(
 
   // 4. Signboards / quest board
   for (const sign of region.signboards) {
-    const pt = worldXZToMap(sign.x, sign.z);
+    const pt = worldToMap(region.id, sign.x, sign.z) ?? worldXZToMap(sign.x, sign.z);
     items.push({
       id: `board-${sign.id}`,
       category: 'board',
@@ -178,7 +178,7 @@ export function buildMapMarkers(
   // 5. Bus stops
   const stops = REGION_BUS_STOPS[region.id] ?? [];
   for (const stop of stops) {
-    const pt = worldXZToMap(stop.x, stop.z);
+    const pt = worldToMap(region.id, stop.x, stop.z) ?? worldXZToMap(stop.x, stop.z);
     items.push({
       id: stop.id,
       category: 'bus',

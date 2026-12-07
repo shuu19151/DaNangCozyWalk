@@ -43,6 +43,12 @@ export function latLngToWorldXZ(lat: number, lng: number): readonly [number, num
   return [x, z] as const;
 }
 
+// Phạm Văn Đồng crosses the straight Ngô Quyền segment at this longitude.
+export const NGO_QUYEN_CROSSING_LONGITUDE = 108.234;
+export const CROSS_Z_ON_MAP = latLngToWorldXZ(MAP_GEO_ORIGIN.lat, NGO_QUYEN_CROSSING_LONGITUDE)[1];
+// The game avenue ends east of Ngô Quyền at a visually tuned 40% toward the coastal corner.
+export const AVENUE_END_Z_ON_MAP = CROSS_Z_ON_MAP + 0.4 * (-21.6 - CROSS_Z_ON_MAP);
+
 /** World-space footprint captured by the top-down orthographic map camera. */
 export const WORLD_MAP_BOUNDS = {
   minZ: -140, // West: Thanh Khê, Hải Châu, Da Nang Airport, Hàn River

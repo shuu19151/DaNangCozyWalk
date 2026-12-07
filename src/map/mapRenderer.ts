@@ -4,11 +4,13 @@ import {
   latLngToWorldXZ,
   MAP_PIXEL_HEIGHT,
   MAP_PIXEL_WIDTH,
+  NGO_QUYEN_CROSSING_LONGITUDE,
   SON_TRA_COAST_GPS,
   WORLD_MAP_BOUNDS,
   WORLD_SPAN_X,
   WORLD_SPAN_Z,
 } from '../data/mapRegions';
+import { mapToWorld, worldToMap } from '../data/worldMap';
 import { getBayCurveOffsetZ } from '../engine/bayCurve';
 import type { RegionDefinition } from '../types/game';
 
@@ -593,7 +595,25 @@ export function renderWorldMap(
     ctx.rect(rx0, ry0, rx1 - rx0, ry1 - ry0);
     ctx.clip();
     ctx.globalAlpha = 0.55;
-    ctx.drawImage(orthoCanvas, 0, 0, W, H);
+    const source = orthoCanvas.getContext('2d')!.getImageData(0, 0, W, H);
+    const capture = document.createElement('canvas');
+    capture.width = W;
+    capture.height = H;
+    const captureCtx = capture.getContext('2d')!;
+    const aligned = captureCtx.createImageData(W, H);
+    for (let y = ry0; y < ry1; y++) {
+      for (let x = rx0; x < rx1; x++) {
+        const world = mapToWorld(region.id, { u: (x + 0.5) / W, v: (y + 0.5) / H });
+        if (!world) continue;
+        const sourceX = Math.floor(wzToPx(world.z));
+        const sourceY = Math.floor(wxToPy(world.x));
+        if (sourceX < 0 || sourceX >= W || sourceY < 0 || sourceY >= H) continue;
+        const from = (sourceY * W + sourceX) * 4;
+        aligned.data.set(source.data.subarray(from, from + 4), (y * W + x) * 4);
+      }
+    }
+    captureCtx.putImageData(aligned, 0, 0);
+    ctx.drawImage(capture, 0, 0);
     ctx.restore();
   }
 
@@ -711,8 +731,8 @@ export function renderWorldMap(
     ctx,
     [
       latLngToWorldXZ(16.044, 108.238),
-      latLngToWorldXZ(16.061, 108.234),
-      latLngToWorldXZ(16.074, 108.234),
+      latLngToWorldXZ(16.061, NGO_QUYEN_CROSSING_LONGITUDE),
+      latLngToWorldXZ(16.074, NGO_QUYEN_CROSSING_LONGITUDE),
       latLngToWorldXZ(16.089, 108.241),
       latLngToWorldXZ(16.098, 108.243),
       latLngToWorldXZ(16.106, 108.237),
@@ -839,6 +859,11 @@ export function renderWorldMap(
     ctx.restore();
   }
 
+  const localPixel = (x: number, z: number) => {
+    const point = worldToMap(region.id, x, z);
+    return point ? [point.u * W, point.v * H] : [wzToPx(z), wxToPy(x)];
+  };
+
   // 11. Active playable region detail (East Sea Park, buildings, palms, umbrellas, boats)
   if (region.id === 'my-khe-beach') {
     const plazaTop = Math.round(wxToPy(EAST_SEA_PARK.halfWidth));
@@ -882,8 +907,7 @@ export function renderWorldMap(
   }
 
   for (const b of region.buildings) {
-    const bx = Math.round(wzToPx(b.z - b.depth / 2));
-    const by = Math.round(wxToPy(b.x + b.width / 2));
+    const [bx, by] = localPixel(b.x + b.width / 2, b.z - b.depth / 2).map(Math.round);
     const bw = Math.max(2, Math.round(b.depth));
     const bh = Math.max(2, Math.round(b.width));
     ctx.fillStyle = '#736149';
@@ -894,8 +918,7 @@ export function renderWorldMap(
 
   // Green palm / park dots
   for (const palm of region.palmTrees) {
-    const px = Math.round(wzToPx(palm.z));
-    const py = Math.round(wxToPy(palm.x));
+    const [px, py] = localPixel(palm.x, palm.z).map(Math.round);
     ctx.fillStyle = '#2d5630';
     ctx.fillRect(px - 1, py, 2, 2);
     ctx.fillStyle = '#579450';

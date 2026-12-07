@@ -21,11 +21,23 @@ const phases = [
   { end: 47, coastal: 'red', avenue: 'red', pedCrossAvenue: false, pedCrossCoastal: false },
 ] as const;
 
-export function sampleSignalState(elapsed: number): SignalState {
+export function sampleSignalState(elapsed: number, out?: SignalState): SignalState {
   const cycle = phases[phases.length - 1].end;
   const time = ((elapsed % cycle) + cycle) % cycle;
-  const phase = phases.find(({ end }) => time < end) ?? phases[0];
-  return { ...phase, secondsRemaining: phase.end - time };
+  let phase = phases[0] as (typeof phases)[number];
+  for (const candidate of phases) {
+    if (time < candidate.end) {
+      phase = candidate;
+      break;
+    }
+  }
+  if (!out) return { ...phase, secondsRemaining: phase.end - time };
+  out.avenue = phase.avenue;
+  out.coastal = phase.coastal;
+  out.pedCrossAvenue = phase.pedCrossAvenue;
+  out.pedCrossCoastal = phase.pedCrossCoastal;
+  out.secondsRemaining = phase.end - time;
+  return out;
 }
 
 interface SignalMount {

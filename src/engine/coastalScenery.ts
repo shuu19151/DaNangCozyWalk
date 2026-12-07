@@ -3,6 +3,7 @@ import type { ColliderAABB } from '../types/game';
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { getBayCurveOffsetZ, getBayCurveSlope } from './bayCurve';
 import { buildCityBoulevard, mapAsphaltUVs } from './cityBoulevard';
+import { createBusShelterKit } from './street/busShelter';
 import { AVENUE_COAST_CROSSING_HALF_WIDTH, AVENUE_COAST_CROSSING_X, EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -736,27 +737,13 @@ export function buildCoastalSceneryRig(
   lightPools.instanceMatrix.needsUpdate = true;
   group.add(rLampPosts, rLampBulbs, lightPools);
 
-  // Bus stop shelters along sidewalk
-  const shelterRoofMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#2b7ea8', roughness: 0.45 }),
-  );
-  const shelterFrameMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#c4cdd6', roughness: 0.4, metalness: 0.6 }),
-  );
+  // Bus stop shelters along sidewalk, facing the coastal road (toward -Z).
+  const shelterKit = createBusShelterKit(trackGeo, trackMat);
   for (const bx of [26, 45]) {
-    const bz = getBayCurveOffsetZ(bx) - 17.3;
-    const rot = -Math.atan(getBayCurveSlope(bx));
-    const sGroup = new THREE.Group();
-    const roof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.2, 0.14, 1.3)), shelterRoofMat);
-    roof.position.y = 2.05;
-    const back = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.0, 1.85, 0.1)), shelterFrameMat);
-    back.position.set(0, 1.0, 0.52);
-    const bench = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.2, 0.12, 0.45)), shelterFrameMat);
-    bench.position.set(0, 0.45, 0.25);
-    sGroup.add(roof, back, bench);
-    sGroup.position.set(bx, 0.31, bz);
-    sGroup.rotation.y = rot;
-    group.add(sGroup);
+    const shelter = shelterKit.create();
+    shelter.position.set(bx, 0.31, getBayCurveOffsetZ(bx) - 17.3);
+    shelter.rotation.y = Math.PI - Math.atan(getBayCurveSlope(bx));
+    group.add(shelter);
   }
 
   // Ambient pooled 3D low-poly traffic (true yaw along the curving coastal road)
@@ -881,6 +868,7 @@ export function buildCoastalSceneryRig(
       // Road lamps & asphalt light pools at dusk/night
       const lampGlow = Math.max(0, (nightFactor - 0.1) / 0.9 + goldenFactor * 0.35 + duskFactor * 0.35);
       rLampBulbMat.emissiveIntensity = 0.5 + lampGlow * 2.8;
+      for (const m of shelterKit.litMats) m.emissiveIntensity = 0.06 + lampGlow * 0.58;
       lightPoolMat.opacity = Math.min(0.31, lampGlow * 0.30);
 
       // Update grand inland boulevard traffic signals, pooled vehicles, pedestrians & night lighting

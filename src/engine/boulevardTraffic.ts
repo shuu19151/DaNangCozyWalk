@@ -1,13 +1,17 @@
 import * as THREE from 'three';
 import type { QualityLevel } from '../types/game';
-import { hash2 } from './math';
+import {
+  AVENUE_JUNCTION_DISTANCE, AVENUE_ROUTE_LENGTH, AVENUE_START_Z, NGO_QUYEN_ARM_LENGTH,
+  NGO_QUYEN_JUNCTION, NGO_QUYEN_SIGNAL_OFFSET, NGO_QUYEN_STOP_DISTANCE,
+} from '../data/avenueRoute';
+import { avenueFrameAt, hash2 } from './math';
 import {
   VehicleAssetLibrary,
   type VehicleInstance,
   type VehicleType,
 } from './vehicles';
 
-import { sampleSignalState, type SignalState } from './trafficSignals';
+import { sampleSignalState, type SignalState } from './street/trafficSignals';
 
 interface PooledVehicle {
   instance: VehicleInstance;
@@ -17,6 +21,7 @@ interface PooledVehicle {
   /** Lane index within direction (0 = inner/left-turn, 1 = center, 2 = outer/motorbike). */
   lane: number;
   laneX: number;
+  /** Signed longitudinal station on the avenue, or world Z during the coastal turn. */
   z: number;
   x: number;
   yaw: number;
@@ -39,6 +44,7 @@ interface PooledVehicle {
 
 export interface BoulevardTrafficRig {
   group: THREE.Group;
+  inlandSignal: SignalState;
   update: (dt: number, elapsed: number, quality: QualityLevel, nightFactor: number) => SignalState;
   dispose: () => void;
 }
@@ -52,8 +58,6 @@ export interface BoulevardTrafficRig {
  * subtle turn lean, and suspension bob. Non-colliding decoration only.
  */
 export function buildBoulevardTraffic(
-  _halfWidth: number,
-  endZ: number,
   secondJunctionZ: number,
 ): BoulevardTrafficRig {
   const group = new THREE.Group();
@@ -65,6 +69,12 @@ export function buildBoulevardTraffic(
   const STOP_2_INLAND = secondJunctionZ + 10.5;
   const STOP_2_SEAWARD = secondJunctionZ - 10.5;
   const ROAD_Y = 0.36;
+  const endZ = AVENUE_START_Z - AVENUE_ROUTE_LENGTH;
+  const signal = sampleSignalState(0);
+  const secondSignal = sampleSignalState(9);
+  const inlandSignal = sampleSignalState(NGO_QUYEN_SIGNAL_OFFSET);
+  const frame = { x: 0, z: 0, heading: 0 };
+  const junctionStation = AVENUE_START_Z - AVENUE_JUNCTION_DISTANCE;
 
   // Vietnam right-hand traffic:
   // Seaward (+Z, toward beach): right side is -X (lanes at -4.0, -7.2, -10.6)
@@ -222,13 +232,22 @@ export function buildBoulevardTraffic(
     }
   }
 
+  const arterial = (['taxi_mailinh', 'moto_two', 'suv', 'moto_grab', 'pickup', 'moto_solo'] as const)
+    .map((type, i) => {
+      const instance = lib.create(type, 4600 + i * 17);
+      group.add(instance.group);
+      return { instance, distance: -75 + i * 26, direction: i % 2 ? -1 : 1, lane: i % 3, speed: 6 };
+    });
+
   return {
     group,
+    inlandSignal,
     update: (dt, elapsed, quality, nightFactor) => {
       const clampedDt = Math.min(dt, 0.05);
       const isLow = quality === 'low';
-      const sig = sampleSignalState(elapsed);
-      const sig2 = sampleSignalState(elapsed + 9.0);
+      const sig = sampleSignalState(elapsed, signal);
+      const sig2 = sampleSignalState(elapsed + 9, secondSignal);
+      sampleSignalState(elapsed + NGO_QUYEN_SIGNAL_OFFSET, inlandSignal);
 
       for (let i = 0; i < vehicles.length; i++) {
         const v = vehicles[i];
@@ -297,6 +316,14 @@ export function buildBoulevardTraffic(
             }
           }
 
+          if (inlandSignal.avenue !== 'green') {
+            const stop = junctionStation - v.dirZ * NGO_QUYEN_STOP_DISTANCE;
+            const gap = (stop - v.z) * v.dirZ - v.length * 0.5;
+            if (gap >= -0.3 && gap < 12) {
+              targetSpeed = Math.min(targetSpeed, Math.max(0, gap - 0.15) * 1.5);
+            }
+          }
+
           // 3. Queue smoothly behind the closest active vehicle ahead in the same lane
           for (let j = 0; j < vehicles.length; j++) {
             if (i === j) continue;
@@ -325,7 +352,7 @@ export function buildBoulevardTraffic(
           if (v.dirZ === 1 && v.z >= -34.2) {
             startJunctionTurn(v);
           }
-          if (v.dirZ === -1 && v.z < endZ - 14) {
+          if (v.dirZ === -1 && v.z < endZ) {
             v.z = -31.5 - hash2(i, Math.floor(elapsed * 0.5), 29) * 5;
           }
         }
@@ -336,10 +363,36 @@ export function buildBoulevardTraffic(
         const bobAmp = v.instance.isTwoWheeler ? 0.016 : 0.009;
         const bobY = Math.sin(elapsed * 13.5 + v.phase) * bobAmp * speedNorm;
 
-        v.instance.group.position.set(v.x, ROAD_Y, v.z);
-        v.instance.group.rotation.set(0, v.yaw, 0);
+        if (v.turning) {
+          v.instance.group.position.set(v.x, ROAD_Y, v.z);
+          v.instance.group.rotation.set(0, v.yaw, 0);
+        } else {
+          avenueFrameAt(AVENUE_START_Z - v.z, v.laneX, frame);
+          v.instance.group.position.set(frame.x, ROAD_Y, frame.z);
+          v.instance.group.rotation.set(0, (v.dirZ === 1 ? 0 : Math.PI) - frame.heading, 0);
+        }
         v.instance.setMotion(v.lean, bobY);
         v.instance.setNightLights(nightFactor, braking, turnDir, elapsed);
+      }
+
+      for (let i = 0; i < arterial.length; i++) {
+        const v = arterial[i];
+        v.instance.group.visible = !isLow || i < 3;
+        if (!v.instance.group.visible) continue;
+        const line = -v.direction * NGO_QUYEN_STOP_DISTANCE;
+        const gap = (line - v.distance) * v.direction - v.instance.length / 2;
+        const target = inlandSignal.coastal !== 'green' && gap >= -0.2 && gap < 12
+          ? Math.min(8, Math.max(0, gap - 0.1) * 1.5) : 8;
+        const braking = target < v.speed - 0.4;
+        v.speed += (target - v.speed) * clampedDt * (braking ? 7.5 : 3.2);
+        v.distance += v.direction * v.speed * clampedDt;
+        if (Math.abs(v.distance) > NGO_QUYEN_ARM_LENGTH) {
+          v.distance = -v.direction * NGO_QUYEN_ARM_LENGTH;
+        }
+        v.instance.group.position.set(NGO_QUYEN_JUNCTION.x + v.distance, ROAD_Y,
+          NGO_QUYEN_JUNCTION.z + v.direction * (4 + 3.3 * v.lane));
+        v.instance.group.rotation.y = v.direction * Math.PI / 2;
+        v.instance.setNightLights(nightFactor, braking, 0, elapsed);
       }
 
       return sig;

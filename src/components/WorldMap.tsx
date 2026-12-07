@@ -30,6 +30,7 @@ import {
   mapDistanceMeters,
   playableMapAreas,
   worldXZToMap,
+  worldToMap,
   type MapPoint,
 } from '../data/worldMap';
 import type { WorldMapPlayer, WorldMapProgress } from '../data/worldMapState';
@@ -234,7 +235,7 @@ export function WorldMap({
     if (!pose.boEnabled || typeof pose.boX !== 'number' || typeof pose.boZ !== 'number') {
       return null;
     }
-    return worldXZToMap(pose.boX, pose.boZ);
+    return worldToMap(pose.regionId, pose.boX, pose.boZ);
   }, [pose.boEnabled, pose.boX, pose.boZ]);
 
   const [view, setView] = useState<MapView>(() =>

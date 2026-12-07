@@ -8,7 +8,7 @@ import {
 } from '../map/discovery';
 import type { CustomMapMarker, MarkerCategory } from '../map/mapMarkers';
 import { mapLandmarks } from './mapLandmarks';
-import { mapHeading, worldToMap, type MapPoint } from './worldMap';
+import { mapHeading, mapToWorldXZ, worldToMap, type MapPoint } from './worldMap';
 
 export interface WorldMapProgress {
   waypoint: MapPoint | null;
@@ -57,11 +57,17 @@ export function discoverLandmarks(
   );
 
   const mask = decodeDiscoveryMask(progress.revealedMask);
-  let maskChanged = revealWorldCircle(mask, pose.x, pose.z, DEFAULT_REVEAL_RADIUS_TILES);
+  function reveal(regionId: string, x: number, z: number, radius: number) {
+    const point = worldToMap(regionId, x, z);
+    if (!point) return false;
+    const mapped = mapToWorldXZ(point);
+    return revealWorldCircle(mask, mapped.x, mapped.z, radius);
+  }
+  let maskChanged = reveal(pose.regionId, pose.x, pose.z, DEFAULT_REVEAL_RADIUS_TILES);
 
   for (const lm of nearby) {
     if (lm.anchor) {
-      if (revealWorldCircle(mask, lm.anchor.x, lm.anchor.z, LANDMARK_REVEAL_RADIUS_TILES)) {
+      if (reveal(lm.anchor.regionId, lm.anchor.x, lm.anchor.z, LANDMARK_REVEAL_RADIUS_TILES)) {
         maskChanged = true;
       }
     }

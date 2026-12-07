@@ -1,4 +1,5 @@
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
+import { isInlandRoadNear } from './math';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -1055,6 +1056,12 @@ export function buildFarHorizonRig(
     }),
   );
   const horizonRingGeo = trackGeo(new THREE.CylinderGeometry(196, 196, 22, 48, 1, true));
+  // Keep the western mist behind the avenue stub rather than across the intersection.
+  const mistPositions = horizonRingGeo.attributes.position;
+  for (let i = 0; i < mistPositions.count; i++) {
+    const z = mistPositions.getZ(i);
+    if (z < 0) mistPositions.setZ(i, z * 1.46);
+  }
   const horizonRing = new THREE.Mesh(horizonRingGeo, horizonRingMat);
   horizonRing.position.set(0, 8.0, 0);
   group.add(horizonRing);
@@ -1471,8 +1478,10 @@ export function buildFarHorizonRig(
 
         // Reserve the riverfront streets, the grand inland boulevard corridor, and bridge approaches.
         if (Math.abs(jx - EAST_SEA_PARK.bridgeX) < 4.4 && Math.abs(zOff - riverMidOff) < 16) continue;
-        // Keep the straight boulevard asphalt & sidewalks clear across all bands
-        if (Math.abs(jx) < EAST_SEA_PARK.avenueHalfWidth + 6.5 && jz > EAST_SEA_PARK.avenueEndZ - 24) continue;
+        if (jz <= EAST_SEA_PARK.secondJunctionZ - 6.5 &&
+            isInlandRoadNear(jx, jz, EAST_SEA_PARK.avenueHalfWidth + 6.5)) continue;
+        if (Math.abs(jx) < EAST_SEA_PARK.avenueHalfWidth + 6.5 &&
+            jz > EAST_SEA_PARK.secondJunctionZ - 20) continue;
         if (bIdx === 0 && (
           (Math.abs(jx) < EAST_SEA_PARK.avenueHalfWidth + 24 && jz > EAST_SEA_PARK.avenueEndZ - 4) ||
           (jx > -78 && jx < 78 && Math.abs(jz - EAST_SEA_PARK.secondJunctionZ) < 8.5) ||
@@ -1846,12 +1855,12 @@ export function buildFarHorizonRig(
   bridgeGroup.add(bridgeGlowMesh);
   group.add(bridgeGroup);
 
-  // 2d. Far West Mountain Range (Bà Nà direction — light, hazy distant blue-gray range, z = -172..-186)
+  // 2d. Bà Nà mountain backdrop, beyond the Ngô Quyền junction and approach stub
   const baNaLayers: RidgeLayerEntry[] = [];
   for (const cfg of [
     {
       layer: 0 as const,
-      z: -172,
+      z: -286,
       w: 360,
       h: 22,
       dayHex: '#e6eff6',
@@ -1861,7 +1870,7 @@ export function buildFarHorizonRig(
     },
     {
       layer: 1 as const,
-      z: -186,
+      z: -302,
       w: 390,
       h: 28,
       dayHex: '#eef4f9',
@@ -1915,9 +1924,9 @@ export function buildFarHorizonRig(
   // Soft clouds touching the far western Bà Nà peaks (hidden on Low quality)
   const baNaClouds: THREE.Mesh[] = [];
   for (const [cx, cy, cz, sc] of [
-    [-68, 17, -166, 1.5],
-    [12, 20, -168, 1.7],
-    [76, 16, -164, 1.4],
+    [-68, 17, -280, 1.5],
+    [12, 20, -282, 1.7],
+    [76, 16, -278, 1.4],
   ]) {
     const cm = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(42, 8)), peakCloudMat);
     cm.position.set(cx, cy, cz);

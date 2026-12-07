@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import type { ColliderAABB, RegionBounds } from '../types/game';
 import { hash2 } from './math';
-import { roadSignTexture } from './signs';
+import { roadSignTexture } from './street/signs';
 import type { ProceduralTextureSet } from './textures';
 
 export function buildEastSeaPark(

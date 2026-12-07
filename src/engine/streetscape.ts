@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { roadSignTexture } from './signs';
+import { roadSignTexture } from './street/signs';
 
 type TrackGeo = <T extends THREE.BufferGeometry>(geometry: T) => T;
 type TrackMat = <T extends THREE.Material>(material: T) => T;

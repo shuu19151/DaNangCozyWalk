@@ -4,12 +4,17 @@ import {
   AVENUE_APPROACH, AVENUE_COAST_CROSSING_X, AVENUE_INLAND_CROSSING_HALF_WIDTH, AVENUE_INLAND_CROSSING_Z,
   AVENUE_SIDEWALK_START_Z, AVENUE_SIDEWALK_WIDTH, EAST_SEA_PARK,
 } from '../data/eastSeaPark';
+import {
+  AVENUE_JUNCTION_DISTANCE, AVENUE_ROUTE_LENGTH, AVENUE_START_Z, NGO_QUYEN_CROSSWALK_DISTANCE,
+} from '../data/avenueRoute';
 import type { ColliderAABB, QualityLevel } from '../types/game';
+import { buildInlandAvenue } from './inlandAvenue';
 import { buildBoulevardTraffic } from './boulevardTraffic';
-import { buildTrafficSignals, type SignalState } from './trafficSignals';
+import { buildTrafficSignals, type SignalState } from './street/trafficSignals';
 import { buildAvenueStreetscape } from './streetscape';
-import { avenueSigns, roadSignTexture } from './signs';
-import { hash2, type DayCycleSample } from './math';
+import { avenueSigns, roadSignTexture } from './street/signs';
+import { createBusShelterKit } from './street/busShelter';
+import { avenueFrameAt, hash2, type DayCycleSample } from './math';
 
 type TrackGeometry = <T extends THREE.BufferGeometry>(geometry: T) => T;
 type TrackMaterial = <T extends THREE.Material>(material: T) => T;
@@ -239,7 +244,7 @@ export function buildCityBoulevard(
   trackGeo: TrackGeometry,
   trackMat: TrackMaterial,
 ): CityBoulevardRig {
-  const { avenueHalfWidth: halfW, avenueEndZ: endZ, secondJunctionZ, sideStreetXs } = EAST_SEA_PARK;
+  const { avenueHalfWidth: halfW, secondJunctionZ, sideStreetXs } = EAST_SEA_PARK;
   const colliders: ColliderAABB[] = [];
   const ownTextures: THREE.Texture[] = [];
   const trackTex = <T extends THREE.Texture>(t: T): T => {
@@ -316,18 +321,20 @@ export function buildCityBoulevard(
   // ============================================================================
   const mouthZ = -18.4;
   const coastalEdgeZ = -32.4;
-  const farHorizonZ = endZ - 28; // -238
+  const stub = avenueFrameAt(AVENUE_ROUTE_LENGTH, 0);
+  const farHorizonZ = stub.z - 28;
+  const inlandSeamZ = secondJunctionZ - 6.5;
   const farGroundLen = coastalEdgeZ - farHorizonZ;
 
   // Extended flat urban ground apron behind the coastal road down to the horizon
-  strip(0, (coastalEdgeZ + farHorizonZ) / 2, 160, farGroundLen, 0.21, grass);
+  strip(36, (coastalEdgeZ + farHorizonZ) / 2, 232, farGroundLen, 0.21, grass);
 
   // Main T-junction asphalt box (widened for slip lanes and large curb-return radii)
   const junctionBoxW = (halfW + 10.5) * 2;
   strip(0, (mouthZ + coastalEdgeZ) / 2, junctionBoxW, mouthZ - coastalEdgeZ, 0.305, asphalt);
 
   // Dead-straight grand boulevard asphalt (27 tiles wide, extending far inland)
-  strip(0, (coastalEdgeZ + farHorizonZ) / 2, halfW * 2, coastalEdgeZ - farHorizonZ, 0.34, asphalt);
+  strip(0, (coastalEdgeZ + inlandSeamZ) / 2, halfW * 2, coastalEdgeZ - inlandSeamZ, 0.34, asphalt);
 
   const tactileStud = trackGeo(new THREE.CylinderGeometry(0.045, 0.045, 0.02, 6));
   // Flared corner aprons under the smooth quarter-circle curb returns & right-turn slip lanes
@@ -407,12 +414,11 @@ export function buildCityBoulevard(
     }
   }
 
-  // Second signalized intersection cross street (z = -108) + distant third cross street (z = -168)
+  // Second signalized intersection cross street (z = -108)
   strip(0, secondJunctionZ, 152, 13.0, 0.342, asphalt);
-  strip(0, -168, 148, 9.0, 0.342, asphalt);
   // Secondary parallel side streets
   for (const sx of sideStreetXs) {
-    strip(sx, (coastalEdgeZ + endZ) / 2, 6.2, coastalEdgeZ - endZ, 0.341, asphalt);
+    strip(sx, (coastalEdgeZ + secondJunctionZ) / 2, 6.2, coastalEdgeZ - secondJunctionZ, 0.341, asphalt);
   }
 
   // Small landscaped round island at the center of the second intersection (0, -108)
@@ -443,8 +449,6 @@ export function buildCityBoulevard(
     approach.maxX - approach.minX, approach.maxZ - approach.minZ, approach.height + 0.001, sidewalkTileMat);
   const sidewalkSegments: Array<[number, number]> = [
     [AVENUE_SIDEWALK_START_Z, secondJunctionZ + 6.8],
-    [secondJunctionZ - 6.8, -168 + 4.8],
-    [-168 - 4.8, farHorizonZ],
   ];
   for (const side of [-1, 1]) {
     for (const [zStart, zEnd] of sidewalkSegments) {
@@ -465,8 +469,6 @@ export function buildCityBoulevard(
   const medianW = 3.6;
   const medianSegments: Array<[number, number]> = [
     [-44.5, secondJunctionZ + 14.5],
-    [secondJunctionZ - 14.5, -168 + 11.5],
-    [-168 - 11.5, farHorizonZ + 4],
   ];
   for (const [zStart, zEnd] of medianSegments) {
     const len = zStart - zEnd;
@@ -489,8 +491,6 @@ export function buildCityBoulevard(
     [-38.8, -44.2],
     [secondJunctionZ + 7.2, secondJunctionZ + 14.2],
     [secondJunctionZ - 7.2, secondJunctionZ - 14.2],
-    [-168 + 5.2, -168 + 11.2],
-    [-168 - 5.2, -168 - 11.2],
   ]) {
     const len = Math.abs(zStart - zEnd);
     const midZ = (zStart + zEnd) / 2;
@@ -502,8 +502,8 @@ export function buildCityBoulevard(
   const dashPositions: Array<[number, number, number, number]> = [];
   for (const side of [-1, 1]) {
     for (const lx of [5.6, 8.9]) {
-      for (let z = -40.5; z > farHorizonZ + 8; z -= 5.2) {
-        if (Math.abs(z - secondJunctionZ) < 8.5 || Math.abs(z + 168) < 6.5) continue;
+      for (let z = -40.5; z > secondJunctionZ + 8.5; z -= 5.2) {
+        if (Math.abs(z - secondJunctionZ) < 8.5) continue;
         dashPositions.push([side * lx, z, 0.14, 2.4]);
       }
     }
@@ -723,14 +723,14 @@ export function buildCityBoulevard(
 
   // Paired double-arm median street lamps every ~28m + outer sidewalk single lamps
   const medianLampZs: number[] = [];
-  for (let z = -47; z > endZ - 10; z -= 26) {
-    if (Math.abs(z - secondJunctionZ) < 16 || Math.abs(z + 168) < 12) continue;
+  for (let z = -47; z > secondJunctionZ; z -= 26) {
+    if (Math.abs(z - secondJunctionZ) < 16) continue;
     medianLampZs.push(z);
   }
   const outerLampCoords: Array<[number, number, number]> = []; // [x, z, armDirX]
   for (const side of [-1, 1]) {
-    for (let z = -43; z > endZ; z -= 24) {
-      if (Math.abs(z - secondJunctionZ) < 11 || Math.abs(z + 168) < 8) continue;
+    for (let z = -43; z > secondJunctionZ; z -= 24) {
+      if (Math.abs(z - secondJunctionZ) < 11) continue;
       outerLampCoords.push([side * (halfW + sidewalkW - 0.35), z, -side]);
     }
   }
@@ -820,6 +820,53 @@ export function buildCityBoulevard(
   poolInst.instanceMatrix.needsUpdate = true;
   blvdGroup.add(postInst, armInst, bulbInst, poolInst);
 
+  const updateInlandSignals = buildInlandAvenue(blvdGroup, {
+    asphalt, sidewalk: sidewalkTileMat, curb: curbMat, grass, white: markingWhite, yellow: markingYellow,
+  }, trackGeo, trackMat);
+  const inlandPlants: Array<[number, number]> = [];
+  for (const [start, end] of [
+    [AVENUE_START_Z - secondJunctionZ + 19, AVENUE_JUNCTION_DISTANCE - NGO_QUYEN_CROSSWALK_DISTANCE - 5],
+    [AVENUE_JUNCTION_DISTANCE + NGO_QUYEN_CROSSWALK_DISTANCE + 5, AVENUE_ROUTE_LENGTH - 4],
+  ]) {
+    for (let d = start; d < end; d += 8.8) {
+      const frame = avenueFrameAt(d, 0);
+      inlandPlants.push([frame.x, frame.z]);
+    }
+  }
+  const inlandTrunks = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, inlandPlants.length);
+  const inlandLeaves = new THREE.InstancedMesh(palmCanopyGeo, palmCanopyMat, inlandPlants.length);
+  inlandPlants.forEach(([x, z], i) => {
+    dummy.rotation.set(0, i * 0.61, 0);
+    dummy.scale.setScalar(0.96);
+    dummy.position.set(x, 0.47, z);
+    dummy.updateMatrix();
+    inlandTrunks.setMatrixAt(i, dummy.matrix);
+    dummy.position.y += 3.55;
+    dummy.updateMatrix();
+    inlandLeaves.setMatrixAt(i, dummy.matrix);
+  });
+  blvdGroup.add(inlandTrunks, inlandLeaves);
+
+  const inlandLampFrames = [];
+  for (let d = AVENUE_START_Z - secondJunctionZ + 21;
+    d < AVENUE_JUNCTION_DISTANCE - NGO_QUYEN_CROSSWALK_DISTANCE - 4; d += 16) {
+    inlandLampFrames.push(avenueFrameAt(d, halfW + sidewalkW - 0.4));
+    inlandLampFrames.push(avenueFrameAt(d + 3, -halfW - sidewalkW + 0.4));
+  }
+  const inlandPosts = new THREE.InstancedMesh(lampPostGeo, steelMat, inlandLampFrames.length);
+  const inlandBulbs = new THREE.InstancedMesh(lampBulbGeo, lampBulbMat, inlandLampFrames.length);
+  inlandLampFrames.forEach(({ x, z, heading }, i) => {
+    dummy.rotation.set(0, -heading, 0);
+    dummy.scale.setScalar(0.88);
+    dummy.position.set(x, 0.38, z);
+    dummy.updateMatrix();
+    inlandPosts.setMatrixAt(i, dummy.matrix);
+    dummy.position.y += 4.56;
+    dummy.updateMatrix();
+    inlandBulbs.setMatrixAt(i, dummy.matrix);
+  });
+  blvdGroup.add(inlandPosts, inlandBulbs);
+
   // ============================================================================
   // 4. MAST-ARM TRAFFIC SIGNALS, POLICE BOOTH, BUS SHELTERS & VIETNAMESE SIGNS
   // ============================================================================
@@ -850,19 +897,19 @@ export function buildCityBoulevard(
   beaconPolice.position.set(boothX, 2.8, boothZ);
   blvdGroup.add(beaconPolice);
 
-  // Two Bus Stop Shelters along outer boulevard setbacks
+  // Two cozy bus shelters along outer boulevard setbacks, facing the road.
+  const shelterKit = createBusShelterKit(trackGeo, trackMat);
   for (const [bx, bz, faceDir] of [
     [-halfW - 2.1, -54, 1],
     [halfW + 2.1, -56, -1],
   ] as const) {
-    addBox(0.1, 2.3, 4.6, bx - faceDir * 0.55, 1.52, bz, glassTintMat);
-    addBox(1.5, 0.14, 5.0, bx, 2.68, bz, boothBlue, true);
-    addBox(0.5, 0.42, 3.4, bx - faceDir * 0.22, 0.62, bz, curbMat);
-    addBox(0.08, 2.6, 0.08, bx + faceDir * 0.5, 1.65, bz - 2.1, steelMat);
-    addBox(0.08, 2.6, 0.08, bx + faceDir * 0.5, 1.65, bz + 2.1, steelMat);
+    const shelter = shelterKit.create();
+    shelter.position.set(bx, 0.38, bz);
+    shelter.rotation.y = (faceDir * Math.PI) / 2;
+    blvdGroup.add(shelter);
   }
 
-  const signLitMats: THREE.MeshStandardMaterial[] = [];
+  const signLitMats: THREE.MeshStandardMaterial[] = [...shelterKit.litMats];
   for (const sign of avenueSigns(halfW)) {
     const { x, z, yaw, ground, width, height, lines, mount, speed, background } = sign;
     const rig = new THREE.Group();
@@ -1061,12 +1108,12 @@ export function buildCityBoulevard(
   }> = [
     // Mid-rise blocks (8-12 floors, just past the second intersection at z = -108)
     { x: -30, z: -124, w: 12, d: 11, h: 17, cols: 5, rows: 8, wall: '#dfe2e0', glass: '#56798f', seed: 301 },
-    { x: 31, z: -128, w: 13, d: 11, h: 19, cols: 5, rows: 9, wall: '#e2d9c8', glass: '#4f7285', seed: 302 },
+    { x: 43, z: -128, w: 13, d: 11, h: 19, cols: 5, rows: 9, wall: '#e2d9c8', glass: '#4f7285', seed: 302 },
     // Taller spaced towers (15-24 floors) farther down with generous gaps between them
     { x: -32, z: -156, w: 12, d: 12, h: 27, cols: 5, rows: 12, wall: '#cfd9e0', glass: '#587d96', beacon: true, seed: 303 },
-    { x: 32, z: -160, w: 13, d: 12, h: 29, cols: 6, rows: 13, wall: '#d6dee3', glass: '#527791', beacon: true, seed: 304 },
-    { x: -33, z: -194, w: 13, d: 13, h: 35, cols: 6, rows: 15, wall: '#c7d5e0', glass: '#6489a3', beacon: true, seed: 305 },
-    { x: 33, z: -198, w: 14, d: 13, h: 38, cols: 6, rows: 16, wall: '#c5d3de', glass: '#5e839e', beacon: true, seed: 306 },
+    { x: 69, z: -157, w: 13, d: 12, h: 29, cols: 6, rows: 13, wall: '#d6dee3', glass: '#527791', beacon: true, seed: 304 },
+    { x: -17, z: -169, w: 13, d: 13, h: 35, cols: 6, rows: 15, wall: '#c7d5e0', glass: '#6489a3', beacon: true, seed: 305 },
+    { x: 111, z: -169, w: 14, d: 13, h: 38, cols: 6, rows: 16, wall: '#c5d3de', glass: '#5e839e', beacon: true, seed: 306 },
   ];
 
   for (const tb of layeredBlocks) {
@@ -1096,7 +1143,7 @@ export function buildCityBoulevard(
     }),
   );
   const horizonGlow = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(130, 32)), horizonGlowMat);
-  horizonGlow.position.set(0, 14, farHorizonZ - 6);
+  horizonGlow.position.set(stub.x, 14, farHorizonZ - 6);
   blvdGroup.add(horizonGlow);
 
   const farMtnMat = trackMat(
@@ -1109,13 +1156,13 @@ export function buildCityBoulevard(
     }),
   );
   const farMtn = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(210, 46)), farMtnMat);
-  farMtn.position.set(0, 20, farHorizonZ - 12);
+  farMtn.position.set(stub.x, 20, farHorizonZ - 12);
   blvdGroup.add(farMtn);
 
   // ============================================================================
   // 6. POOLED TRAFFIC & STREET LIFE
   // ============================================================================
-  const traffic = buildBoulevardTraffic(halfW, endZ, secondJunctionZ);
+  const traffic = buildBoulevardTraffic(secondJunctionZ);
   blvdGroup.add(traffic.group);
 
   const dayMtnCol = new THREE.Color('#6f91ab');
@@ -1134,6 +1181,8 @@ export function buildCityBoulevard(
       const sig = traffic.update(dt, elapsed, quality, nightFactor);
 
       updateSignals(sig, nightFactor, elapsed);
+      updateInlandSignals(traffic.inlandSignal, nightFactor, elapsed);
+      inlandLeaves.count = inlandTrunks.count = quality === 'low' ? Math.ceil(inlandPlants.length / 2) : inlandPlants.length;
       updateStreetscape(nightFactor);
 
       // Soft wet-looking sheen on asphalt at night & warm lamp light pools

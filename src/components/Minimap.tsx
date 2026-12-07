@@ -1,7 +1,8 @@
+import { mapLandmarks } from '../data/mapLandmarks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Compass } from 'lucide-react';
 import { MAP_PIXEL_HEIGHT, MAP_PIXEL_WIDTH } from '../data/mapRegions';
-import { mapToWorldXZ, worldXZToMap } from '../data/worldMap';
+import { mapToWorld, mapToWorldXZ, worldToMap } from '../data/worldMap';
 import type { WorldMapPlayer, WorldMapProgress } from '../data/worldMapState';
 import { decodeDiscoveryMask, drawDiscoveryFogCanvas } from '../map/discovery';
 import type { BakedWorldMap } from '../map/mapRenderer';
@@ -46,7 +47,7 @@ export function Minimap({
     if (!pose?.boEnabled || typeof pose.boX !== 'number' || typeof pose.boZ !== 'number') {
       return null;
     }
-    return worldXZToMap(pose.boX, pose.boZ);
+    return worldToMap(pose.regionId, pose.boX, pose.boZ);
   }, [pose?.boEnabled, pose?.boX, pose?.boZ]);
 
   // Map size in CSS pixels inside the rounded frame (~2.25x zoom on local area)
@@ -219,7 +220,9 @@ export function ScreenEdgeCompass({ player, progress }: ScreenEdgeCompassProps) 
 
   if (!player || !progress.waypoint) return null;
 
-  const target = mapToWorldXZ(progress.waypoint);
+  const landmark = mapLandmarks.find(({ id }) => id === progress.trackedLandmarkId);
+  const target = landmark?.locked ? mapToWorldXZ(progress.waypoint)
+    : mapToWorld(player.pose.regionId, progress.waypoint) ?? mapToWorldXZ(progress.waypoint);
   const arrow = computeEdgeCompassArrow(
     player.pose.x,
     player.pose.z,

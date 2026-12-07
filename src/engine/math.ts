@@ -1,3 +1,8 @@
+import {
+  AVENUE_BEND_ANGLE, AVENUE_BEND_END, AVENUE_BEND_RADIUS, AVENUE_BEND_START,
+  AVENUE_JUNCTION_DISTANCE, AVENUE_ROUTE_LENGTH, AVENUE_START_Z,
+  NGO_QUYEN_ARM_LENGTH, NGO_QUYEN_JUNCTION,
+} from '../data/avenueRoute';
 import type {
   ColliderAABB,
   PlayerMovementState,
@@ -406,4 +411,49 @@ export function mulberry32(seed: number): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+export interface AvenueFrame {
+  x: number;
+  z: number;
+  heading: number;
+}
+
+export function avenueCenterAt(distance: number, out: AvenueFrame = { x: 0, z: 0, heading: 0 }): AvenueFrame {
+  if (distance <= AVENUE_BEND_START) {
+    out.x = 0;
+    out.z = AVENUE_START_Z - distance;
+    out.heading = 0;
+  } else if (distance < AVENUE_BEND_END) {
+    const heading = (distance - AVENUE_BEND_START) / AVENUE_BEND_RADIUS;
+    out.x = AVENUE_BEND_RADIUS * (1 - Math.cos(heading));
+    out.z = AVENUE_START_Z - AVENUE_BEND_START - AVENUE_BEND_RADIUS * Math.sin(heading);
+    out.heading = heading;
+  } else {
+    const leg = distance - AVENUE_JUNCTION_DISTANCE;
+    out.x = NGO_QUYEN_JUNCTION.x + leg * Math.sin(AVENUE_BEND_ANGLE);
+    out.z = NGO_QUYEN_JUNCTION.z - leg * Math.cos(AVENUE_BEND_ANGLE);
+    out.heading = AVENUE_BEND_ANGLE;
+  }
+  return out;
+}
+
+/** Positive offsets are to the right when traveling inland. */
+export function avenueFrameAt(distance: number, offset: number, out?: AvenueFrame): AvenueFrame {
+  const frame = avenueCenterAt(distance, out);
+  frame.x += Math.cos(frame.heading) * offset;
+  frame.z += Math.sin(frame.heading) * offset;
+  return frame;
+}
+
+// Broad building clearance for the avenue, the crossing and its slip lanes.
+const inlandCenterline = Array.from({ length: Math.ceil((AVENUE_ROUTE_LENGTH - AVENUE_BEND_START) / 2) + 1 },
+  (_, i) => avenueCenterAt(Math.min(AVENUE_BEND_START + i * 2, AVENUE_ROUTE_LENGTH)));
+
+export function isInlandRoadNear(x: number, z: number, clearance: number): boolean {
+  const dx = x - NGO_QUYEN_JUNCTION.x;
+  const dz = z - NGO_QUYEN_JUNCTION.z;
+  return (Math.abs(dx) < NGO_QUYEN_ARM_LENGTH + clearance && Math.abs(dz) < clearance) ||
+    Math.hypot(dx, dz) < clearance + 21 ||
+    inlandCenterline.some((point) => Math.hypot(point.x - x, point.z - z) < clearance + 1);
 }

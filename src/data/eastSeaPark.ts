@@ -1,3 +1,5 @@
+import { AVENUE_SECOND_JUNCTION_Z } from './avenueRoute';
+
 export const EAST_SEA_PARK = {
   halfWidth: 17,
   bridgeX: -48,
@@ -7,7 +9,7 @@ export const EAST_SEA_PARK = {
   /** Far inland reach of the straight boulevard toward the horizon haze. */
   avenueEndZ: -210,
   /** Second major signalized intersection (roundabout island + crosswalks). */
-  secondJunctionZ: -108,
+  secondJunctionZ: AVENUE_SECOND_JUNCTION_Z,
   sideStreetXs: [-59, 59],
   /** Near-junction low/mid-rise blocks are now built directly with setbacks inside cityBoulevard.ts. */
   boulevardBlocks: [] as Array<{
@@ -21,9 +23,9 @@ export const EAST_SEA_PARK = {
   /** Relocated farther down the avenue behind wide setbacks with gaps between them. */
   towers: [
     { x: -42, z: -138, width: 14, depth: 15, floors: 18, glass: '#4c6d85' },
-    { x: 40, z: -146, width: 15, depth: 16, floors: 20, glass: '#446782' },
-    { x: -46, z: -178, width: 16, depth: 16, floors: 25, glass: '#567891' },
-    { x: 44, z: -186, width: 16, depth: 17, floors: 27, glass: '#4d718a' },
+    { x: 60, z: -143, width: 15, depth: 16, floors: 20, glass: '#446782' },
+    { x: -32, z: -173, width: 16, depth: 16, floors: 25, glass: '#567891' },
+    { x: 91, z: -169, width: 16, depth: 17, floors: 27, glass: '#4d718a' },
   ],
   coastalHotels: [
     // X follows the boulevard. Setbacks are measured from the same curve as the road.
