@@ -1008,13 +1008,19 @@ export function buildFarHorizonRig(
       `,
     }),
   );
-  const urbanGroundGeo = trackGeo(
-    createCurvedRibbon(-178, 108, 36, -42.2, -196.0, 0.24, (x) =>
-      x > 24 ? curveOffsetFn(x) : getSouthCoastCurveZ(x),
-    ),
-  );
-  const urbanGround = new THREE.Mesh(urbanGroundGeo, urbanGroundMat);
-  group.add(urbanGround);
+  // Keep the backdrop below the straight lawn, and level with it west of the lawn
+  // where the southern road overlaps the backdrop.
+  for (const [from, to, segments, height] of [
+    [-178, -76, 13, 0.22],
+    [-76, 24, 13, 0.10],
+    [24, 108, 10, 0.24],
+  ]) {
+    const urbanGroundGeo = trackGeo(createCurvedRibbon(
+      from, to, segments, -42.2, -196.0, height,
+      (x) => x > 24 ? curveOffsetFn(x) : getSouthCoastCurveZ(x),
+    ));
+    group.add(new THREE.Mesh(urbanGroundGeo, urbanGroundMat));
+  }
 
   // 0c. 360° Horizon atmospheric mist cylinder (hides all seam lines + adds warm west city glow at night)
   const horizonRingMat = trackMat(

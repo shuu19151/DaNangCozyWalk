@@ -337,7 +337,7 @@ export function buildCityBoulevard(
   const farGroundLen = coastalEdgeZ - farHorizonZ;
 
   // Extended flat urban ground apron behind the coastal road down to the horizon
-  strip(36, (coastalEdgeZ + farHorizonZ) / 2, 232, farGroundLen, 0.21, grass);
+  strip(36, (coastalEdgeZ + farHorizonZ) / 2, 232, farGroundLen, 0.18, grass);
 
   // Main T-junction asphalt box (widened for slip lanes and large curb-return radii)
   const junctionBoxW = (halfW + 10.5) * 2;

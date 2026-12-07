@@ -48,6 +48,8 @@ function createSandGeometry(region: RegionDefinition): THREE.BufferGeometry {
     const z = pos.getZ(i);
     let y = groundHeightAt(x, z, bounds);
     if (z < bounds.promenadeZEnd - 0.3) y = Math.min(y - 0.05, 0.19);
+    // Keep the rendered sand below the inland lawn, including its western fallback.
+    if (z < -34.4) y = Math.min(y, 0.11);
     pos.setY(i, y);
   }
   geo.computeVertexNormals();
@@ -407,7 +409,7 @@ export function buildRegionWorld(
     }),
   );
   const grassMesh = new THREE.Mesh(grassGeo, grassMat);
-  grassMesh.position.set(-36.5, 0.16, -77.5);
+  grassMesh.position.set(-36.5, 0.08, -77.5);
   grassMesh.receiveShadow = true;
   root.add(grassMesh);
 
