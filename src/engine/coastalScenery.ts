@@ -1,6 +1,6 @@
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { getBayCurveOffsetZ, getBayCurveSlope } from './bayCurve';
-import { buildCityBoulevard } from './cityBoulevard';
+import { buildCityBoulevard, mapAsphaltUVs } from './cityBoulevard';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -171,20 +171,13 @@ function getLadyBuddhaTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function getAsphaltRoadTexture(): THREE.CanvasTexture {
-  const key = 'coastal-road-asphalt';
+function getCoastalRoadMarkingTexture(): THREE.CanvasTexture {
+  const key = 'coastal-road-markings';
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
   // One 2-lane carriageway tile (width X = 32 repeated along road, depth V = 32 across road)
   const { canvas, ctx } = createPixelCanvas(32, 32);
-  for (let y = 0; y < 32; y++) {
-    for (let x = 0; x < 32; x++) {
-      const n = hash2(x, y, 303);
-      ctx.fillStyle = n > 0.72 ? '#3f454f' : n < 0.25 ? '#2f343d' : '#373c46';
-      ctx.fillRect(x, y, 1, 1);
-    }
-  }
   // Crisp white dashed lane divider down the middle
   ctx.fillStyle = '#eef2f5';
   ctx.fillRect(4, 15, 12, 2);
@@ -496,11 +489,19 @@ export function buildCoastalSceneryRig(
 
   const asphaltMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: getAsphaltRoadTexture(),
+      map: textures.asphaltGrain,
       roughness: 0.88,
       metalness: 0.04,
     }),
   );
+  const roadMarkingMat = trackMat(new THREE.MeshStandardMaterial({
+    map: getCoastalRoadMarkingTexture(),
+    alphaTest: 0.5,
+    roughness: 0.88,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  }));
   const sidewalkMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: getSidewalkTexture(),
@@ -547,11 +548,18 @@ export function buildCoastalSceneryRig(
   }
   const farCurbGeo = trackGeo(createCurvedStripGeometry(22, 98, 20, bounds.promenadeZEnd - 0.11, bounds.promenadeZEnd + 0.23, 0.28, 1));
 
+  for (const roadGeo of [roadSeaGeo, roadLandGeo]) {
+    const markings = new THREE.Mesh(trackGeo(roadGeo.clone()), roadMarkingMat);
+    markings.receiveShadow = true;
+    group.add(markings);
+    mapAsphaltUVs(roadGeo);
+    const road = new THREE.Mesh(roadGeo, asphaltMat);
+    road.receiveShadow = true;
+    group.add(road);
+  }
+
   group.add(
     new THREE.Mesh(nearWalkGeo, sidewalkMat),
-    new THREE.Mesh(roadSeaGeo, asphaltMat),
-
-    new THREE.Mesh(roadLandGeo, asphaltMat),
     new THREE.Mesh(farWalkGeo, sidewalkMat),
     new THREE.Mesh(farLandGeo, medianGrassMat),
     new THREE.Mesh(farPromGeo, farPromMat),
@@ -560,7 +568,7 @@ export function buildCoastalSceneryRig(
 
   const boulevard = buildCityBoulevard(
     group,
-    textures.asphaltGrain,
+    asphaltMat,
     sidewalkMat,
     medianGrassMat,
     textures.palmBark,

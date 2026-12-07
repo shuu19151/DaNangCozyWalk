@@ -205,7 +205,7 @@ export function TitleScreen({
       {/* Single flat borderless control-hint line in bottom safe margin */}
       <div className="text-center">
         <p className="inline-block px-4 py-1.5 rounded-sm bg-[#0b182e]/80 border border-[#d4af37]/50 text-xs sm:text-sm text-[#f4e7c3] tracking-wide pixel-text-shadow">
-          WASD Di chuyển · Q/E Xoay góc nhìn · Cuộn chuột Thu phóng · E Trò chuyện · Esc Tạm dừng
+          WASD Di chuyển · Giữ Shift để chạy · Q/E Xoay góc nhìn · Cuộn chuột Thu phóng · E Trò chuyện · Esc Tạm dừng
         </p>
       </div>
     </div>

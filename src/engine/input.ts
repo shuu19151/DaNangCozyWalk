@@ -103,6 +103,10 @@ export class InputManager {
     this.justPressedKeys.clear();
   }
 
+  public isRunHeld(): boolean {
+    return this.heldKeys.has('ShiftLeft') || this.heldKeys.has('ShiftRight');
+  }
+
   public getMovementAxes(): MovementAxes {
     let x = this.joystickX;
     let y = this.joystickY;

@@ -256,13 +256,27 @@ function makeFarMountainTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export function mapAsphaltUVs(
+  geometry: THREE.BufferGeometry,
+  offsetX = 0,
+  offsetZ = 0,
+  scaleX = 1,
+  scaleZ = 1,
+) {
+  const { position, uv } = geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    uv.setXY(i, (offsetX + position.getX(i) * scaleX) / 6.5,
+      (offsetZ + position.getZ(i) * scaleZ) / 6.5);
+  }
+}
+
 /**
  * Reworked grand inland boulevard (Phạm Văn Đồng) and its channelized T-junction
  * with the coastal road (Võ Nguyên Giáp). Purely non-colliding decoration.
  */
 export function buildCityBoulevard(
   group: THREE.Group,
-  asphaltGrain: THREE.Texture,
+  asphalt: THREE.MeshStandardMaterial,
   sidewalk: THREE.Material,
   grass: THREE.Material,
   palmBark: THREE.Texture,
@@ -282,14 +296,6 @@ export function buildCityBoulevard(
   group.add(blvdGroup);
 
   // Materials
-  const asphalt = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: asphaltGrain,
-      color: '#464d54',
-      roughness: 0.78,
-      metalness: 0.08,
-    }),
-  );
   const markingWhite = trackMat(new THREE.MeshBasicMaterial({ color: '#e6e0ce' }));
   const markingYellow = trackMat(new THREE.MeshBasicMaterial({ color: '#ebc34d' }));
   const curbMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ccc4b4', roughness: 0.82 }));
@@ -316,14 +322,7 @@ export function buildCityBoulevard(
   ) {
     const geometry = material === asphalt ? trackGeo(groundUnit.clone()) : groundUnit;
     if (material === asphalt) {
-      const uv = geometry.attributes.uv;
-      for (let i = 0; i < uv.count; i++) {
-        uv.setXY(
-          i,
-          (x + (uv.getX(i) - 0.5) * width) / 6.5,
-          (z + (uv.getY(i) - 0.5) * length) / 6.5,
-        );
-      }
+      mapAsphaltUVs(geometry, x, z, width, length);
     }
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x, y, z);
@@ -379,6 +378,7 @@ export function buildCityBoulevard(
     flareShape.quadraticCurveTo(0, 0, 0, -r);
     flareShape.closePath();
     const flareGeo = trackGeo(new THREE.ShapeGeometry(flareShape, 12).rotateX(-Math.PI / 2));
+    mapAsphaltUVs(flareGeo, side * halfW, coastalEdgeZ);
     const flareMesh = new THREE.Mesh(flareGeo, asphalt);
     flareMesh.position.set(side * halfW, 0.338, coastalEdgeZ);
     flareMesh.receiveShadow = true;
@@ -1260,7 +1260,7 @@ export function buildCityBoulevard(
 
       // Soft wet-looking sheen on asphalt at night & warm lamp light pools
       const lampGlow = Math.max(0, (nightFactor - 0.08) / 0.92 + goldenFactor * 0.35);
-      asphalt.roughness = 0.78 - Math.min(0.42, nightFactor * 0.44);
+      asphalt.roughness = 0.88 - nightFactor * 0.12;
       lampBulbMat.emissiveIntensity = 0.25 + lampGlow * 2.4;
       poolMat.opacity = Math.min(0.48, lampGlow * 0.44);
       poolInst.visible = lampGlow > 0.06;

@@ -122,6 +122,7 @@ export function computeWaterMoveSpeed(
   baseSpeed: number,
   state: PlayerMovementState,
   depth: number,
+  runHeld = false,
 ): number {
   if (state === 'SWIMMING') {
     return baseSpeed * SWIM_SPEED_FACTOR;
@@ -131,7 +132,7 @@ export function computeWaterMoveSpeed(
     const t = clamp((depth - WADE_DEPTH_EXIT) / span, 0, 1);
     return baseSpeed * lerp(WADE_SPEED_MAX_FACTOR, WADE_SPEED_MIN_FACTOR, t);
   }
-  return baseSpeed;
+  return runHeld ? baseSpeed * 1.6 : baseSpeed;
 }
 
 /**

@@ -3,10 +3,13 @@ import type {
   BoExpression,
   ColliderAABB,
   RegionBounds,
+  PlayerMovementState,
   SpriteDirection,
 } from '../types/game';
 import {
   BO_CLIP_MAP,
+  BO_CELL_H,
+  BO_WATERLINE_ROW,
   createBoSpriteSheet,
   type BoAnimClip,
 } from './bo-sprite';
@@ -14,6 +17,10 @@ import {
   clamp,
   damp,
   groundHeightAt,
+  waterDepthAt,
+  waterSurfaceYAt,
+  resolvePlayerMovementState,
+  computeWaterMoveSpeed,
   resolveMovementWithCollisions,
   worldVelocityToScreenDirection,
 } from './math';
@@ -30,6 +37,7 @@ export interface CompanionUpdateParams {
   elapsed: number;
   cameraYaw: number;
   cameraPos: THREE.Vector3;
+  playerSwimming?: boolean;
   playerX: number;
   playerY: number;
   playerZ: number;
@@ -120,6 +128,7 @@ export class CompanionEntity {
   public enabled = true;
 
   private readonly sheet: SpriteSheetAsset;
+  private readonly waterClipPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 100);
   private readonly material: THREE.MeshStandardMaterial;
   private readonly silhouetteMat: THREE.MeshBasicMaterial;
   private readonly shadowMat: THREE.MeshBasicMaterial;
@@ -142,6 +151,7 @@ export class CompanionEntity {
   private coverAlpha = 1;
 
   // Animation & emote state
+  private movementState: PlayerMovementState = 'WALKING';
   private clip: BoAnimClip = 'idle';
   private animTime = 0;
   private idleWaitTimer = 0;
@@ -178,6 +188,7 @@ export class CompanionEntity {
 
     this.material = new THREE.MeshStandardMaterial({
       map: this.sheet.texture,
+      clippingPlanes: [this.waterClipPlane],
       emissiveMap: this.sheet.texture,
       emissive: new THREE.Color('#cad8f5'),
       emissiveIntensity: 0.04,
@@ -199,6 +210,7 @@ export class CompanionEntity {
     // Semi-transparent sage-green occlusion silhouette when Bơ walks behind buildings/props
     this.silhouetteMat = new THREE.MeshBasicMaterial({
       map: this.sheet.texture,
+      clippingPlanes: [this.waterClipPlane],
       color: new THREE.Color('#9ec5a8'),
       alphaTest: 0.48,
       transparent: true,
@@ -318,6 +330,7 @@ export class CompanionEntity {
         this.radius,
         colliders,
         bounds,
+        true,
       );
       const d = Math.hypot(resolved.x - playerX, resolved.z - playerZ);
       if (d >= 1.15) {
@@ -470,6 +483,7 @@ export class CompanionEntity {
     const dzToPlayer = playerZ - this.z;
     const distToPlayer = Math.hypot(dxToPlayer, dzToPlayer);
     const playerSpeed = Math.hypot(playerVx, playerVz);
+    const joiningSwim = params.playerSwimming && this.movementState !== 'SWIMMING';
     const playerMoving = playerSpeed > 0.25;
 
     // 2. Smooth fade-out / teleport / fade-in if too far or stuck
@@ -487,8 +501,7 @@ export class CompanionEntity {
       }
     } else if (
       !this.isTalking &&
-      distToPlayer > TELEPORT_DIST &&
-      playerZ <= bounds.playableMaxZ + 0.6
+      distToPlayer > TELEPORT_DIST
     ) {
       this.teleportState = 'fade_out';
     }
@@ -503,7 +516,7 @@ export class CompanionEntity {
       this.stuckTimer = 0;
     } else {
       // Hysteresis so Bơ never micro-jitters when stopping
-      if (!this.isFollowing && (distToPlayer > RESUME_DIST || (playerMoving && distToPlayer > FOLLOW_TRAIL_DIST))) {
+      if (!this.isFollowing && (joiningSwim || distToPlayer > RESUME_DIST || (playerMoving && distToPlayer > FOLLOW_TRAIL_DIST))) {
         this.isFollowing = true;
         this.activeEmote = null;
         this.emoteFacingOverride = null;
@@ -515,7 +528,7 @@ export class CompanionEntity {
         // Subtle lateral offset when player stops so Bơ stands naturally beside/behind
         let tx = target.x;
         let tz = target.z;
-        if (!playerMoving && this.crumbCount >= 2) {
+        if (!joiningSwim && !playerMoving && this.crumbCount >= 2) {
           const prevIdx = (this.crumbHead - 1 + MAX_BREADCRUMBS) % MAX_BREADCRUMBS;
           const dirX = playerX - this.crumbs[prevIdx].x;
           const dirZ = playerZ - this.crumbs[prevIdx].z;
@@ -524,6 +537,11 @@ export class CompanionEntity {
             tx += (-dirZ / len) * 0.55 * this.settleSide;
             tz += (dirX / len) * 0.55 * this.settleSide;
           }
+        }
+
+        if (params.playerSwimming && resolvePlayerMovementState('WALKING', waterDepthAt(tx, tz, bounds)) !== 'SWIMMING') {
+          tz = playerZ;
+          tx = playerX + this.settleSide * 1.25;
         }
 
         const toTx = tx - this.x;
@@ -537,10 +555,11 @@ export class CompanionEntity {
           if (Math.random() < 0.45) this.settleSide *= -1;
         } else if (distToTarget > 0.04) {
           wantedToMove = true;
-          const matchSpeed = playerMoving ? Math.max(this.baseSpeed, playerSpeed) : this.baseSpeed;
+          const localSpeed = computeWaterMoveSpeed(this.baseSpeed, this.movementState, waterDepthAt(this.x, this.z, bounds));
+          const matchSpeed = Math.max(localSpeed, playerSpeed);
           const speed =
             distToPlayer > 4.2
-              ? this.catchupSpeed
+              ? Math.max(this.catchupSpeed, matchSpeed * 1.2)
               : distToTarget < 0.75 && !playerMoving
                 ? matchSpeed * clamp(distToTarget / 0.75, 0.35, 1)
                 : matchSpeed;
@@ -581,10 +600,18 @@ export class CompanionEntity {
       this.radius,
       colliders,
       bounds,
+      true,
     );
     this.x = resolved.x;
     this.z = resolved.z;
-    this.y = groundHeightAt(this.x, this.z, bounds);
+    this.movementState = resolvePlayerMovementState(this.movementState, waterDepthAt(this.x, this.z, bounds));
+    const swimming = this.movementState === 'SWIMMING';
+    const surface = waterSurfaceYAt(this.x, this.z, bounds, params.elapsed);
+    const waterlineOffset = (1 - BO_WATERLINE_ROW / BO_CELL_H) * 2.02;
+    this.y = swimming ? surface - waterlineOffset + Math.sin(params.elapsed * 2.4) * 0.025
+      : groundHeightAt(this.x, this.z, bounds);
+    this.waterClipPlane.constant = this.movementState === 'WALKING' ? 100 : -(surface - 0.06);
+    this.shadowMesh.visible = !swimming;
 
     const moved = Math.hypot(this.x - prevX, this.z - prevZ);
     const actualSpeed = dt > 1e-4 ? moved / dt : 0;
@@ -598,10 +625,9 @@ export class CompanionEntity {
       }
     }
 
-    // Stuck detection → fade-out teleport (only when player is on land, not while swimming offshore)
+    // Stuck detection → fade-out teleport
     if (
       wantedToMove &&
-      playerZ <= bounds.playableMaxZ + 0.6 &&
       distToPlayer > 3.2 &&
       moved < 0.08 * dt * 10
     ) {
@@ -666,6 +692,7 @@ export class CompanionEntity {
     }
 
     // 5. Advance sprite frame & update UV
+    if (swimming) this.clip = actualSpeed > 0.35 ? 'swim' : 'float';
     const clipSpec = BO_CLIP_MAP[this.clip];
     const animRate =
       this.clip === 'walk'

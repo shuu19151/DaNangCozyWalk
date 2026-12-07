@@ -41,7 +41,7 @@ export interface EngineCallbacks {
   onMuteChange: (muted: boolean) => void;
   onCameraDistanceChange?: (distance: number) => void;
   onLocatorToggle?: (visible: boolean) => void;
-  onBoFriendshipChange?: (points: number) => void;
+  onBoFriendshipChange?: (points: number, rewardedIds: string[]) => void;
 }
 
 export class GameEngine {
@@ -78,6 +78,8 @@ export class GameEngine {
   private playerAppearance: PlayerAppearance = DEFAULT_PLAYER_APPEARANCE;
   private locatorVisible = true;
   private boEnabled = true;
+  private rewardedIds: Set<string>;
+  private activeBoDialogueId: string | null = null;
   private boFriendship = 0;
   private recentBoDialogueIds: string[] = [];
   private activeDialogue: DialogueState | null = null;
@@ -105,6 +107,7 @@ export class GameEngine {
     initialLocatorVisible = true,
     initialBoEnabled = true,
     initialBoFriendship = 0,
+    rewardedIds: string[] = [],
   ) {
     this.container = container;
     this.callbacks = callbacks;
@@ -112,6 +115,7 @@ export class GameEngine {
     this.playerAppearance = initialPlayerAppearance;
     this.locatorVisible = initialLocatorVisible;
     this.boEnabled = initialBoEnabled;
+    this.rewardedIds = new Set(rewardedIds);
     this.boFriendship = Math.max(0, Math.floor(initialBoFriendship));
 
     // 1. Detect software WebGL via renderer string
@@ -326,6 +330,7 @@ export class GameEngine {
       this.audio.setPaused(true);
       this.input.clearAll();
     } else if (nextPhase === 'title') {
+      this.activeBoDialogueId = null;
       this.activeDialogue = null;
       this.activeNpcId = null;
       this.companion?.setTalking(false);
@@ -397,7 +402,7 @@ export class GameEngine {
 
   private addBoFriendship(delta: number) {
     this.boFriendship += delta;
-    this.callbacks.onBoFriendshipChange?.(this.boFriendship);
+    this.callbacks.onBoFriendshipChange?.(this.boFriendship, [...this.rewardedIds]);
   }
 
   private buildBoDialogueContext(): BoDialogueContext {
@@ -486,7 +491,7 @@ export class GameEngine {
     this.input.setVirtualJoystick(x, y);
   }
 
-  public triggerInteract() {
+  public triggerInteract(target?: InteractableInfo) {
     if (this.phase !== 'playing') return;
 
     if (this.activeDialogue) {
@@ -503,12 +508,16 @@ export class GameEngine {
         this.audio.playUiChime(true);
         this.callbacks.onDialogueChange(this.activeDialogue);
       } else {
+        if (this.activeBoDialogueId && !this.rewardedIds.has(this.activeBoDialogueId)) {
+          this.rewardedIds.add(this.activeBoDialogueId);
+          this.addBoFriendship(3);
+        }
         this.closeDialogue();
       }
       return;
     }
 
-    const nearest = this.findNearestInteractable();
+    const nearest = target ?? this.findNearestInteractable();
     if (!nearest) return;
 
     if (nearest.kind === 'npc') {
@@ -533,7 +542,7 @@ export class GameEngine {
       if (this.recentBoDialogueIds.length > 10) {
         this.recentBoDialogueIds.shift();
       }
-      this.addBoFriendship(3);
+      this.activeBoDialogueId = entry.id;
       const lineExpressions = entry.lines.map((l) => l.expression);
       const linePortraitUrls = lineExpressions.map((expr) => createBoPortraitDataUrl(expr));
       this.activeNpcId = null;
@@ -568,6 +577,7 @@ export class GameEngine {
   }
 
   public closeDialogue() {
+    this.activeBoDialogueId = null;
     this.activeDialogue = null;
     this.activeNpcId = null;
     this.companion?.setTalking(false);
@@ -578,98 +588,40 @@ export class GameEngine {
   private findNearestInteractable(): InteractableInfo | null {
     const px = this.player.actor.x;
     const pz = this.player.actor.z;
-    let bestDist = 2.7;
-    let best: InteractableInfo | null = null;
-
-    for (const npc of this.npcManager.npcs) {
-      const d = Math.hypot(npc.actor.x - px, npc.actor.z - pz);
-      if (d < bestDist) {
-        bestDist = d;
-        const proj = this.projectToScreen(npc.actor.x, npc.actor.y + 2.35, npc.actor.z);
-        best = {
-          id: npc.spec.id,
-          label: npc.spec.name,
-          sublabel: npc.spec.role,
-          kind: 'npc',
-          worldX: npc.actor.x,
-          worldY: npc.actor.y + 2.35,
-          worldZ: npc.actor.z,
-          screenX: proj.x,
-          screenY: proj.y,
-          visible: proj.visible,
-        };
-      }
+    const facing = this.player.worldFacing;
+    type Candidate = Pick<InteractableInfo, 'id' | 'kind' | 'label' | 'sublabel' | 'worldX' | 'worldY' | 'worldZ'>;
+    const candidates: Candidate[] = [];
+    for (const { actor, spec } of this.npcManager.npcs) {
+      candidates.push({ id: spec.id, kind: 'npc', label: spec.name, sublabel: spec.role,
+        worldX: actor.x, worldY: actor.y + 2.35, worldZ: actor.z });
     }
-
     for (const sign of this.region.signboards) {
-      const d = Math.hypot(sign.x - px, sign.z - pz);
-      if (d < bestDist) {
-        bestDist = d;
-        const sy = groundHeightAt(sign.x, sign.z, this.region.bounds) + 1.95;
-        const proj = this.projectToScreen(sign.x, sy, sign.z);
-        best = {
-          id: sign.id,
-          label: sign.title,
-          kind: 'sign',
-          worldX: sign.x,
-          worldY: sy,
-          worldZ: sign.z,
-          screenX: proj.x,
-          screenY: proj.y,
-          visible: proj.visible,
-        };
+      candidates.push({ id: sign.id, kind: 'sign', label: sign.title, worldX: sign.x,
+        worldY: groundHeightAt(sign.x, sign.z, this.region.bounds) + 1.95, worldZ: sign.z });
+    }
+    if (this.boEnabled && this.companion) {
+      candidates.push({ id: 'companion-bo', kind: 'companion', label: 'Bơ', sublabel: 'Bạn đồng hành',
+        worldX: this.companion.x, worldY: this.companion.y + 2.35, worldZ: this.companion.z });
+    }
+    let best: Candidate | null = null;
+    let bestDist = Infinity;
+    let bestInFront = false;
+    for (const candidate of candidates) {
+      const dx = candidate.worldX - px;
+      const dz = candidate.worldZ - pz;
+      const distance = Math.hypot(dx, dz);
+      const inFront = dx * facing.x + dz * facing.z > 0.45 * distance;
+      const range = candidate.kind === 'companion' ? (inFront ? 2.55 : 1.85) : 2.7;
+      if (distance >= range) continue;
+      if (!best || (inFront && !bestInFront) || (bestInFront === inFront && distance < bestDist)) {
+        best = candidate;
+        bestDist = distance;
+        bestInFront = inFront;
       }
     }
-
-    // Companion Bơ has lower priority than NPCs & signboards so she never blocks them.
-    // Trigger prompt when standing close (< 1.85) or turned toward her (< 2.55) so E still rotates camera freely while walking.
-    if (!best && this.boEnabled && this.companion) {
-      const dx = this.companion.x - px;
-      const dz = this.companion.z - pz;
-      const d = Math.hypot(dx, dz);
-      let canTalk = d < 1.85;
-      if (!canTalk && d < 2.55 && d > 1e-4) {
-        const yaw = this.cameraRig.getYaw();
-        const sinY = Math.sin(yaw);
-        const cosY = Math.cos(yaw);
-        let fx = 0;
-        let fz = 0;
-        const face = this.player.actor.facing;
-        if (face === 'up') {
-          fx = -sinY;
-          fz = -cosY;
-        } else if (face === 'down') {
-          fx = sinY;
-          fz = cosY;
-        } else if (face === 'right') {
-          fx = cosY;
-          fz = -sinY;
-        } else {
-          fx = -cosY;
-          fz = sinY;
-        }
-        const dot = (dx * fx + dz * fz) / d;
-        canTalk = dot > 0.45;
-      }
-
-      if (canTalk) {
-        const proj = this.projectToScreen(this.companion.x, this.companion.y + 2.35, this.companion.z);
-        best = {
-          id: 'companion-bo',
-          label: 'Bơ',
-          sublabel: 'Bạn đồng hành',
-          kind: 'companion',
-          worldX: this.companion.x,
-          worldY: this.companion.y + 2.35,
-          worldZ: this.companion.z,
-          screenX: proj.x,
-          screenY: proj.y,
-          visible: proj.visible,
-        };
-      }
-    }
-
-    return best;
+    if (!best) return null;
+    const screen = this.projectToScreen(best.worldX, best.worldY, best.worldZ);
+    return { ...best, screenX: screen.x, screenY: screen.y, visible: screen.visible };
   }
 
   private projectToScreen(wx: number, wy: number, wz: number): {
@@ -778,18 +730,10 @@ export class GameEngine {
         null,
         camPos,
       );
-      this.player.update(
-        dt,
-        this.elapsed,
-        0,
-        0,
-        titleYaw,
-        this.world.colliders,
-        this.region.bounds,
-        undefined,
-        false,
-        camPos,
-      );
+      this.player.update({
+        dt, elapsed: this.elapsed, inputX: 0, inputY: 0, cameraYaw: titleYaw,
+        colliders: this.world.colliders, bounds: this.region.bounds, isTalking: false, cameraPos: camPos,
+      });
       this.companion.update({
         dt,
         elapsed: this.elapsed,
@@ -840,44 +784,30 @@ export class GameEngine {
         this.triggerInteract();
       }
       // Freeze player movement & play interact/talk animation during dialogue
-      this.player.update(
-        dt,
-        this.elapsed,
-        0,
-        0,
-        yaw,
-        this.world.colliders,
-        this.region.bounds,
-        undefined,
-        true,
-        camPos,
-      );
+      this.player.update({
+        dt, elapsed: this.elapsed, inputX: 0, inputY: 0, cameraYaw: yaw,
+        colliders: this.world.colliders, bounds: this.region.bounds, isTalking: true, cameraPos: camPos,
+      });
     } else {
       if (pressedE) {
         if (nearby) {
-          this.triggerInteract();
+          this.triggerInteract(nearby);
         } else {
           this.cameraRig.rotateStep(1);
           this.audio.playUiChime(true);
         }
       } else if (pressedAltInteract && nearby) {
-        this.triggerInteract();
+        this.triggerInteract(nearby);
       }
 
       const axes = this.input.getMovementAxes();
       const allColliders = this.world.colliders.concat(this.npcManager.getColliders());
-      this.player.update(
-        dt,
-        this.elapsed,
-        axes.x,
-        axes.y,
-        yaw,
-        allColliders,
-        this.region.bounds,
-        (onSand) => this.audio.playFootstep(onSand),
-        false,
-        camPos,
-        (event, waterY) => {
+      this.player.update({
+        dt, elapsed: this.elapsed, inputX: axes.x, inputY: axes.y, cameraYaw: yaw,
+        colliders: allColliders, bounds: this.region.bounds, cameraPos: camPos,
+        runHeld: this.input.isRunHeld(), isTalking: !!this.activeDialogue,
+        onFootstep: (onSand) => this.audio.playFootstep(onSand),
+        onWaterEvent: (event, waterY) => {
           if (event === 'enter') {
             this.waterEffects.spawnSplash(this.player.actor.x, this.player.actor.z, waterY, 'enter');
             this.audio.playWaterSplash('enter');
@@ -892,7 +822,7 @@ export class GameEngine {
             this.audio.playSwimStroke();
           }
         },
-      );
+      });
     }
 
     this.npcManager.update(
@@ -913,6 +843,7 @@ export class GameEngine {
       playerX: this.player.actor.x,
       playerY: this.player.actor.y,
       playerZ: this.player.actor.z,
+      playerSwimming: this.player.movementState === 'SWIMMING',
       playerVx: this.player.actor.vx,
       playerVz: this.player.actor.vz,
       playerFacing: this.player.actor.facing,

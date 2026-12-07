@@ -23,7 +23,7 @@ export function TutorialModal({ onClose }: TutorialModalProps) {
             <span className="px-2 py-0.5 rounded-[2px] bg-[#1c3863] border border-[#d4af37] text-xs font-bold text-[#ffe28c] shrink-0">
               WASD / Mũi tên
             </span>
-            <span>Dạo bước dọc lối đi bộ lát đá và bãi cát mịn (hoặc dùng cần điều khiển trên điện thoại).</span>
+            <span>Giữ Shift khi di chuyển để chạy trên cạn. Dạo bước dọc lối đi bộ lát đá và bãi cát mịn (hoặc dùng cần điều khiển trên điện thoại).</span>
           </li>
           <li className="flex items-start gap-3">
             <span className="px-2 py-0.5 rounded-[2px] bg-[#1c3863] border border-[#d4af37] text-xs font-bold text-[#ffe28c] shrink-0">

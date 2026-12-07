@@ -56,6 +56,7 @@ export const BO_PALETTE = {
 
 export const BO_CELL_W = 32;
 export const BO_CELL_H = 48;
+export const BO_WATERLINE_ROW = 25;
 export const BO_SHEET_ROWS = 4;
 
 export type BoAnimClip =
@@ -67,6 +68,8 @@ export type BoAnimClip =
   | 'point'
   | 'photo'
   | 'shiver'
+  | 'swim'
+  | 'float'
   | 'sit_sand';
 
 export const BO_CLIP_MAP: Record<BoAnimClip, { start: number; count: number; fps: number }> = {
@@ -78,10 +81,12 @@ export const BO_CLIP_MAP: Record<BoAnimClip, { start: number; count: number; fps
   point: { start: 16, count: 2, fps: 2.4 },
   photo: { start: 18, count: 2, fps: 2.2 },
   shiver: { start: 20, count: 2, fps: 11.0 },
+  swim: { start: 26, count: 4, fps: 6 },
+  float: { start: 30, count: 2, fps: 2 },
   sit_sand: { start: 22, count: 4, fps: 2.4 },
 };
 
-export const BO_SHEET_COLS = 26;
+export const BO_SHEET_COLS = 32;
 
 let cachedBoSheetCanvas: HTMLCanvasElement | null = null;
 const cachedBoPortraits = new Map<BoExpression, string>();
@@ -152,6 +157,13 @@ function getBoPose(clip: BoAnimClip, f: number): BoPose {
     isShiver: false,
     handsClasped: false,
   };
+
+  if (clip === 'swim' || clip === 'float') {
+    base.bobY = f % 2;
+    base.armSwing = clip === 'swim' ? [3, 1, -3, -1][f] : 0;
+    base.hairBounceY = -base.bobY;
+    return base;
+  }
 
   if (clip === 'idle') {
     base.handsClasped = true;
@@ -736,6 +748,10 @@ function drawBoFrame(
   drawBoHeadAndHair(boScratchCtx, dir, p, ox, oy);
   if (dir === 'left' || dir === 'right') {
     drawBoArms(boScratchCtx, dir, p, ox, oy, 'near');
+  }
+
+  if (clip === 'swim' || clip === 'float') {
+    boScratchCtx.clearRect(0, BO_WATERLINE_ROW, BO_CELL_W, BO_CELL_H - BO_WATERLINE_ROW);
   }
 
   // Reuse the exact existing selective outline & sun/moon rim-light pass

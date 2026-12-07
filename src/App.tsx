@@ -69,21 +69,23 @@ function saveBoEnabled(enabled: boolean) {
   }
 }
 
-function loadSavedBoFriendship(): number {
+function loadSavedBoFriendship() {
   try {
-    const raw = window.localStorage?.getItem(BO_FRIENDSHIP_STORAGE_KEY);
-    const n = raw ? Number(raw) : 0;
-    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+    const saved = JSON.parse(window.localStorage.getItem(BO_FRIENDSHIP_STORAGE_KEY) ?? '0');
+    const points = typeof saved === 'number' ? saved : saved?.points;
+    const rewardedIds: string[] = Array.isArray(saved?.rewardedIds)
+      ? saved.rewardedIds.filter((id: unknown) => typeof id === 'string') : [];
+    return { points: Number.isFinite(points) ? Math.max(0, Math.floor(points)) : 0, rewardedIds };
   } catch {
-    return 0;
+    return { points: 0, rewardedIds: [] };
   }
 }
 
-function saveBoFriendship(points: number) {
+function saveBoFriendship(points: number, rewardedIds: string[]) {
   try {
-    window.localStorage?.setItem(BO_FRIENDSHIP_STORAGE_KEY, String(Math.max(0, Math.floor(points))));
+    window.localStorage.setItem(BO_FRIENDSHIP_STORAGE_KEY, JSON.stringify({ points, rewardedIds }));
   } catch {
-    // Ignore storage failures in restricted contexts
+    // Storage may be unavailable.
   }
 }
 
@@ -189,7 +191,7 @@ export default function App() {
     loadSavedPlayerAppearance(),
   );
   const [boEnabled, setBoEnabled] = useState<boolean>(() => loadSavedBoEnabled());
-  const [boFriendship, setBoFriendship] = useState<number>(() => loadSavedBoFriendship());
+  const [boFriendship, setBoFriendship] = useState<number>(() => loadSavedBoFriendship().points);
 
   useEffect(() => {
     const container = canvasMountRef.current;
@@ -233,16 +235,17 @@ export default function App() {
           document.body.dataset.locator = visible ? 'on' : 'off';
           saveLocatorVisible(visible);
         },
-        onBoFriendshipChange: (points) => {
+        onBoFriendshipChange: (points, rewardedIds) => {
           setBoFriendship(points);
-          saveBoFriendship(points);
+          saveBoFriendship(points, rewardedIds);
         },
       },
       initialTuning,
       initialAppearance,
       initialLocatorVisible,
       initialBoEnabled,
-      initialBoFriendship,
+      initialBoFriendship.points,
+      initialBoFriendship.rewardedIds,
     );
     engineRef.current = engine;
     const initialMap = engine.getBakedMap();

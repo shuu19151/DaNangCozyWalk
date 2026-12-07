@@ -168,6 +168,21 @@ function createActor(
   };
 }
 
+interface PlayerUpdateParams {
+  dt: number;
+  elapsed: number;
+  inputX: number;
+  inputY: number;
+  cameraYaw: number;
+  colliders: ColliderAABB[];
+  bounds: RegionBounds;
+  onFootstep?: (onSand: boolean) => void;
+  isTalking?: boolean;
+  cameraPos?: THREE.Vector3;
+  onWaterEvent?: (event: 'enter' | 'exit' | 'wade_step' | 'swim_stroke', waterY: number) => void;
+  runHeld?: boolean;
+}
+
 export class PlayerEntity {
   public readonly actor: CharacterActor;
   public readonly silhouetteMesh: THREE.Mesh;
@@ -292,31 +307,22 @@ export class PlayerEntity {
     this.locatorMesh.scale.setScalar(scale);
   }
 
-  public update(
-    dt: number,
-    elapsed: number,
-    inputX: number,
-    inputY: number,
-    cameraYaw: number,
-    colliders: ColliderAABB[],
-    bounds: RegionBounds,
-    onFootstep?: (onSand: boolean) => void,
-    isTalking = false,
-    cameraPos?: THREE.Vector3,
-    onWaterEvent?: (event: 'enter' | 'exit' | 'wade_step' | 'swim_stroke', waterY: number) => void,
-  ) {
+  public update({
+    dt, elapsed, inputX, inputY, cameraYaw, colliders, bounds, onFootstep,
+    isTalking = false, cameraPos, onWaterEvent, runHeld = false,
+  }: PlayerUpdateParams) {
     const prevState = this.movementState;
     const curDepth = waterDepthAt(this.actor.x, this.actor.z, bounds);
     const moveDir = cameraRelativeMove(inputX, inputY, cameraYaw);
     const hasInput = Math.hypot(inputX, inputY) > 0.05;
-    const stateSpeed = computeWaterMoveSpeed(this.maxSpeed, prevState, curDepth);
+    const stateSpeed = computeWaterMoveSpeed(this.maxSpeed, prevState, curDepth, runHeld);
     const targetVx = moveDir.x * stateSpeed;
     const targetVz = moveDir.z * stateSpeed;
 
     // Smooth acceleration & deceleration (stronger inertia/drag in water)
     const accelLambda = computeWaterAccelLambda(prevState, hasInput);
-    this.actor.vx = damp(this.actor.vx, targetVx, accelLambda, dt);
-    this.actor.vz = damp(this.actor.vz, targetVz, accelLambda, dt);
+    this.actor.vx = isTalking ? 0 : damp(this.actor.vx, targetVx, accelLambda, dt);
+    this.actor.vz = isTalking ? 0 : damp(this.actor.vz, targetVz, accelLambda, dt);
 
     const speed = Math.hypot(this.actor.vx, this.actor.vz);
     if (speed > 0.05) {
