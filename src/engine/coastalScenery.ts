@@ -1,3 +1,4 @@
+import { buildCoastalCrosswalks } from './street/crosswalk';
 import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
 import { getVergeTexture } from './streetscape';
 import type { ColliderAABB } from '../types/game';
@@ -194,22 +195,6 @@ function getCoastalRoadMarkingTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 29, 32, 1);
 
   const tex = makeCrispTexture(canvas, 28, 1);
-  sceneryTexCache.set(key, tex);
-  return tex;
-}
-
-function getCrosswalkTexture(): THREE.CanvasTexture {
-  const key = 'coastal-crosswalk';
-  const existing = sceneryTexCache.get(key);
-  if (existing) return existing;
-
-  const { canvas, ctx } = createPixelCanvas(16, 32);
-  ctx.clearRect(0, 0, 16, 32);
-  ctx.fillStyle = '#eef2f7';
-  for (let y = 2; y < 30; y += 5) {
-    ctx.fillRect(2, y, 12, 3);
-  }
-  const tex = makeCrispTexture(canvas, 1, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -587,27 +572,14 @@ export function buildCoastalSceneryRig(
   }
 
   // Crosswalks outside the T-junction (junction crosswalks are drawn by buildCityBoulevard)
-  const crosswalkXs = [-44, 48];
-  const cwMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: getCrosswalkTexture(),
-      transparent: true,
-      opacity: 0.85,
-      depthWrite: false,
-    }),
-  );
-  const cwGeo = trackGeo(new THREE.PlaneGeometry(3.2, 5.6));
-  cwGeo.rotateX(-Math.PI / 2);
-  for (const cx of crosswalkXs) {
-    const czBase = getBayCurveOffsetZ(cx);
-    const rot = -Math.atan(getBayCurveSlope(cx));
-    for (const laneMid of [-21.4, -29.4]) {
-      const cw = new THREE.Mesh(cwGeo, cwMat);
-      cw.position.set(cx, 0.295, czBase + laneMid);
-      cw.rotation.y = rot;
-      group.add(cw);
-    }
-  }
+  const crossings = [-44, 48].flatMap((x) => {
+    const curveZ = getBayCurveOffsetZ(x);
+    const yaw = -Math.atan(getBayCurveSlope(x));
+    return [-21.4, -29.4].map((laneMid) => ({
+      x, z: curveZ + laneMid, y: 0.295, width: 3.2, length: 5.6, yaw,
+    }));
+  });
+  buildCoastalCrosswalks(group, crossings, trackGeo, trackMat);
 
   // Long double row of coconut palms along the green median
   const medTrunkParts: THREE.BufferGeometry[] = [];

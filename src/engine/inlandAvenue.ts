@@ -1,3 +1,4 @@
+import { buildCrosswalkMarks, type CrosswalkMark } from './street/crosswalk';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
@@ -99,17 +100,23 @@ export function buildInlandAvenue(
     }
   }
 
+  const crossingMarks: CrosswalkMark[] = [];
   const signalMounts: Parameters<typeof buildTrafficSignals>[1] = [];
   for (const [frame, center] of [[avenueFrameAt, j], [streetFrame, 0]] as const) {
     const avenue = frame === avenueFrameAt;
     for (const side of [-1, 1]) {
       const d = center + crossing * side;
       for (let offset = -half + 0.55; offset < half - 0.4; offset += 0.92) {
-        ribbon(frame, d - 0.9, d + 0.9, offset, 0.47, 0.354, white);
+        const { x, z, heading } = frame(d, offset);
+        crossingMarks.push({ x, z, y: 0.354, width: 0.47, length: 1.8, yaw: -heading });
       }
       const line = center + stop * side;
       const inbound = -side;
-      ribbon(frame, line - 0.14, line + 0.14, inbound * (half + 1.9) / 2, half - 1.9, 0.354, white);
+      const stopLine = frame(line, inbound * (half + 1.9) / 2);
+      crossingMarks.push({
+        x: stopLine.x, z: stopLine.z, y: 0.354, width: half - 1.9,
+        length: 0.28, yaw: -stopLine.heading,
+      });
       const mount = frame(d + side * 1.35, inbound * (half + 2.0));
       signalMounts.push({
         x: mount.x, z: mount.z,
@@ -144,5 +151,6 @@ export function buildInlandAvenue(
     geometries.forEach((geometry) => geometry.dispose());
   }
 
+  buildCrosswalkMarks(group, crossingMarks, white, trackGeo);
   return buildTrafficSignals(group, signalMounts, trackGeo, trackMat);
 }

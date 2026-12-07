@@ -1,3 +1,4 @@
+import { buildCrosswalkMarks, crosswalkStripes, type CrosswalkMark } from './street/crosswalk';
 import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -242,6 +243,7 @@ export function buildCityBoulevard(
   group.add(blvdGroup);
 
   // Materials
+  const crossingMarks: CrosswalkMark[] = [];
   const markingWhite = trackMat(new THREE.MeshBasicMaterial({ color: '#e6e0ce' }));
   const markingYellow = trackMat(new THREE.MeshBasicMaterial({ color: '#ebc34d' }));
   const curbMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ccc4b4', roughness: 0.82 }));
@@ -385,18 +387,11 @@ export function buildCityBoulevard(
       }
     }
 
-    // Slip-lane mini zebra crosswalk connecting sidewalk to triangular refuge island
-    for (let k = -2; k <= 2; k++) {
-      strip(
-        side * (halfW + 5.4 + k * 0.28),
-        coastalEdgeZ - 4.8 + k * 0.28,
-        0.26,
-        1.45,
-        0.348,
-        markingWhite,
-        side * (Math.PI / 4),
-      );
-    }
+    // Slip-lane mini zebra crosswalk connecting sidewalk to triangular refuge island.
+    crossingMarks.push(...crosswalkStripes({
+      x: side * (halfW + 5.4), z: coastalEdgeZ - 4.8, y: 0.348,
+      width: 0.26, length: 1.45, yaw: side * Math.PI / 4,
+    }, 5, side * 0.28, 0.28));
   }
 
   // Second signalized intersection cross street (z = -108)
@@ -510,37 +505,42 @@ export function buildCityBoulevard(
   dashInst.instanceMatrix.needsUpdate = true;
   blvdGroup.add(dashInst);
 
+  const mark = (x: number, z: number, width: number, length: number, y: number) =>
+    crossingMarks.push({ x, z, width, length, y });
+
   // Stop lines & wide zebra crossings on EVERY arm of the T-junction and second intersection
   // 1) T-junction inland arm (z = -35.8) + seaward stop line (z = -38.8)
   for (let x = -halfW + 0.65; x <= halfW - 0.65; x += 0.96) {
-    strip(x, AVENUE_INLAND_CROSSING_Z, 0.48, 2.6, 0.352, markingWhite);
+    mark(x, AVENUE_INLAND_CROSSING_Z, 0.48, 2.6, 0.352);
   }
-  strip(-7.6, -38.8, 10.6, 0.42, 0.353, markingWhite);
+  mark(-7.6, -38.8, 10.6, 0.42, 0.353);
 
   // 2) T-junction coastal arms (x = -22.5 and x = +22.5) + stop lines
   for (const cwX of [AVENUE_COAST_CROSSING_X, 22.5]) {
     for (let z = -31.8; z <= -19.0; z += 0.92) {
       if (cwX > 0 && z > -26.4 && z < -24.4) continue;
-      strip(cwX, z, 2.4, 0.44, 0.318, markingWhite);
+      mark(cwX, z, 2.4, 0.44, 0.318);
     }
     const stopX = cwX < 0 ? cwX - 2.3 : cwX + 2.3;
-    strip(stopX, cwX < 0 ? -21.4 : -29.4, 0.38, 5.4, 0.319, markingWhite);
+    mark(stopX, cwX < 0 ? -21.4 : -29.4, 0.38, 5.4, 0.319);
   }
 
   // 3) Second signalized intersection crosswalks (all 4 arms at z = -108)
   for (const cz of [secondJunctionZ + 8.0, secondJunctionZ - 8.0]) {
     for (let x = -halfW + 0.7; x <= halfW - 0.7; x += 1.05) {
       if (Math.abs(x) < 1.5) continue;
-      strip(x, cz, 0.5, 2.2, 0.352, markingWhite);
+      mark(x, cz, 0.5, 2.2, 0.352);
     }
   }
-  strip(-7.6, secondJunctionZ - 10.5, 10.6, 0.36, 0.353, markingWhite);
-  strip(7.6, secondJunctionZ + 10.5, 10.6, 0.36, 0.353, markingWhite);
+  mark(-7.6, secondJunctionZ - 10.5, 10.6, 0.36, 0.353);
+  mark(7.6, secondJunctionZ + 10.5, 10.6, 0.36, 0.353);
   for (const cx of [-halfW - 2.2, halfW + 2.2]) {
     for (let z = secondJunctionZ - 5.4; z <= secondJunctionZ + 5.4; z += 1.05) {
-      strip(cx, z, 2.1, 0.48, 0.352, markingWhite);
+      mark(cx, z, 2.1, 0.48, 0.352);
     }
   }
+
+  buildCrosswalkMarks(blvdGroup, crossingMarks, markingWhite, trackGeo);
 
   // Curved dashed white & yellow turning guide arcs across the middle of the T-junction
   function drawGuideArc(
