@@ -12,6 +12,7 @@ import { buildBeachActivities } from './beachActivities';
 import { buildEastSeaPark } from './eastSeaPark';
 import { generateCoastalLayout, getCoastalLayoutColliders } from './coastalTown';
 import { buildCompositeBuilding } from './buildings/compositeBuilding';
+import { BUILDINGS_ENABLED } from './buildings/toggle';
 import {
   applyCameraOcclusionFade,
   type OcclusionUniforms,
@@ -136,6 +137,7 @@ export function buildRegionWorld(
   root.add(seaAndSky.group);
 
   const layout = generateCoastalLayout(getBayCurveOffsetZ, getBayCurveSlope, region.bounds);
+  if (!BUILDINGS_ENABLED) layout.buildings = [];
   const coastalScenery = buildCoastalSceneryRig(region.bounds, textures, layout, occlusionUniforms);
   root.add(coastalScenery.group);
   colliders.push(...coastalScenery.colliders);
@@ -264,7 +266,7 @@ export function buildRegionWorld(
   const aoBlobs: Array<{ x: number; y: number; z: number; sx: number; sz: number }> = [];
 
   // 6. Composite Buildings along the Promenade
-  for (const b of region.buildings) {
+  for (const b of BUILDINGS_ENABLED ? region.buildings : []) {
     const gy = groundHeightAt(b.x, b.z, region.bounds);
     const bGroup = buildCompositeBuilding(b, textures, windowGlowMaterial, occlusionUniforms, gy);
     root.add(bGroup);

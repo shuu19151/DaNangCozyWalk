@@ -24,6 +24,7 @@ import { registerEastSeaParkFootprints } from './eastSeaPark';
 import { buildTubeHouseRig, planAvenueTubeHouses } from './buildings/tubeHouse';
 import type { OcclusionUniforms } from './shaders';
 import { buildFarHorizonRig } from './farHorizon';
+import { BUILDINGS_ENABLED } from './buildings/toggle';
 import {
   VehicleAssetLibrary,
   type VehicleInstance,
@@ -636,7 +637,7 @@ export function buildCoastalSceneryRig(
   );
 
   // Mid-ground tube-houses fill the avenue lots the near field left free; far houses then avoid them too.
-  const tubeHouses = buildTubeHouseRig(planAvenueTubeHouses(), occlusionUniforms, trackGeo, trackMat);
+  const tubeHouses = buildTubeHouseRig(BUILDINGS_ENABLED ? planAvenueTubeHouses() : [], occlusionUniforms, trackGeo, trackMat);
   group.add(tubeHouses.group);
   distantSkyline = buildDistantSkylineRig(getBayCurveOffsetZ);
   group.add(distantSkyline.group);

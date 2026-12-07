@@ -5,11 +5,13 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import type { ColliderAABB, RegionBounds } from '../types/game';
 import { hash2 } from './math';
+import { BUILDINGS_ENABLED } from './buildings/toggle';
 import { roadSignTexture } from './street/signs';
 import type { ProceduralTextureSet } from './textures';
 
 /** Avenue towers and coastal hotels of the park; shared by the builder and the early footprint registration. */
 export function eastSeaParkTowers(curveOffset: (x: number) => number) {
+  if (!BUILDINGS_ENABLED) return [];
   const hotelTowers = EAST_SEA_PARK.coastalHotels.map((hotel) => ({
     ...hotel,
     z: curveOffset(hotel.x) - hotel.setback,

@@ -1,5 +1,6 @@
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { footprintOf, placement } from './buildings/placement';
+import { BUILDINGS_ENABLED } from './buildings/toggle';
 import { FAR_FLOOR_HEIGHT } from './buildings/scale';
 import { applyTubeHouseShader, getTubeHouseAtlas } from './farHorizon';
 import * as THREE from 'three';
@@ -330,7 +331,7 @@ export function buildDistantSkylineRig(
   const skyTimeUniform = { value: 0.0 };
   const skyLowQUniform = { value: 0.0 };
 
-  const specs = getDistantSkylineSpecs(curveOffsetFn);
+  const specs = BUILDINGS_ENABLED ? getDistantSkylineSpecs(curveOffsetFn) : [];
   // Sort so lowQualityKeep towers come first -> we can adjust inst.count dynamically on Low quality!
   specs.sort((a, b) => Number(b.lowQualityKeep) - Number(a.lowQualityKeep));
   const lowTowerCount = specs.filter((s) => s.lowQualityKeep).length;
@@ -522,10 +523,11 @@ export function buildDistantSkylineRig(
   cJib.dispose();
   cCounter.dispose();
   const craneMeshes: THREE.Mesh[] = [];
-  for (const [cx, cy, cz, rot] of [
+  const cranes = BUILDINGS_ENABLED ? [
     [-21.0, 11.22, -83.0, 0.5],
     [46.0, 12.62, curveOffsetFn(46) - 80.0, -0.65],
-  ]) {
+  ] : [];
+  for (const [cx, cy, cz, rot] of cranes) {
     const cm = new THREE.Mesh(craneGeo, craneMat);
     cm.position.set(cx, cy, cz);
     cm.rotation.y = rot;
