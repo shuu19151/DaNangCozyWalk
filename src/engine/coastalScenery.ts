@@ -1,3 +1,4 @@
+import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
 import { getVergeTexture } from './streetscape';
 import type { ColliderAABB } from '../types/game';
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
@@ -265,23 +266,6 @@ function getStrawUmbrellaTexture(): THREE.CanvasTexture {
     }
   }
   const tex = makeCrispTexture(canvas, 2, 1);
-  sceneryTexCache.set(key, tex);
-  return tex;
-}
-
-function getLightPoolTexture(): THREE.CanvasTexture {
-  const key = 'road-light-pool';
-  const existing = sceneryTexCache.get(key);
-  if (existing) return existing;
-
-  const { canvas, ctx } = createPixelCanvas(32, 32);
-  const g = ctx.createRadialGradient(16, 16, 2, 16, 16, 15);
-  g.addColorStop(0, 'rgba(255, 205, 112, 0.72)');
-  g.addColorStop(0.5, 'rgba(255, 178, 74, 0.30)');
-  g.addColorStop(1, 'rgba(255, 165, 60, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 32, 32);
-  const tex = makeCrispTexture(canvas, 1, 1);
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -680,20 +664,6 @@ export function buildCoastalSceneryRig(
   group.add(medTrunks, medCanopies);
 
   // Coastal road street lamps + warm asphalt light pools at night
-  const rLampPostGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.08, 3.2, 6));
-  rLampPostGeo.translate(0, 1.6, 0);
-  const rLampPostMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#2b3642', roughness: 0.5, metalness: 0.55 }),
-  );
-  const rLampBulbGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.16, 0.24));
-  rLampBulbGeo.translate(0, 3.25, 0);
-  const rLampBulbMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: '#fff4d2',
-      emissive: new THREE.Color('#ffbd59'),
-      emissiveIntensity: 0.6,
-    }),
-  );
   const rLampCoords: Array<[number, number]> = [];
   for (let lx = -58; lx <= 82; lx += 11) {
     const cz = getBayCurveOffsetZ(lx);
@@ -703,39 +673,17 @@ export function buildCoastalSceneryRig(
       rLampCoords.push([inlandX, getBayCurveOffsetZ(inlandX) - 32.9]);
     }
   }
-  const rLampPosts = new THREE.InstancedMesh(rLampPostGeo, rLampPostMat, rLampCoords.length);
-  const rLampBulbs = new THREE.InstancedMesh(rLampBulbGeo, rLampBulbMat, rLampCoords.length);
-  const lightPoolGeo = trackGeo(new THREE.PlaneGeometry(4.2, 4.2));
-  lightPoolGeo.rotateX(-Math.PI / 2);
-  const lightPoolMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: getLightPoolTexture(),
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  const lightPools = new THREE.InstancedMesh(lightPoolGeo, lightPoolMat, rLampCoords.length);
-  rLampCoords.forEach(([lx, lz], idx) => {
-    dummy.position.set(lx, 0.31, lz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    rLampPosts.setMatrixAt(idx, dummy.matrix);
-    rLampBulbs.setMatrixAt(idx, dummy.matrix);
-
-    const avenueLamp = Math.abs(lx) === 9.7 && lz < -38;
-    const poolX = avenueLamp ? lx * 0.74 : lx;
-    const poolZ = avenueLamp ? lz : lz < -25 ? lz + 2.1 : lz - 2.1;
-    dummy.position.set(poolX, avenueLamp ? 0.344 : 0.296, poolZ);
-    dummy.updateMatrix();
-    lightPools.setMatrixAt(idx, dummy.matrix);
-  });
-  rLampPosts.instanceMatrix.needsUpdate = true;
-  rLampBulbs.instanceMatrix.needsUpdate = true;
-  lightPools.instanceMatrix.needsUpdate = true;
-  group.add(rLampPosts, rLampBulbs, lightPools);
+  const coastalLamps = buildStreetLamps(group, rLampCoords.map(([x, z]): StreetLampMount => {
+    const avenueLamp = Math.abs(x) === 9.7 && z < -38;
+    return {
+      x, z, ground: 0.31, kind: 'coastal',
+      pool: {
+        x: avenueLamp ? x * 0.74 : x,
+        y: avenueLamp ? 0.344 : 0.296,
+        z: avenueLamp ? z : z < -25 ? z + 2.1 : z - 2.1,
+      },
+    };
+  }), trackGeo, trackMat);
 
   // Bus stop shelters along sidewalk, facing the coastal road (toward -Z).
   const shelterKit = createBusShelterKit(trackGeo, trackMat);
@@ -867,9 +815,8 @@ export function buildCoastalSceneryRig(
 
       // Road lamps & asphalt light pools at dusk/night
       const lampGlow = Math.max(0, (nightFactor - 0.1) / 0.9 + goldenFactor * 0.35 + duskFactor * 0.35);
-      rLampBulbMat.emissiveIntensity = 0.5 + lampGlow * 2.8;
+      coastalLamps.update(0.5 + lampGlow * 2.8, Math.min(0.31, lampGlow * 0.30));
       for (const m of shelterKit.litMats) m.emissiveIntensity = 0.06 + lampGlow * 0.58;
-      lightPoolMat.opacity = Math.min(0.31, lampGlow * 0.30);
 
       // Update grand inland boulevard traffic signals, pooled vehicles, pedestrians & night lighting
       const signalState = boulevard.update(dt, elapsed, quality, sample, horizonColor);

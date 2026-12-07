@@ -1,3 +1,4 @@
+import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
@@ -151,22 +152,6 @@ function makeFacadeTextures(
   nightTex.generateMipmaps = false;
 
   return { dayTex, nightTex };
-}
-
-function makeLightPoolTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
-  const ctx = c.getContext('2d')!;
-  const grad = ctx.createRadialGradient(32, 32, 2, 32, 32, 31);
-  grad.addColorStop(0, 'rgba(255, 212, 134, 0.85)');
-  grad.addColorStop(0.45, 'rgba(255, 184, 92, 0.35)');
-  grad.addColorStop(1, 'rgba(255, 168, 70, 0.0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 64);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
 }
 
 function makeHorizonGlowTexture(): THREE.CanvasTexture {
@@ -727,98 +712,19 @@ export function buildCityBoulevard(
     if (Math.abs(z - secondJunctionZ) < 16) continue;
     medianLampZs.push(z);
   }
-  const outerLampCoords: Array<[number, number, number]> = []; // [x, z, armDirX]
+  const outerLampCoords: Array<[number, number, -1 | 1]> = []; // [x, z, armDirX]
   for (const side of [-1, 1]) {
     for (let z = -43; z > secondJunctionZ; z -= 24) {
       if (Math.abs(z - secondJunctionZ) < 11) continue;
-      outerLampCoords.push([side * (halfW + sidewalkW - 0.35), z, -side]);
+      outerLampCoords.push([side * (halfW + sidewalkW - 0.35), z, side === 1 ? -1 : 1]);
     }
   }
 
-  const totalPosts = medianLampZs.length + outerLampCoords.length;
-  const totalBulbs = medianLampZs.length * 2 + outerLampCoords.length;
-
-  const lampPostGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.12, 5.2, 6));
-  lampPostGeo.translate(0, 2.6, 0);
-  const lampArmGeo = trackGeo(new THREE.BoxGeometry(1.5, 0.09, 0.09));
-  const lampBulbGeo = trackGeo(new THREE.BoxGeometry(0.45, 0.14, 0.24));
-  const lampBulbMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: '#fff4d4',
-      emissive: new THREE.Color('#ffbe5e'),
-      emissiveIntensity: 0.4,
-      toneMapped: false,
-    }),
-  );
-  const poolTex = trackTex(makeLightPoolTexture());
-  const poolMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: poolTex,
-      transparent: true,
-      opacity: 0,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    }),
-  );
-
-  const postInst = new THREE.InstancedMesh(lampPostGeo, steelMat, totalPosts);
-  const armInst = new THREE.InstancedMesh(lampArmGeo, steelMat, totalBulbs);
-  const bulbInst = new THREE.InstancedMesh(lampBulbGeo, lampBulbMat, totalBulbs);
-  const poolInst = new THREE.InstancedMesh(groundUnit, poolMat, totalBulbs);
-
-  let pIdx = 0;
-  let bIdx = 0;
-  for (const lz of medianLampZs) {
-    dummy.position.set(0, 0.44, lz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1.05, 1);
-    dummy.updateMatrix();
-    postInst.setMatrixAt(pIdx++, dummy.matrix);
-
-    for (const dir of [-1, 1]) {
-      dummy.position.set(dir * 0.78, 5.6, lz);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      armInst.setMatrixAt(bIdx, dummy.matrix);
-
-      dummy.position.set(dir * 1.45, 5.52, lz);
-      dummy.updateMatrix();
-      bulbInst.setMatrixAt(bIdx, dummy.matrix);
-
-      dummy.position.set(dir * 3.8, 0.344, lz);
-      dummy.scale.set(6.4, 1, 6.4);
-      dummy.updateMatrix();
-      poolInst.setMatrixAt(bIdx, dummy.matrix);
-      bIdx++;
-    }
-  }
-  for (const [lx, lz, armDir] of outerLampCoords) {
-    dummy.position.set(lx, 0.38, lz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(0.85, 0.88, 0.85);
-    dummy.updateMatrix();
-    postInst.setMatrixAt(pIdx++, dummy.matrix);
-
-    dummy.position.set(lx + armDir * 0.72, 4.75, lz);
-    dummy.scale.set(0.95, 1, 1);
-    dummy.updateMatrix();
-    armInst.setMatrixAt(bIdx, dummy.matrix);
-
-    dummy.position.set(lx + armDir * 1.32, 4.68, lz);
-    dummy.updateMatrix();
-    bulbInst.setMatrixAt(bIdx, dummy.matrix);
-
-    dummy.position.set(lx + armDir * 3.2, 0.344, lz);
-    dummy.scale.set(5.5, 1, 5.5);
-    dummy.updateMatrix();
-    poolInst.setMatrixAt(bIdx, dummy.matrix);
-    bIdx++;
-  }
-  postInst.instanceMatrix.needsUpdate = true;
-  armInst.instanceMatrix.needsUpdate = true;
-  bulbInst.instanceMatrix.needsUpdate = true;
-  poolInst.instanceMatrix.needsUpdate = true;
-  blvdGroup.add(postInst, armInst, bulbInst, poolInst);
+  const lampMounts: StreetLampMount[] = [
+    ...medianLampZs.map((z): StreetLampMount => ({ x: 0, z, ground: 0.44, kind: 'median' })),
+    ...outerLampCoords.map(([x, z, armDirection]): StreetLampMount =>
+      ({ x, z, ground: 0.38, kind: 'sidewalk', armDirection })),
+  ];
 
   const updateInlandSignals = buildInlandAvenue(blvdGroup, {
     asphalt, sidewalk: sidewalkTileMat, curb: curbMat, grass, white: markingWhite, yellow: markingYellow,
@@ -847,25 +753,15 @@ export function buildCityBoulevard(
   });
   blvdGroup.add(inlandTrunks, inlandLeaves);
 
-  const inlandLampFrames = [];
   for (let d = AVENUE_START_Z - secondJunctionZ + 21;
     d < AVENUE_JUNCTION_DISTANCE - NGO_QUYEN_CROSSWALK_DISTANCE - 4; d += 16) {
-    inlandLampFrames.push(avenueFrameAt(d, halfW + sidewalkW - 0.4));
-    inlandLampFrames.push(avenueFrameAt(d + 3, -halfW - sidewalkW + 0.4));
+    const right = avenueFrameAt(d, halfW + sidewalkW - 0.4);
+    const left = avenueFrameAt(d + 3, -halfW - sidewalkW + 0.4);
+    for (const { x, z, heading } of [right, left]) {
+      lampMounts.push({ x, z, ground: 0.38, yaw: -heading, kind: 'inland' });
+    }
   }
-  const inlandPosts = new THREE.InstancedMesh(lampPostGeo, steelMat, inlandLampFrames.length);
-  const inlandBulbs = new THREE.InstancedMesh(lampBulbGeo, lampBulbMat, inlandLampFrames.length);
-  inlandLampFrames.forEach(({ x, z, heading }, i) => {
-    dummy.rotation.set(0, -heading, 0);
-    dummy.scale.setScalar(0.88);
-    dummy.position.set(x, 0.38, z);
-    dummy.updateMatrix();
-    inlandPosts.setMatrixAt(i, dummy.matrix);
-    dummy.position.y += 4.56;
-    dummy.updateMatrix();
-    inlandBulbs.setMatrixAt(i, dummy.matrix);
-  });
-  blvdGroup.add(inlandPosts, inlandBulbs);
+  const streetLamps = buildStreetLamps(blvdGroup, lampMounts, trackGeo, trackMat, steelMat);
 
   // ============================================================================
   // 4. MAST-ARM TRAFFIC SIGNALS, POLICE BOOTH, BUS SHELTERS & VIETNAMESE SIGNS
@@ -1188,9 +1084,7 @@ export function buildCityBoulevard(
       // Soft wet-looking sheen on asphalt at night & warm lamp light pools
       const lampGlow = Math.max(0, (nightFactor - 0.08) / 0.92 + goldenFactor * 0.35);
       asphalt.roughness = 0.88 - nightFactor * 0.12;
-      lampBulbMat.emissiveIntensity = 0.25 + lampGlow * 2.4;
-      poolMat.opacity = Math.min(0.28, lampGlow * 0.29);
-      poolInst.visible = lampGlow > 0.06;
+      streetLamps.update(0.25 + lampGlow * 2.4, Math.min(0.28, lampGlow * 0.29), lampGlow > 0.06);
 
       // Calm lit windows (28-32% baked into nightTex) & backlit Vietnamese street signs
       const winGlow = Math.max(0, (nightFactor - 0.14) / 0.86) * 0.95 + goldenFactor * 0.18;

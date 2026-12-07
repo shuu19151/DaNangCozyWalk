@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
 import { roadSignTexture } from './street/signs';
 
 type TrackGeo = <T extends THREE.BufferGeometry>(geometry: T) => T;
@@ -21,7 +22,7 @@ export function buildAvenueStreetscape(
   const soil = material('#4d4336');
   const leaf = material('#435734');
   const petals = material('#d9a460');
-  const lamp = trackMat(new THREE.MeshStandardMaterial({ color: '#ffe2ac', emissive: '#ffbd70' }));
+  const lampMounts: StreetLampMount[] = [];
   function box(mat: THREE.Material, ...part: Box) {
     const batch = batches.get(mat) ?? [];
     batch.push(part);
@@ -52,8 +53,7 @@ export function buildAvenueStreetscape(
         box(leaf, x + side * 1.0, 0.78, z + dz, 0.34, 0.18, 0.32);
         box(petals, x + side * 1.0, 0.89, z + dz, 0.13, 0.09, 0.15);
       }
-      box(metal, edgeX + side * 0.48, 0.42, z + 2.3, 0.15, 0.37, 0.15);
-      box(lamp, edgeX + side * 0.48, 0.62, z + 2.3, 0.19, 0.1, 0.19);
+      lampMounts.push({ x: edgeX + side * 0.48, z: z + 2.3, ground: 0.42, kind: 'bollard' });
     }
   }
 
@@ -97,7 +97,8 @@ export function buildAvenueStreetscape(
     group.add(mesh);
   }
 
-  return (night: number) => { lamp.emissiveIntensity = night * 0.85; };
+  const lamps = buildStreetLamps(group, lampMounts, trackGeo, trackMat, metal);
+  return (night: number) => lamps.update(night * 0.85);
 }
 
 let vergeTexture: THREE.CanvasTexture | undefined;
