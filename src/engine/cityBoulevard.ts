@@ -20,6 +20,7 @@ import { buildTrafficSignals, type SignalState } from './street/trafficSignals';
 import { buildAvenueStreetscape } from './streetscape';
 import { avenueSigns, roadSignTexture } from './street/signs';
 import { createBusShelterKit } from './street/busShelter';
+import { buildGasStation } from './buildings/gasStation';
 import { avenueFrameAt, hash2, type DayCycleSample } from './math';
 
 type TrackGeometry = <T extends THREE.BufferGeometry>(geometry: T) => T;
@@ -1041,40 +1042,15 @@ export function buildCityBoulevard(
     blvdGroup.add(p);
   }
 
-  // 2) Petrolimex-style Gas Station (z = -63.5)
+  // 2) Gas station (z = -63.5), canopy facing the avenue (local +Z -> world -X)
   const gsX = 27.5;
   const gsZ = -63.5;
   strip(25.2, gsZ, 17.5, 14.0, 0.35, setbackConcreteMat);
-  const gasBlue = trackMat(new THREE.MeshStandardMaterial({ color: '#11589c', roughness: 0.45 }));
-  const gasOrange = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: '#f27c24',
-      emissive: new THREE.Color('#ff8e33'),
-      emissiveIntensity: 0.25,
-      roughness: 0.4,
-    }),
-  );
   registerBuilding({ id: 'blvd-gas-station', layer: 'frontage', x: gsX, z: gsZ, w: 11.7, d: 10.7 });
-  // Canopy roof & lit orange fascia
-  addBox(11.5, 0.85, 10.5, gsX, 4.9, gsZ, gasBlue, true);
-  addBox(11.7, 0.28, 10.7, gsX, 5.2, gsZ, gasOrange);
-  for (const [cx, cz] of [
-    [-3.6, -3.2],
-    [3.6, -3.2],
-    [-3.6, 3.2],
-    [3.6, 3.2],
-  ]) {
-    addBox(0.45, 4.6, 0.45, gsX + cx, 2.6, gsZ + cz, boothWhite);
-  }
-  // Fuel pump islands
-  for (const pz of [-2.0, 2.0]) {
-    addBox(2.2, 0.2, 0.9, gsX, 0.45, gsZ + pz, curbMat);
-    addBox(0.55, 1.35, 0.48, gsX - 0.5, 1.15, gsZ + pz, gasOrange);
-    addBox(0.55, 1.35, 0.48, gsX + 0.5, 1.15, gsZ + pz, gasBlue);
-  }
-  // Glowing price totem near the sidewalk setback
-  addBox(0.6, 5.6, 1.3, 19.2, 3.15, gsZ - 5.2, gasBlue);
-  addBox(0.65, 1.6, 1.15, 19.2, 4.6, gsZ - 5.2, gasOrange);
+  const gasStation = buildGasStation({ x: gsX, z: gsZ, y: 0.35, yaw: -Math.PI / 2 }, trackGeo, trackMat, trackTex);
+  blvdGroup.add(gasStation.group);
+  colliders.push(...gasStation.colliders);
+  signLitMats.push(...gasStation.litMats);
 
   // 3) Vacant sandy lot with corrugated blue-and-white construction fence (z = -79)
   strip(27.5, -79.5, 18.5, 13.5, 0.34, sandLotMat);
