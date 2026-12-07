@@ -204,16 +204,55 @@ function getSidewalkTexture(): THREE.CanvasTexture {
   const existing = sceneryTexCache.get(key);
   if (existing) return existing;
 
-  const { canvas, ctx } = createPixelCanvas(16, 16);
-  ctx.fillStyle = '#999286';
-  ctx.fillRect(0, 0, 16, 16);
-  for (let r = 0; r < 2; r++) {
-    for (let c = 0; c < 2; c++) {
-      ctx.fillStyle = (r + c) % 2 === 0 ? '#c4baa8' : '#b8ae9c';
-      ctx.fillRect(c * 8 + 1, r * 8 + 1, 6, 6);
+  // Larger, low-contrast limestone paver pattern with mipmaps to eliminate distant moiré.
+  const { canvas, ctx } = createPixelCanvas(64, 64);
+  ctx.fillStyle = '#b6b0a5';
+  ctx.fillRect(0, 0, 64, 64);
+
+  const tones = ['#cbc5ba', '#c6c0b5', '#cfc9be', '#c3bdb2'];
+  const rows = 2;
+  const cols = 2;
+  const cellW = 64 / cols;
+  const cellH = 64 / rows;
+
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 1 ? cellW * 0.5 : 0;
+    for (let c = -1; c <= cols; c++) {
+      const px = c * cellW + offset;
+      const py = r * cellH;
+      const tone = tones[(r * 3 + c + 4) % tones.length];
+      ctx.fillStyle = tone;
+      ctx.fillRect(px + 1, py + 1, cellW - 2, cellH - 2);
+      // Very subtle bevel highlight along top edge
+      ctx.fillStyle = 'rgba(255, 252, 246, 0.14)';
+      ctx.fillRect(px + 1, py + 1, cellW - 2, 1);
+      // Very subtle lower edge shade
+      ctx.fillStyle = 'rgba(72, 66, 58, 0.08)';
+      ctx.fillRect(px + 1, py + cellH - 2, cellW - 2, 1);
     }
   }
-  const tex = makeCrispTexture(canvas, 44, 1);
+
+  // Gentle micro-grain so large slabs feel like matte stone without high-contrast noise
+  for (let y = 0; y < 64; y += 2) {
+    for (let x = 0; x < 64; x += 2) {
+      const h = (Math.imul(x + 17, 374761393) ^ Math.imul(y + 31, 668265263)) >>> 0;
+      if ((h & 7) === 0) {
+        ctx.fillStyle = (h & 8) === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(60,55,48,0.035)';
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 1);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
   sceneryTexCache.set(key, tex);
   return tex;
 }
@@ -491,16 +530,37 @@ export function buildCoastalSceneryRig(
     }),
   );
   const curbMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#cfc4b2', roughness: 0.82 }),
+    new THREE.MeshStandardMaterial({
+      color: '#e2ddd0',
+      emissive: '#3a362e',
+      emissiveIntensity: 0.04,
+      roughness: 0.78,
+    }),
   );
 
   const { avenueHalfWidth } = EAST_SEA_PARK;
-  // Near sidewalk, seaward 2-lane carriageway, green median, inland 2-lane carriageway, far sidewalk
-  const nearWalkGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -16.2, -18.4, 0.24, 44));
-  const roadSeaGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -18.4, -24.4, 0.28));
+  const cornerOuterX = 24;
+  const sidewalkTileScale = 3.6;
+  function tileSidewalk(geometry: THREE.BufferGeometry) {
+    const { position, uv } = geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i);
+      const zAlongCurve = position.getZ(i) - getBayCurveOffsetZ(x);
+      uv.setXY(i, x / sidewalkTileScale, zAlongCurve / sidewalkTileScale);
+    }
+  }
 
+  // Near sidewalk, seaward 2-lane carriageway, inland 2-lane carriageway, outer far sidewalks
+  // (The [-24, 24] far-sidewalk corner zones are built seamlessly inside buildCityBoulevard.)
+  const nearWalkGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -16.2, -18.4, 0.24, 1));
+  tileSidewalk(nearWalkGeo);
+  const roadSeaGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -18.4, -24.4, 0.28));
   const roadLandGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -32.4, -26.4, 0.28));
-  const farWalkGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax, roadSegs, -32.4, -34.4, 0.31, 44));
+  const farWalkWestGeo = trackGeo(createCurvedStripGeometry(roadXMin, -cornerOuterX, 12, -32.4, -35.4, 0.38, 1));
+  const farWalkEastGeo = trackGeo(createCurvedStripGeometry(cornerOuterX, roadXMax, 18, -32.4, -35.4, 0.38, 1));
+  tileSidewalk(farWalkWestGeo);
+  tileSidewalk(farWalkEastGeo);
+
   // Inland ground extending beneath the distant city skyline towers along the curved boulevard
   const farLandGeo = trackGeo(createCurvedStripGeometry(roadXMin, roadXMax + 14, roadSegs, -34.0, -126.0, 0.22, 16));
   // Curved eastern continuation of promenade walkway & curb (x = 22..98)
@@ -538,9 +598,16 @@ export function buildCoastalSceneryRig(
     for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / 3, position.getZ(i) / 3);
   }
   tileVerge(farLandGeo);
+  const nearWalkMesh = new THREE.Mesh(nearWalkGeo, sidewalkMat);
+  nearWalkMesh.receiveShadow = true;
+  const farWalkWestMesh = new THREE.Mesh(farWalkWestGeo, sidewalkMat);
+  farWalkWestMesh.receiveShadow = true;
+  const farWalkEastMesh = new THREE.Mesh(farWalkEastGeo, sidewalkMat);
+  farWalkEastMesh.receiveShadow = true;
   group.add(
-    new THREE.Mesh(nearWalkGeo, sidewalkMat),
-    new THREE.Mesh(farWalkGeo, sidewalkMat),
+    nearWalkMesh,
+    farWalkWestMesh,
+    farWalkEastMesh,
     new THREE.Mesh(farLandGeo, medianGrassMat),
     new THREE.Mesh(farPromGeo, farPromMat),
     new THREE.Mesh(farCurbGeo, curbMat),
@@ -561,14 +628,46 @@ export function buildCoastalSceneryRig(
   const junctionClearX = avenueHalfWidth + 6.5;
   const crossingLeft = AVENUE_COAST_CROSSING_X - AVENUE_COAST_CROSSING_HALF_WIDTH;
   const crossingRight = AVENUE_COAST_CROSSING_X + AVENUE_COAST_CROSSING_HALF_WIDTH;
+  const eastCrossLeft = 22.5 - AVENUE_COAST_CROSSING_HALF_WIDTH;
+  const eastCrossRight = 22.5 + AVENUE_COAST_CROSSING_HALF_WIDTH;
   for (const [from, to] of [[roadXMin, crossingLeft], [crossingRight, -junctionClearX], [junctionClearX, roadXMax]]) {
     const medianGeo = trackGeo(createCurvedStripGeometry(from, to, roadSegs, -24.4, -26.4, 0.33, 24));
     tileVerge(medianGeo);
     group.add(new THREE.Mesh(medianGeo, medianGrassMat));
-    for (const cz of [-18.4, -24.4, -26.4, -32.4]) {
+    for (const cz of [-24.4, -26.4]) {
       const edge = trackGeo(createCurvedStripGeometry(from, to, roadSegs, cz - 0.14, cz + 0.14, 0.34));
       group.add(new THREE.Mesh(edge, curbMat));
     }
+  }
+  // Near sidewalk curb broken cleanly at both coastal crosswalks (x = ±22.5)
+  for (const [from, to] of [
+    [roadXMin, crossingLeft],
+    [crossingRight, eastCrossLeft],
+    [eastCrossRight, roadXMax],
+  ]) {
+    const edge = trackGeo(createCurvedStripGeometry(from, to, roadSegs, -18.4 - 0.13, -18.4 + 0.13, 0.32));
+    group.add(new THREE.Mesh(edge, curbMat));
+  }
+  // Outer far sidewalk curb stopping cleanly at x = ±24 where the boulevard corner curbs join
+  for (const [from, to] of [[roadXMin, -cornerOuterX], [cornerOuterX, roadXMax]]) {
+    const segs = from < 0 ? 12 : 18;
+    const edgeTop = trackGeo(createCurvedStripGeometry(from, to, segs, -32.4, -32.66, 0.415));
+    const edgeFace = trackGeo(new THREE.BufferGeometry());
+    const facePos: number[] = [];
+    const faceIdx: number[] = [];
+    for (let i = 0; i <= segs; i++) {
+      const x = from + ((to - from) * i) / segs;
+      const z = getBayCurveOffsetZ(x) - 32.4;
+      facePos.push(x, 0.28, z, x, 0.415, z);
+      if (i < segs) {
+        const b = i * 2;
+        faceIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+      }
+    }
+    edgeFace.setAttribute('position', new THREE.Float32BufferAttribute(facePos, 3));
+    edgeFace.setIndex(faceIdx);
+    edgeFace.computeVertexNormals();
+    group.add(new THREE.Mesh(edgeTop, curbMat), new THREE.Mesh(edgeFace, curbMat));
   }
 
   // Crosswalks outside the T-junction (junction crosswalks are drawn by buildCityBoulevard)
@@ -639,16 +738,20 @@ export function buildCoastalSceneryRig(
   const rLampCoords: Array<[number, number]> = [];
   for (let lx = -58; lx <= 82; lx += 11) {
     const cz = getBayCurveOffsetZ(lx);
-    rLampCoords.push([lx, cz - 17.8]);
+    // Keep near-side coastal lamps clear of both crosswalk ramps (x = ±22.5)
+    if (Math.abs(Math.abs(lx) - 22.5) > 2.4) {
+      rLampCoords.push([lx, cz - 18.0]);
+    }
     const inlandX = lx + 5.5;
-    if (Math.abs(inlandX) > junctionClearX + 1.0) {
-      rLampCoords.push([inlandX, getBayCurveOffsetZ(inlandX) - 32.9]);
+    // Keep far-side coastal lamps clear of the junction corners, crosswalks, signal poles, and coastal direction sign
+    if (Math.abs(inlandX) > 26.8 && Math.abs(inlandX - -29.2) > 2.2) {
+      rLampCoords.push([inlandX, getBayCurveOffsetZ(inlandX) - 32.78]);
     }
   }
   const coastalLamps = buildStreetLamps(group, rLampCoords.map(([x, z]): StreetLampMount => {
     const avenueLamp = Math.abs(x) === 9.7 && z < -38;
     return {
-      x, z, ground: 0.31, kind: 'coastal',
+      x, z, ground: z < -25 ? 0.38 : 0.24, kind: 'coastal',
       pool: {
         x: avenueLamp ? x * 0.74 : x,
         y: avenueLamp ? 0.344 : 0.296,
@@ -784,6 +887,7 @@ export function buildCoastalSceneryRig(
       }
 
       medianGrassMat.color.lerpColors(vergeDay, vergeNight, nightFactor);
+      curbMat.emissiveIntensity = 0.04 + nightFactor * 0.24;
 
       // Road lamps & asphalt light pools at dusk/night
       const lampGlow = Math.max(0, (nightFactor - 0.1) / 0.9 + goldenFactor * 0.35 + duskFactor * 0.35);

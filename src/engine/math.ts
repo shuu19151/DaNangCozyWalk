@@ -39,6 +39,14 @@ export function groundHeightAt(x: number, z: number, bounds: RegionBounds): numb
           height = Math.max(height, path.height ?? (z < -32.4 ? 0.35 : 0.30));
         }
       }
+      // Smooth ramp transitions at the coastal far crossing (x=-22.5) and inland crossing (z=-35.8)
+      if (x >= -23.7 && x <= -21.3 && z >= -33.25 && z <= -32.25) {
+        const t = clamp((-32.25 - z) / 1.0, 0, 1);
+        height = lerp(0.305, 0.38, t);
+      } else if (z >= -37.1 && z <= -34.5 && Math.abs(x) >= 13.42 && Math.abs(x) <= 14.35) {
+        const t = clamp((Math.abs(x) - 13.42) / 0.93, 0, 1);
+        height = lerp(0.34, 0.38, t);
+      }
     }
     return height;
   }
