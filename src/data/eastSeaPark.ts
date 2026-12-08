@@ -1,11 +1,14 @@
 import { AVENUE_SECOND_JUNCTION_Z } from './avenueRoute';
+import { AVENUE_HALF_WIDTH, AVENUE_SIDEWALK_WIDTH, COASTAL_ROAD_EDGES } from './roadDimensions';
+
+export { AVENUE_SIDEWALK_WIDTH } from './roadDimensions';
 
 export const EAST_SEA_PARK = {
   halfWidth: 17,
   bridgeX: -48,
-  rearZ: -16.2,
+  rearZ: COASTAL_ROAD_EDGES.seaSidewalkZ,
   /** Half-width of the grand inland boulevard (27 tiles total: 3-4 lanes each way + wide planted median). */
-  avenueHalfWidth: 13.5,
+  avenueHalfWidth: AVENUE_HALF_WIDTH,
   /** Far inland reach of the straight boulevard toward the horizon haze. */
   avenueEndZ: -210,
   /** Second major signalized intersection (roundabout island + crosswalks). */
@@ -38,7 +41,6 @@ export const EAST_SEA_PARK = {
 
 export const AVENUE_WALK_END_Z = EAST_SEA_PARK.secondJunctionZ + 8;
 export const AVENUE_SIDEWALK_START_Z = -34.4;
-export const AVENUE_SIDEWALK_WIDTH = 3;
 export const AVENUE_COAST_CROSSING_X = -22.5;
 export const AVENUE_COAST_CROSSING_HALF_WIDTH = 1.2;
 export const AVENUE_INLAND_CROSSING_Z = -35.8;
@@ -46,7 +48,7 @@ export const AVENUE_INLAND_CROSSING_HALF_WIDTH = 1.3;
 
 export const AVENUE_CORNER_RADIUS = 2.0;
 export const AVENUE_CORNER_OUTER_X = 24.0;
-export const AVENUE_FAR_SIDEWALK_BACK_Z = -35.4;
+export const AVENUE_FAR_SIDEWALK_BACK_Z = COASTAL_ROAD_EDGES.landSidewalkZ;
 
 const { avenueHalfWidth } = EAST_SEA_PARK;
 export const AVENUE_WALK_ANCHOR = { x: -avenueHalfWidth - AVENUE_SIDEWALK_WIDTH / 2, z: -45 };
@@ -54,7 +56,7 @@ export const AVENUE_APPROACH = {
   minX: AVENUE_COAST_CROSSING_X - AVENUE_COAST_CROSSING_HALF_WIDTH,
   maxX: -avenueHalfWidth,
   minZ: AVENUE_FAR_SIDEWALK_BACK_Z,
-  maxZ: -32.4,
+  maxZ: COASTAL_ROAD_EDGES.landRoadZ,
   height: 0.38,
 };
 

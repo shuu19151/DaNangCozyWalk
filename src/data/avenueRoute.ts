@@ -1,4 +1,6 @@
-export const AVENUE_START_Z = -32.4;
+import { COASTAL_ROAD_EDGES } from './roadDimensions';
+
+export const AVENUE_START_Z = COASTAL_ROAD_EDGES.landRoadZ;
 export const AVENUE_SECOND_JUNCTION_Z = -108;
 
 export const AVENUE_BEND_START = 112;

@@ -7,12 +7,13 @@ import {
   NGO_QUYEN_JUNCTION,
   NGO_QUYEN_SIGNAL_OFFSET,
 } from '../data/avenueRoute';
-import { AVENUE_SIDEWALK_WIDTH, EAST_SEA_PARK } from '../data/eastSeaPark';
+import { AVENUE_ROAD_PROFILE } from '../data/roadProfiles';
 import {
-  AVENUE_ROAD_Y, AVENUE_SIDEWALK_Y, INLAND_MEDIANS, INLAND_SEAM_STATION,
+  AVENUE_SIDEWALK_Y, INLAND_MEDIANS, INLAND_SEAM_STATION,
   AVENUE_WALK_END_STATION, NGO_QUYEN_HALF_DEPTH, avenueStationAtZ, avenueStations, avenueTurnaround,
 } from '../data/avenueWalk';
 import { avenueFrameAt } from './math';
+import { buildRoad, type RoadStripSamples } from './street/road';
 import { buildTrafficSignals, type SignalState } from './street/trafficSignals';
 
 type TrackGeo = <T extends THREE.BufferGeometry>(geometry: T) => T;
@@ -27,39 +28,11 @@ interface InlandMaterials {
   yellow: THREE.Material;
 }
 
-function buildRibbon(
-  dStart: number,
-  dEnd: number,
-  offsetLeft: number,
-  offsetRight: number,
-  y: number,
-  uvScale: number,
-): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const indices: number[] = [];
-  const fL = { x: 0, z: 0, heading: 0 };
-  const fR = { x: 0, z: 0, heading: 0 };
-
-  const stations = avenueStations(dStart, dEnd);
-  for (let i = 0; i < stations.length; i++) {
-    const d = stations[i];
-    avenueFrameAt(d, offsetLeft, fL);
-    avenueFrameAt(d, offsetRight, fR);
-    positions.push(fL.x, y, fL.z, fR.x, y, fR.z);
-    uvs.push(fL.x / uvScale, fL.z / uvScale, fR.x / uvScale, fR.z / uvScale);
-    if (i < stations.length - 1) {
-      const base = i * 2;
-      indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
+function sampleAvenueStrip(from: number, to: number, uvScale: number): RoadStripSamples {
+  return {
+    stations: avenueStations(from, to),
+    projectUV: ({ x, z }, _stationIndex, _edge, uv) => uv.set(x / uvScale, z / uvScale),
+  };
 }
 
 export function buildInlandAvenue(
@@ -68,71 +41,46 @@ export function buildInlandAvenue(
   trackGeo: TrackGeo,
   trackMat: TrackMat,
 ): (sig: SignalState, nightFactor: number, elapsed: number) => void {
-  const halfW = EAST_SEA_PARK.avenueHalfWidth;
-  const swW = AVENUE_SIDEWALK_WIDTH;
+  const { bands, laneDashes } = AVENUE_ROAD_PROFILE;
+  const halfW = bands.road.edges[1];
   const startDist = INLAND_SEAM_STATION;
+  const endDist = AVENUE_WALK_END_STATION;
+  const road = buildRoad(avenueFrameAt, AVENUE_ROAD_PROFILE, group, mats, trackGeo);
 
-  // Reserve the road and sidewalks along the (bent) centreline in 4 m yawed slices
+  // Reserve the road and sidewalks along the bent centreline in 4 m yawed slices.
+  const reservations = [
+    { id: 'inland-avenue-road', kind: 'road', edges: bands.road.edges },
+    { id: 'inland-avenue-sidewalk-L', kind: 'sidewalk', edges: bands.leftSidewalk.edges },
+    { id: 'inland-avenue-sidewalk-R', kind: 'sidewalk', edges: bands.rightSidewalk.edges },
+  ] as const;
   const sliceLen = 4;
-  for (let dist = startDist, i = 0; dist < AVENUE_WALK_END_STATION; dist += sliceLen, i++) {
-    const mid = Math.min(dist + sliceLen / 2, AVENUE_WALK_END_STATION);
-    const c = avenueFrameAt(mid, 0);
-    // Frame offset direction is (cos h, sin h): local X of the slice, so rotY = -heading.
-    reserveOriented(`inland-avenue-road-${i}`, 'road', c.x, c.z, halfW * 2, sliceLen * 1.05, -c.heading);
-    for (const side of [-1, 1]) {
-      const sw = avenueFrameAt(mid, side * (halfW + swW / 2));
-      reserveOriented(`inland-avenue-sidewalk-${side < 0 ? 'L' : 'R'}-${i}`, 'sidewalk', sw.x, sw.z, swW, sliceLen * 1.05, -c.heading);
+  for (let dist = startDist, i = 0; dist < endDist; dist += sliceLen, i++) {
+    const mid = Math.min(dist + sliceLen / 2, endDist);
+    for (const { id, kind, edges: [left, right] } of reservations) {
+      const center = avenueFrameAt(mid, (left + right) / 2);
+      // Local X follows the frame offset direction (cos h, sin h).
+      reserveOriented(`${id}-${i}`, kind, center.x, center.z,
+        right - left, sliceLen * 1.05, -center.heading);
     }
   }
 
-  const roadMesh = new THREE.Mesh(
-    trackGeo(buildRibbon(startDist, AVENUE_WALK_END_STATION, -halfW, halfW, AVENUE_ROAD_Y, 6.5)),
-    mats.asphalt,
-  );
-  roadMesh.receiveShadow = true;
-  group.add(roadMesh);
-
-  const marks = [];
-  for (let distance = startDist + 3; distance < AVENUE_WALK_END_STATION - 5; distance += 4.6) {
-    for (const offset of [-8.9, -5.6, 5.6, 8.9]) {
-      const frame = avenueFrameAt(distance, offset);
-      if (Math.abs(frame.z - NGO_QUYEN_JUNCTION.z) > NGO_QUYEN_HALF_DEPTH + 1.6) marks.push(frame);
-    }
-  }
-  const laneMarks = new THREE.InstancedMesh(
-    trackGeo(new THREE.PlaneGeometry(0.13, 2.35).rotateX(-Math.PI / 2)), mats.white, marks.length,
-  );
-  const transform = new THREE.Object3D();
-  marks.forEach(({ x, z, heading }, index) => {
-    transform.position.set(x, AVENUE_ROAD_Y + 0.01, z);
-    transform.rotation.y = -heading;
-    transform.updateMatrix();
-    laneMarks.setMatrixAt(index, transform.matrix);
-  });
-  laneMarks.computeBoundingSphere();
-  group.add(laneMarks);
+  road.addBand('road', sampleAvenueStrip(startDist, endDist, 6.5), true);
+  road.addLaneDashes(laneDashes, startDist + 3, endDist - 5, mats.white,
+    ({ z }) => Math.abs(z - NGO_QUYEN_JUNCTION.z) > NGO_QUYEN_HALF_DEPTH + 1.6);
 
   for (const side of [-1, 1]) {
-    const inner = side * halfW;
-    const outer = side * (halfW + swW);
+    const sidewalk = side < 0 ? 'leftSidewalk' : 'rightSidewalk';
+    const [left, right] = bands[sidewalk].edges;
     // Clip each sidewalk edge to the east/west edges of Ngô Quyền's deck.
     const edgeStation = (offset: number, near: boolean) =>
       avenueStationAtZ(NGO_QUYEN_JUNCTION.z + (near ? 1 : -1) * NGO_QUYEN_HALF_DEPTH, offset);
-    const left = Math.min(inner, outer);
-    const right = Math.max(inner, outer);
     for (const near of [true, false]) {
       const leftEdge = edgeStation(left, near);
       const rightEdge = edgeStation(right, near);
       const seam = near ? Math.min(leftEdge, rightEdge) - 0.8 : Math.max(leftEdge, rightEdge) + 0.8;
       const from = near ? startDist : seam;
-      const to = near ? seam : AVENUE_WALK_END_STATION;
-      if (to > from) {
-        const mesh = new THREE.Mesh(
-          trackGeo(buildRibbon(from, to, left, right, AVENUE_SIDEWALK_Y, 3.6)), mats.sidewalk,
-        );
-        mesh.receiveShadow = true;
-        group.add(mesh);
-      }
+      const to = near ? seam : endDist;
+      if (to > from) road.addBand(sidewalk, sampleAvenueStrip(from, to, 3.6), true);
       const positions = [];
       for (const [distance, offset, height] of [
         [seam, left, AVENUE_SIDEWALK_Y], [leftEdge, left, 0.343],
@@ -148,7 +96,7 @@ export function buildInlandAvenue(
       rampGeo.computeVertexNormals();
       group.add(new THREE.Mesh(trackGeo(rampGeo), mats.sidewalk));
     }
-    const centerOffset = (inner + outer) / 2;
+    const centerOffset = (left + right) / 2;
     for (let z = -NGO_QUYEN_HALF_DEPTH + 0.5; z < NGO_QUYEN_HALF_DEPTH; z += 0.93) {
       const distance = avenueStationAtZ(NGO_QUYEN_JUNCTION.z + z, centerOffset);
       const center = avenueFrameAt(distance, centerOffset);
@@ -166,15 +114,8 @@ export function buildInlandAvenue(
 
   for (const [d0, d1] of INLAND_MEDIANS) {
     if (d1 <= d0) continue;
-    const medCurb = new THREE.Mesh(
-      trackGeo(buildRibbon(d0, d1, -1.8, 1.8, 0.44, 4)),
-      mats.curb,
-    );
-    const medGrass = new THREE.Mesh(
-      trackGeo(buildRibbon(d0 + 0.4, d1 - 0.4, -1.5, 1.5, 0.47, 4)),
-      mats.grass,
-    );
-    group.add(medCurb, medGrass);
+    road.addBand('medianCurb', sampleAvenueStrip(d0, d1, 4));
+    road.addBand('medianGrass', sampleAvenueStrip(d0 + 0.4, d1 - 0.4, 4));
   }
 
   // Ngô Quyền cross-avenue deck

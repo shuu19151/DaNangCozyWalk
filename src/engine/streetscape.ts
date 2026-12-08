@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
 import { roadSignTexture } from './street/signs';
+import { AVENUE_SIDEWALK_WIDTH } from '../data/roadDimensions';
 
 type TrackGeo = <T extends THREE.BufferGeometry>(geometry: T) => T;
 type TrackMat = <T extends THREE.Material>(material: T) => T;
@@ -30,7 +31,7 @@ export function buildAvenueStreetscape(
   }
 
   for (const side of [-1, 1]) {
-    const edgeX = side * (halfWidth + 3.3);
+    const edgeX = side * (halfWidth + (AVENUE_SIDEWALK_WIDTH + 0.3));
     // The mow strip and curb stay beyond the existing sidewalk.
     box(stone, edgeX, 0.276, -67.4, 0.5, 0.132, 60);
     box(soil, edgeX + side * 0.42, 0.23, -67.4, 0.28, 0.04, 60);

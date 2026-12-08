@@ -5,12 +5,16 @@ import {
   AVENUE_BEND_END, AVENUE_BEND_START, AVENUE_ROUTE_LENGTH, AVENUE_START_Z, AVENUE_JUNCTION_DISTANCE, NGO_QUYEN_CROSSWALK_DISTANCE,
   NGO_QUYEN_JUNCTION,
 } from './avenueRoute';
-import { AVENUE_SIDEWALK_WIDTH, EAST_SEA_PARK } from './eastSeaPark';
+import { EAST_SEA_PARK } from './eastSeaPark';
+import { AVENUE_ROAD_PROFILE } from './roadProfiles';
 
-const halfWidth = EAST_SEA_PARK.avenueHalfWidth;
-const outer = halfWidth + AVENUE_SIDEWALK_WIDTH;
-export const AVENUE_ROAD_Y = 0.34;
-export const AVENUE_SIDEWALK_Y = 0.38;
+const { road, leftSidewalk, rightSidewalk, medianCurb } = AVENUE_ROAD_PROFILE.bands;
+const halfWidth = road.edges[1];
+const leftOuter = leftSidewalk.edges[0];
+const rightOuter = rightSidewalk.edges[1];
+const medianHalfWidth = medianCurb.edges[1];
+export const AVENUE_ROAD_Y = road.height;
+export const AVENUE_SIDEWALK_Y = rightSidewalk.height;
 export const AVENUE_WALK_START = 0;
 export const AVENUE_WALK_END_STATION = AVENUE_ROUTE_LENGTH + 12;
 export const AVENUE_ROTARY_STATION = AVENUE_START_Z - EAST_SEA_PARK.secondJunctionZ;
@@ -42,13 +46,13 @@ function avenueQuad(start: number, end: number, left: number, right: number): Wa
 
 const stations = avenueStations(AVENUE_WALK_START, AVENUE_WALK_END_STATION);
 export const AVENUE_STREET_OUTLINE = [
-  ...stations.map((distance) => avenueFrameAt(distance, -outer)),
-  ...stations.slice().reverse().map((distance) => avenueFrameAt(distance, outer)),
+  ...stations.map((distance) => avenueFrameAt(distance, leftOuter)),
+  ...stations.slice().reverse().map((distance) => avenueFrameAt(distance, rightOuter)),
 ];
 // Adjacent navigation quads overlap by more than the player's diameter.
 export const AVENUE_STREET_WALK = stations.slice(1).map((end, i) =>
   avenueQuad(Math.max(AVENUE_WALK_START, stations[i] - 0.8),
-    Math.min(AVENUE_WALK_END_STATION, end + 0.8), -outer, outer));
+    Math.min(AVENUE_WALK_END_STATION, end + 0.8), leftOuter, rightOuter));
 
 prepareWalkSurfaces(AVENUE_STREET_WALK);
 
@@ -65,8 +69,9 @@ function circle(id: string, x: number, z: number, radius: number): ColliderAABB 
 
 export const AVENUE_STREET_OBSTACLES: readonly ColliderAABB[] = [
   circle('rotary-island', 0, EAST_SEA_PARK.secondJunctionZ, 3.4),
-  { id: 'straight-median', minX: -1.8, maxX: 1.8, minZ: STRAIGHT_MEDIAN[1], maxZ: STRAIGHT_MEDIAN[0] },
-  ...STRAIGHT_MEDIAN.map((z, i) => circle('straight-median-end-' + i, 0, z, 1.8)),
+  { id: 'straight-median', minX: medianCurb.edges[0], maxX: medianHalfWidth,
+    minZ: STRAIGHT_MEDIAN[1], maxZ: STRAIGHT_MEDIAN[0] },
+  ...STRAIGHT_MEDIAN.map((z, i) => circle('straight-median-end-' + i, 0, z, medianHalfWidth)),
   ...INLAND_MEDIANS.flatMap(([start, end], index) => {
     if (end <= start) return [];
     const slices = avenueStations(start, end);
@@ -74,7 +79,8 @@ export const AVENUE_STREET_OBSTACLES: readonly ColliderAABB[] = [
       const a = slices[i];
       const center = avenueFrameAt((a + b) / 2, 0);
       const halfLength = (b - a) / 2 + 0.05;
-      return { id: `inland-median-${index}-${i}`, minX: center.x - 1.8, maxX: center.x + 1.8,
+      return { id: `inland-median-${index}-${i}`,
+        minX: center.x + medianCurb.edges[0], maxX: center.x + medianHalfWidth,
         minZ: center.z - halfLength, maxZ: center.z + halfLength, yaw: -center.heading };
     });
   }),
@@ -88,10 +94,10 @@ export const AVENUE_WALK_MIN_Z = Math.min(...AVENUE_STREET_OUTLINE.map(({ z }) =
 export const AVENUE_WALK_MAX_X = Math.max(...AVENUE_STREET_OUTLINE.map(({ x }) => x));
 
 export function avenueTurnaround(side: number) {
-  const offset = side * (halfWidth + AVENUE_SIDEWALK_WIDTH / 2);
+  const sidewalkCenter = (halfWidth + rightOuter) / 2;
   return {
-    planter: avenueFrameAt(AVENUE_WALK_END_STATION - 1.4, offset),
-    sign: avenueFrameAt(AVENUE_WALK_END_STATION - 3.2, side * (outer - 0.25)),
+    planter: avenueFrameAt(AVENUE_WALK_END_STATION - 1.4, side * sidewalkCenter),
+    sign: avenueFrameAt(AVENUE_WALK_END_STATION - 3.2, side * (rightOuter - 0.25)),
   };
 }
 

@@ -4,6 +4,7 @@ import {
   AVENUE_JUNCTION_DISTANCE, AVENUE_ROUTE_LENGTH, AVENUE_START_Z,
   NGO_QUYEN_ARM_LENGTH, NGO_QUYEN_JUNCTION,
 } from '../data/avenueRoute';
+import { COASTAL_ROAD_EDGES } from '../data/roadDimensions';
 import type {
   ColliderAABB,
   PlayerMovementState,
@@ -34,10 +35,10 @@ export function groundHeightAt(x: number, z: number, bounds: RegionBounds): numb
   // Promenade raised stone curb (-15..-5.5)
   if (z <= bounds.promenadeZEnd) {
     let height = 0.24;
-    if (z < -18.4) {
+    if (z < COASTAL_ROAD_EDGES.seaRoadZ) {
       for (const path of bounds.pedestrianPaths ?? []) {
         if (x >= path.minX && x <= path.maxX && z >= path.minZ && z <= path.maxZ) {
-          height = Math.max(height, path.height ?? (z < -32.4 ? 0.35 : 0.30));
+          height = Math.max(height, path.height ?? (z < COASTAL_ROAD_EDGES.landRoadZ ? 0.35 : 0.30));
         }
       }
       // Smooth ramp transitions at the coastal far crossing (x=-22.5) and inland crossing (z=-35.8)
