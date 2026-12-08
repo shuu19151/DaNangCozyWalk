@@ -238,6 +238,43 @@ export function createShrubBlossomTexture(): THREE.CanvasTexture {
   return finalizePixelTexture(canvas, 1, 1, true);
 }
 
+const ROUNDED_SHRUB_FLOWER_PALETTES = [
+  { shade: '#32a6db', petal: '#65d3f4', center: '#fff3c9' },
+  { shade: '#e9a82d', petal: '#ffdb49', center: '#ee7540' },
+  { shade: '#d73d54', petal: '#fc6371', center: '#ffe5d0' },
+  { shade: '#d8d6bf', petal: '#fff8e3', center: '#f6b64a' },
+] as const;
+
+export const ROUNDED_SHRUB_FLOWER_COLORS = ROUNDED_SHRUB_FLOWER_PALETTES.length;
+
+/** One transparent 16 × 16 cell per flower color, ordered left to right. */
+export function createRoundedShrubFlowerTexture(): THREE.CanvasTexture {
+  const cell = 16;
+  const { canvas, ctx } = makePixelCanvas(cell * ROUNDED_SHRUB_FLOWER_COLORS, cell);
+  ROUNDED_SHRUB_FLOWER_PALETTES.forEach(({ shade, petal, center }, index) => {
+    const x = index * cell;
+
+    ctx.fillStyle = '#35692b';
+    ctx.fillRect(x + 7, 8, 2, 7);
+    ctx.fillRect(x + 4, 12, 3, 2);
+    ctx.fillRect(x + 9, 11, 3, 2);
+    ctx.fillStyle = '#679c3b';
+    ctx.fillRect(x + 5, 11, 2, 1);
+    ctx.fillRect(x + 10, 10, 2, 1);
+
+    // Four square petals, with a darker lower edge and a contrasting center.
+    ctx.fillStyle = shade;
+    ctx.fillRect(x + 5, 1, 6, 10);
+    ctx.fillRect(x + 2, 3, 12, 6);
+    ctx.fillStyle = petal;
+    ctx.fillRect(x + 5, 1, 6, 9);
+    ctx.fillRect(x + 2, 3, 12, 5);
+    ctx.fillStyle = center;
+    ctx.fillRect(x + 6, 4, 4, 3);
+  });
+  return finalizePixelTexture(canvas, 1, 1, true);
+}
+
 /**
  * 32x32 procedural stippled pixel-art leaf texture for rounded cushion shrub domes.
  * Uses a bright neutral-leaf 5-step ramp (v=0 base dark rim, v=1 sunlit crown) so

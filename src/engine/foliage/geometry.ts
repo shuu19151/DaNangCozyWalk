@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { ROUNDED_SHRUB_FLOWER_COLORS } from './textures';
 
 const _pos = new THREE.Vector3();
 const _norm = new THREE.Vector3();
@@ -171,6 +172,8 @@ export interface ShrubSproutSpec {
   tilt: number;
 }
 
+const CUSHION_MIN_RAW_Y = Math.cos(Math.PI * 0.68);
+
 /**
  * Builds a single plump, rounded dome cushion with a gently flattened base sitting
  * flush on y = 0 and upward-biased vertex normals so undersides never crush to black.
@@ -188,15 +191,14 @@ export function createRoundedCushionLobeGeometry(
   const pos = geo.attributes.position;
   const uv = geo.attributes.uv;
 
-  const minRawY = Math.cos(Math.PI * 0.68); // ~ -0.535
-  const rawSpan = 1 - minRawY;
+  const rawSpan = 1 - CUSHION_MIN_RAW_Y;
 
   for (let i = 0; i < pos.count; i++) {
     const px = pos.getX(i);
     const py = pos.getY(i);
     const pz = pos.getZ(i);
 
-    const t = Math.max(0, Math.min(1, (py - minRawY) / rawSpan)); // 0 at base, 1 at apex
+    const t = Math.max(0, Math.min(1, (py - CUSHION_MIN_RAW_Y) / rawSpan)); // 0 at base, 1 at apex
     // Flatten bottom skirt slightly so each lobe plants firmly on sidewalks and grass
     const shapedY = Math.pow(t, 0.86) * ry;
     const baseBulge = t < 0.25 ? 0.92 + (t / 0.25) * 0.08 : 1.0;
@@ -245,6 +247,38 @@ export function createShrubSproutsGeometry(sprouts: readonly ShrubSproutSpec[]):
   const merged = mergeGeometries(parts);
   for (const p of parts) p.dispose();
   return biasNormalsUpward(merged, new THREE.Vector3(0, 0.1, 0), 0.82);
+}
+
+/** Anchors each flower to the highest cushion under it, with two cutout cards for orbiting views. */
+export function createShrubFlowerGeometry(
+  lobes: readonly ShrubLobeSpec[],
+  anchors: ReadonlyArray<readonly [x: number, z: number]>,
+  cardSize: number,
+): THREE.BufferGeometry {
+  const cards = anchors.flatMap(([x, z], index) => {
+    let y = 0;
+    for (const lobe of lobes) {
+      const inEllipse = ((x - lobe.x) / lobe.rx) ** 2 + ((z - lobe.z) / lobe.rz) ** 2;
+      if (inEllipse > 1) continue;
+      const rawY = Math.sqrt(1 - inEllipse);
+      const t = (rawY - CUSHION_MIN_RAW_Y) / (1 - CUSHION_MIN_RAW_Y);
+      y = Math.max(y, lobe.y + Math.pow(t, 0.86) * lobe.ry);
+    }
+    const color = index % ROUNDED_SHRUB_FLOWER_COLORS;
+    const yaw = Math.atan2(z, x);
+    return [yaw, yaw + Math.PI / 2].map((angle) => {
+      const card = new THREE.PlaneGeometry(cardSize, cardSize);
+      const uv = card.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setX(i, (color + uv.getX(i)) / ROUNDED_SHRUB_FLOWER_COLORS);
+      }
+      return card.translate(0, cardSize * 0.38, 0).rotateX(-0.36)
+        .rotateY(angle).translate(x, y - cardSize * 0.1, z);
+    });
+  });
+  const merged = mergeGeometries(cards);
+  cards.forEach((card) => card.dispose());
+  return merged;
 }
 
 /**

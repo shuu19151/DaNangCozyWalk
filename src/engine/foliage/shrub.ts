@@ -3,6 +3,7 @@ import type { QualityLevel } from '../../types/game';
 import {
   createCrossedLeafCardsGeometry,
   createShrubClusterGeometry,
+  createShrubFlowerGeometry,
   createShrubShadowDiscGeometry,
   createShrubSproutsGeometry,
   type ShrubLobeSpec,
@@ -278,6 +279,8 @@ export interface RoundedShrubMount {
   tint?: THREE.ColorRepresentation;
   /** Optional tropical blossom accent tint. */
   blossomTint?: THREE.ColorRepresentation;
+  /** Draws the four-color pixel flowers when the kit has a mixed flower texture. */
+  flowers?: 'mixed';
   yaw?: number;
   /** Uniform scale multiplier applied on top of the size preset. */
   scale?: number;
@@ -293,9 +296,22 @@ export interface RoundedShrubKitOptions {
   receiveShadow?: boolean;
   /** Adds a flat grounded oval contact-shadow disc beneath every bush (defaults to true). */
   includeShadow?: boolean;
+  /** Atlas from createRoundedShrubFlowerTexture. The caller owns the texture. */
+  mixedFlowerTexture?: THREE.Texture;
 }
 
 const SHRUB_SIZES: readonly ShrubSize[] = ['small', 'medium', 'large'];
+
+const ROUNDED_SHRUB_FLOWERS = {
+  small: { cardSize: 0.20, anchors: [[-0.16, 0.09], [0.11, 0.15], [0.13, -0.11], [-0.11, -0.15]] },
+  medium: { cardSize: 0.23, anchors: [
+    [-0.40, 0.22], [0.25, 0.34], [-0.19, 0.09], [0.16, -0.12], [-0.22, -0.23], [0.46, 0.11],
+  ] },
+  large: { cardSize: 0.28, anchors: [
+    [-0.66, 0.21], [-0.16, 0.42], [0.50, 0.31], [-0.14, 0.14], [0.34, 0.05],
+    [-0.40, -0.14], [0.27, -0.28], [-0.21, -0.44], [0.53, -0.29],
+  ] },
+} as const;
 
 /**
  * Instanced HD-2D 3-size rounded pixel-art shrub kit (`small` / `medium` / `large`).
@@ -365,6 +381,15 @@ export function createRoundedShrubKit(
       )
     : null;
 
+  const mixedFlowerMat = options.mixedFlowerTexture
+    ? trackMat(new THREE.MeshStandardMaterial({
+        map: options.mixedFlowerTexture,
+        side: THREE.DoubleSide,
+        alphaTest: 0.45,
+        roughness: 0.88,
+      }))
+    : null;
+
   const geoCache = new Map<
     ShrubSize,
     {
@@ -372,10 +397,11 @@ export function createRoundedShrubKit(
       sprout: THREE.BufferGeometry | null;
       shadow: THREE.BufferGeometry | null;
       blossom: THREE.BufferGeometry | null;
+      mixedFlowers: THREE.BufferGeometry | null;
     }
   >();
 
-  const getSizeGeos = (size: ShrubSize, needsBlossom: boolean) => {
+  const getSizeGeos = (size: ShrubSize, needsBlossom: boolean, needsMixedFlowers: boolean) => {
     let entry = geoCache.get(size);
     const spec = SHRUB_SIZE_SPECS[size];
     if (!entry) {
@@ -386,6 +412,7 @@ export function createRoundedShrubKit(
           ? trackGeo(createShrubShadowDiscGeometry(spec.shadowRadiusX, spec.shadowRadiusZ))
           : null,
         blossom: null,
+        mixedFlowers: null,
       };
       geoCache.set(size, entry);
     }
@@ -393,6 +420,10 @@ export function createRoundedShrubKit(
       entry.blossom = trackGeo(
         createCrossedLeafCardsGeometry(3, spec.blossomRadius, spec.blossomHeight, 0.34),
       );
+    }
+    if (needsMixedFlowers && !entry.mixedFlowers) {
+      const { anchors, cardSize } = ROUNDED_SHRUB_FLOWERS[size];
+      entry.mixedFlowers = trackGeo(createShrubFlowerGeometry(spec.lobes, anchors, cardSize));
     }
     return entry;
   };
@@ -413,9 +444,13 @@ export function createRoundedShrubKit(
         bucket.sort((a, b) => Number(b.lowQualityKeep !== false) - Number(a.lowQualityKeep !== false));
         const lowCount = bucket.filter((m) => m.lowQualityKeep !== false).length;
 
-        const flowering = blossomMat ? bucket.filter((m) => m.blossomTint !== undefined) : [];
+        const mixed = mixedFlowerMat ? bucket.filter((m) => m.flowers === 'mixed') : [];
+        const flowering = blossomMat
+          ? bucket.filter((m) => m.blossomTint !== undefined && (!mixedFlowerMat || m.flowers !== 'mixed'))
+          : [];
         const lowFlowerCount = flowering.filter((m) => m.lowQualityKeep !== false).length;
-        const geos = getSizeGeos(size, flowering.length > 0);
+        const lowMixedCount = mixed.filter((m) => m.lowQualityKeep !== false).length;
+        const geos = getSizeGeos(size, flowering.length > 0, mixed.length > 0);
 
         const domes = new THREE.InstancedMesh(geos.dome, domeMat, bucket.length);
         domes.castShadow = castShadow;
@@ -435,6 +470,11 @@ export function createRoundedShrubKit(
             ? new THREE.InstancedMesh(geos.shadow, shadowMat, bucket.length)
             : null;
 
+        const mixedFlowers = geos.mixedFlowers && mixedFlowerMat && mixed.length > 0
+          ? new THREE.InstancedMesh(geos.mixedFlowers, mixedFlowerMat, mixed.length)
+          : null;
+        let mixedIndex = 0;
+
         bucket.forEach((m, i) => {
           const baseScale = m.scale ?? 1;
           const sx = (m.scaleX ?? 1) * baseScale;
@@ -451,6 +491,9 @@ export function createRoundedShrubKit(
           domes.setMatrixAt(i, _dummy.matrix);
           domes.setColorAt(i, _color.set(col));
 
+          if (mixedFlowers && m.flowers === 'mixed') {
+            mixedFlowers.setMatrixAt(mixedIndex++, _dummy.matrix);
+          }
           if (sprouts) {
             sprouts.setMatrixAt(i, _dummy.matrix);
             sprouts.setColorAt(i, _color.set(col));
@@ -481,6 +524,12 @@ export function createRoundedShrubKit(
           group.add(shadows);
         }
 
+        if (mixedFlowers) {
+          mixedFlowers.instanceMatrix.needsUpdate = true;
+          mixedFlowers.computeBoundingSphere();
+          group.add(mixedFlowers);
+        }
+
         let blossoms: THREE.InstancedMesh | null = null;
         if (flowering.length > 0 && geos.blossom && blossomMat) {
           blossoms = new THREE.InstancedMesh(geos.blossom, blossomMat, flowering.length);
@@ -508,6 +557,7 @@ export function createRoundedShrubKit(
           domes.count = count;
           if (sprouts) sprouts.count = count;
           if (shadows) shadows.count = count;
+          if (mixedFlowers) mixedFlowers.count = quality === 'low' ? lowMixedCount : mixed.length;
           if (blossoms) {
             blossoms.count = quality === 'low' ? lowFlowerCount : flowering.length;
           }

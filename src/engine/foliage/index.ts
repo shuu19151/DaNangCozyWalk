@@ -34,6 +34,7 @@ export {
   createFoliageTextures,
   createPalmBarkTexture,
   createPalmFrondTexture,
+  createRoundedShrubFlowerTexture,
   createShrubBlossomTexture,
   createShrubDomeTexture,
   createShrubLeafTexture,

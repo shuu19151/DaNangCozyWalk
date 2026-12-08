@@ -206,3 +206,53 @@ test('rounded shrub kit batches per active size with sprouts, shadows, optional 
   mats.forEach((m) => m.dispose());
   dummyTex.dispose();
 });
+
+test('rounded shrubs batch the four-color flowers with the matching size, transform and quality', () => {
+  const group = new THREE.Group();
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+  const leafTexture = new THREE.Texture();
+  const flowerTexture = new THREE.Texture();
+  const kit = createRoundedShrubKit(
+    leafTexture,
+    null,
+    leafTexture,
+    (g) => { geos.push(g); return g; },
+    (m) => { mats.push(m); return m; },
+    { mixedFlowerTexture: flowerTexture, includeShadow: false },
+  );
+  const setQuality = kit.build(group, [
+    { x: 0, z: 0, ground: 0.2, size: 'small' },
+    { x: 1, z: 0, ground: 0.2, size: 'small', flowers: 'mixed', blossomTint: '#ffffff' },
+    { x: 2, z: 0, ground: 0.2, size: 'medium', flowers: 'mixed', lowQualityKeep: false },
+    { x: 4, z: 0, ground: 0.2, size: 'large', flowers: 'mixed' },
+  ]);
+
+  const meshes = group.children as THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[];
+  const flowerMeshes = meshes.filter(({ material }) => material.map === flowerTexture);
+  assert.deepEqual(flowerMeshes.map((mesh) => mesh.geometry.attributes.position.count / 8), [4, 6, 9]);
+  assert.equal(meshes.length, 6);
+  const flowerMatrix = new THREE.Matrix4();
+  const domeMatrix = new THREE.Matrix4();
+  flowerMeshes[0].getMatrixAt(0, flowerMatrix);
+  meshes[0].getMatrixAt(1, domeMatrix);
+  assert.deepEqual(flowerMatrix.elements, domeMatrix.elements);
+
+  const uv = flowerMeshes[0].geometry.attributes.uv;
+  for (let color = 0; color < 4; color++) {
+    const cell = Array.from({ length: 8 }, (_, i) => uv.getX(color * 8 + i));
+    assert.equal(Math.min(...cell), color / 4);
+    assert.equal(Math.max(...cell), (color + 1) / 4);
+  }
+
+  setQuality('low');
+  assert.deepEqual(flowerMeshes.map(({ count }) => count), [1, 0, 1]);
+  setQuality('high');
+  assert.deepEqual(flowerMeshes.map(({ count }) => count), [1, 1, 1]);
+
+  meshes.forEach((mesh) => mesh.dispose());
+  geos.forEach((g) => g.dispose());
+  mats.forEach((m) => m.dispose());
+  leafTexture.dispose();
+  flowerTexture.dispose();
+});
