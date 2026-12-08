@@ -1,5 +1,5 @@
 import type { PedestrianTraffic } from './pedestrianTraffic';
-import { createPalmKit } from './street/palm';
+import { createPalmKit } from './foliage';
 import { reserveCurvedStrip } from './buildings/placement';
 import { buildCoastalCrosswalks } from './street/crosswalk';
 import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
@@ -637,7 +637,7 @@ export function buildCoastalSceneryRig(
     sidewalkMat,
     medianGrassMat,
     textures.palmBark,
-    textures.palmLeaf,
+    textures.palmFrond,
     trackGeo,
     trackMat,
     pedestrians,
@@ -717,7 +717,7 @@ export function buildCoastalSceneryRig(
       medPalmCoords.push([offsetX, getBayCurveOffsetZ(offsetX) - 25.95, 1.04]);
     }
   }
-  createPalmKit(textures.palmBark, textures.palmLeaf, trackGeo, trackMat).build(
+  createPalmKit(textures.palmBark, textures.palmFrond, trackGeo, trackMat).build(
     group, medPalmCoords.map(([x, z, scale], i) => ({ x, z, scale, ground: 0.3, yaw: i * 1.1, height: 4 })),
   );
 

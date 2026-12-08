@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { hash2 } from './math';
+import { createFoliageTextures } from './foliage/textures';
 
 export function createPixelCanvas(w: number, h: number): {
   canvas: HTMLCanvasElement;
@@ -58,6 +59,11 @@ export interface ProceduralTextureSet {
   windowShutter: THREE.CanvasTexture;
   palmBark: THREE.CanvasTexture;
   palmLeaf: THREE.CanvasTexture;
+  palmFrond: THREE.CanvasTexture;
+  shrubLeaf: THREE.CanvasTexture;
+  shrubBlossom: THREE.CanvasTexture;
+  shrubDome: THREE.CanvasTexture;
+  shrubSprout: THREE.CanvasTexture;
   awningStripe: THREE.CanvasTexture;
   umbrellaStripe: THREE.CanvasTexture;
   basketWeave: THREE.CanvasTexture;
@@ -217,20 +223,9 @@ export function createProceduralTextures(): ProceduralTextureSet {
   }
   const windowShutter = makeCrispTexture(shutC.canvas, 1, 1);
 
-  // 8. Palm trunk bark rings (16x16)
-  const barkC = createPixelCanvas(16, 16);
-  for (let y = 0; y < 16; y++) {
-    const ring = y % 4 === 0;
-    for (let x = 0; x < 16; x++) {
-      barkC.ctx.fillStyle = ring
-        ? '#4e331f'
-        : hash2(x, y, 91) > 0.45
-          ? '#7b5537'
-          : '#664329';
-      barkC.ctx.fillRect(x, y, 1, 1);
-    }
-  }
-  const palmBark = makeCrispTexture(barkC.canvas, 1, 4);
+  // 8. Procedural HD-2D foliage textures (bark, alpha frond, shrub cards, rounded dome & sprout)
+  const foliageTextures = createFoliageTextures();
+  const { palmBark, palmFrond, shrubLeaf, shrubBlossom, shrubDome, shrubSprout } = foliageTextures;
 
   // 9. Palm leaf pixel texture (16x16)
   const leafC = createPixelCanvas(16, 16);
@@ -329,6 +324,11 @@ export function createProceduralTextures(): ProceduralTextureSet {
     windowShutter,
     palmBark,
     palmLeaf,
+    palmFrond,
+    shrubLeaf,
+    shrubBlossom,
+    shrubDome,
+    shrubSprout,
     awningStripe,
     umbrellaStripe,
     basketWeave,
@@ -349,6 +349,11 @@ export function createProceduralTextures(): ProceduralTextureSet {
     windowShutter,
     palmBark,
     palmLeaf,
+    palmFrond,
+    shrubLeaf,
+    shrubBlossom,
+    shrubDome,
+    shrubSprout,
     awningStripe,
     umbrellaStripe,
     basketWeave,

@@ -7,6 +7,7 @@ import type { ColliderAABB, RegionBounds } from '../types/game';
 import { hash2 } from './math';
 import { BUILDINGS_ENABLED } from './buildings/toggle';
 import { roadSignTexture } from './street/signs';
+import { createShrubKit, type ShrubMount } from './foliage';
 import type { ProceduralTextureSet } from './textures';
 
 /** Avenue towers and coastal hotels of the park; shared by the builder and the early footprint registration. */
@@ -80,28 +81,43 @@ export function buildEastSeaPark(
   box(23.5, 0.09, 0.46, 0, 0.117, beachEdge + 0.83, stone);
 
   const gardenSoil = trackMat(new THREE.MeshStandardMaterial({
-    map: textures.grassTile, color: '#94a66f', roughness: 0.94,
+    map: textures.grassTile, color: '#889965', roughness: 0.94,
   }));
-  const shrubMaterial = trackMat(new THREE.MeshStandardMaterial({ color: '#537340', roughness: 0.96 }));
-  const shrubShape = trackGeo(new THREE.IcosahedronGeometry(0.48, 1));
   const gardens: ColliderAABB[] = [];
-  for (const x of [-18.3, 18.3]) {
+  const shrubMounts: ShrubMount[] = [];
+  const blossomPalette = ['#f0c45a', '#e0785a', '#f5efe2'] as const;
+  const leafTints = ['#ffffff', '#eef5e4', '#e3eed9'] as const;
+  for (const [bedIdx, x] of ([-18.3, 18.3] as const).entries()) {
     const z = -11.7;
     box(1.3, 0.14, 3.2, x, 0.30, z, stone);
     box(1.13, 0.04, 3.00, x, 0.38, z, gardenSoil);
-    for (const dz of [-1.0, 0, 0.92]) {
-      const shrub = new THREE.Mesh(shrubShape, shrubMaterial);
-      shrub.position.set(x + dz * 0.13, 0.61, z + dz);
-      shrub.scale.set(0.92, 0.65 + Math.abs(dz) * 0.27, 0.71);
-      shrub.castShadow = true;
-      shrub.receiveShadow = true;
-      root.add(shrub);
+    for (const [slotIdx, dz] of ([-1.0, 0, 0.92] as const).entries()) {
+      const idx = bedIdx * 3 + slotIdx;
+      const isCenter = slotIdx === 1;
+      shrubMounts.push({
+        x: x + dz * 0.11,
+        z: z + dz,
+        ground: 0.39,
+        yaw: idx * 1.37 + 0.4,
+        scaleX: isCenter ? 1.05 : 0.92,
+        scaleY: isCenter ? 0.96 : 0.84 + Math.abs(dz) * 0.16,
+        scaleZ: isCenter ? 0.95 : 0.86,
+        leafTint: leafTints[idx % leafTints.length],
+        blossomTint: blossomPalette[idx % blossomPalette.length],
+      });
     }
     gardens.push({
       id: `east-sea-park-garden-${x}`, tag: 'prop',
       minX: x - 0.65, maxX: x + 0.65, minZ: z - 1.6, maxZ: z + 1.6,
     });
   }
+  createShrubKit(
+    textures.shrubLeaf,
+    textures.shrubBlossom,
+    trackGeo,
+    trackMat,
+    { castShadow: true, receiveShadow: true, cardCount: 6 },
+  ).build(root, shrubMounts);
 
   const monumentCollider = buildAuCoMonument(root, pavingY + pavingThickness / 2, trackGeo, trackMat);
 

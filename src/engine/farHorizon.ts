@@ -1432,7 +1432,6 @@ export function buildFarHorizonRig(
     lowKeep: boolean;
   }
   const houses: TubeHouseEntry[] = [];
-  const cityTrees: Array<{ x: number; z: number; sc: number; lowKeep: boolean }> = [];
 
   const bankBands: Array<{ zMin: number; zMax: number; rowStep: number; xMin: number; xMax: number; colStep: number }> = [
     // East bank: between existing shop-house row (-41.5) and Hàn River (-72.5)
@@ -1502,17 +1501,9 @@ export function buildFarHorizonRig(
         }
         if (hitsTower) continue;
 
-        // Pocket green park squares (~8% of lots)
+        // Leave pocket park squares (~8% of lots) open for future curated foliage
         const parkHash = hash2(Math.floor(colIdx / 3), Math.floor(rowIdx / 2), 19 + bIdx);
         if (parkHash > 0.87) {
-          if (rand() > 0.35) {
-            cityTrees.push({
-              x: jx,
-              z: jz,
-              sc: 0.8 + rand() * 0.55,
-              lowKeep: cityTrees.length % 3 === 0,
-            });
-          }
           continue;
         }
 
@@ -1645,28 +1636,6 @@ export function buildFarHorizonRig(
   tankInst.instanceMatrix.needsUpdate = true;
   tankInst.computeBoundingSphere();
   group.add(tankInst);
-
-  // Neighborhood green park trees inside the street grid
-  cityTrees.sort((a, b) => Number(b.lowKeep) - Number(a.lowKeep));
-  const lowCityTreeCount = cityTrees.filter((t) => t.lowKeep).length;
-  const cTreeGeo = trackGeo(new THREE.DodecahedronGeometry(0.9, 0));
-  const cTreeMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92, fog: true }),
-  );
-  const cTreeInst = new THREE.InstancedMesh(cTreeGeo, cTreeMat, Math.max(1, cityTrees.length));
-  cityTrees.forEach((t, idx) => {
-    dummy.position.set(t.x, 0.24 + t.sc * 0.65, t.z);
-    dummy.rotation.set(0, idx * 0.7, 0);
-    dummy.scale.set(t.sc * 1.25, t.sc * 0.85, t.sc * 1.2);
-    dummy.updateMatrix();
-    cTreeInst.setMatrixAt(idx, dummy.matrix);
-    cTreeInst.setColorAt(idx, tmpCol.set(idx % 2 === 0 ? '#50754a' : '#3f633e'));
-  });
-  cTreeInst.count = cityTrees.length;
-  cTreeInst.instanceMatrix.needsUpdate = true;
-  if (cTreeInst.instanceColor) cTreeInst.instanceColor.needsUpdate = true;
-  cTreeInst.computeBoundingSphere();
-  group.add(cTreeInst);
 
   // 2b. Hàn River (wide silver-blue strip running parallel to the coast ~2-3 blocks inland)
   const bridgeX = EAST_SEA_PARK.bridgeX;
@@ -2033,7 +2002,6 @@ export function buildFarHorizonRig(
       thInst.count = isLow ? lowHouseCount : houses.length;
       thRoofInst.count = isLow ? lowRoofCount : pitchedHouses.length;
       tankInst.visible = !isLow;
-      cTreeInst.count = isLow ? lowCityTreeCount : cityTrees.length;
 
       // Cầu Trần Thị Lý: slow colour-shifting lights (also reflected by the river shader) & night tint
       sampleBridgeAccent(elapsed, bridgeColorUniform.value);

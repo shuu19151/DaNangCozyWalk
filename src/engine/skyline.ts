@@ -580,28 +580,6 @@ export function buildDistantSkylineRig(
   baseBlockInst.computeBoundingSphere();
   group.add(baseBlockInst);
 
-  const baseTreeGeo = trackGeo(new THREE.DodecahedronGeometry(1.0, 0));
-  const baseTreeMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92, fog: false }),
-  );
-  const baseTreeInst = new THREE.InstancedMesh(baseTreeGeo, baseTreeMat, specs.length * 2);
-  specs.forEach((s, idx) => {
-    for (let k = 0; k < 2; k++) {
-      const i = idx * 2 + k;
-      const sc = 0.85 + ((idx + k) % 3) * 0.22;
-      dummy.position.set(s.x + (k === 0 ? 1.8 : -2.2), 0.22 + sc * 0.65, s.z + 4.4);
-      dummy.rotation.set(0, i * 0.7, 0);
-      dummy.scale.set(sc * 1.25, sc * 0.82, sc * 1.15);
-      dummy.updateMatrix();
-      baseTreeInst.setMatrixAt(i, dummy.matrix);
-      baseTreeInst.setColorAt(i, tmpCol.set(i % 2 === 0 ? '#5c7f63' : '#4f7058'));
-    }
-  });
-  baseTreeInst.instanceMatrix.needsUpdate = true;
-  if (baseTreeInst.instanceColor) baseTreeInst.instanceColor.needsUpdate = true;
-  baseTreeInst.computeBoundingSphere();
-  group.add(baseTreeInst);
-
   // Blinking red aviation warning lights on the tallest towers (HDR > 1.0 when on for subtle bloom)
   const beaconGeo = trackGeo(new THREE.SphereGeometry(0.19, 5, 4));
   const beaconMeshes: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; phase: number }> = [];
@@ -614,7 +592,6 @@ export function buildDistantSkylineRig(
   }
 
   const nightBaseCol = new THREE.Color('#27324a');
-  const nightTreeCol = new THREE.Color('#203042');
   const nightCraneCol = new THREE.Color('#3d384a');
 
   return {
@@ -634,20 +611,13 @@ export function buildDistantSkylineRig(
       crownInst.count = isLow ? lowCrownCount : crowns.length;
       antInst.visible = !isLow;
       baseBlockInst.count = isLow ? Math.min(lowTowerCount * 2, baseBlockData.length) : baseBlockData.length;
-      baseTreeInst.count = isLow ? Math.min(lowTowerCount * 2, specs.length * 2) : specs.length * 2;
       craneMeshes.forEach((cm, idx) => {
         cm.visible = !isLow || idx === 1;
       });
 
-      // Tint non-shader crowns, base blocks & trees to match atmospheric haze
+      // Tint non-shader crowns & base blocks to match atmospheric haze
       const baseDayTint = tmpCol.set('#d5e2ee').lerp(nightBaseCol, nightFactor * 0.88);
       crownMat.color.copy(baseDayTint).lerp(horizonColor, 0.55);
-      baseTreeMat.color
-        .set('#a8c4ab')
-        .lerp(nightTreeCol, nightFactor * 0.88)
-        .lerp(horizonColor, 0.55);
-      // Low albedo × dim moonlight rendered these as black blobs; a faint night glow keeps the canopies readable.
-      baseTreeMat.emissive.set('#2b4a3f').multiplyScalar(nightFactor * 0.8);
       craneMat.color
         .set('#d99b38')
         .lerp(nightCraneCol, nightFactor * 0.85)

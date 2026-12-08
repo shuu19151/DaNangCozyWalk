@@ -3,7 +3,7 @@ import { STRAIGHT_MEDIAN } from '../data/avenueWalk';
 import { createStaticBoxBatch } from './mergeStatic';
 import { registerBuilding, reserveArea } from './buildings/placement';
 import { buildingHeight, FLOOR_HEIGHT, GROUND_FLOOR_HEIGHT } from './buildings/scale';
-import { createPalmKit } from './street/palm';
+import { createPalmKit } from './foliage';
 import { buildCrosswalkMarks, type CrosswalkMark } from './street/crosswalk';
 import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
 import * as THREE from 'three';
@@ -279,7 +279,6 @@ export function buildCityBoulevard(
   const setbackConcreteMat = trackMat(new THREE.MeshStandardMaterial({ color: '#c4bcb0', roughness: 0.88 }));
   const sandLotMat = trackMat(new THREE.MeshStandardMaterial({ color: '#d7c39c', roughness: 0.96 }));
   const steelMat = trackMat(new THREE.MeshStandardMaterial({ color: '#455059', roughness: 0.46, metalness: 0.58 }));
-  const foliageMat = trackMat(new THREE.MeshStandardMaterial({ color: '#4d7c41', roughness: 0.92 }));
   const fenceBlueMat = trackMat(new THREE.MeshStandardMaterial({ color: '#2b6da3', roughness: 0.55, metalness: 0.2 }));
   const craneYellowMat = trackMat(new THREE.MeshStandardMaterial({ color: '#e2a72b', roughness: 0.5, metalness: 0.35 }));
   const darkRoofMat = trackMat(new THREE.MeshStandardMaterial({ color: '#535c63', roughness: 0.85 }));
@@ -755,23 +754,15 @@ export function buildCityBoulevard(
   const palmKit = createPalmKit(palmBark, palmLeaf, trackGeo, trackMat);
 
   const palmCoords: Array<[number, number, number]> = [];
-  const shrubCoords: Array<[number, number, number]> = [];
 
-  // Median palms & ornamental shrubs
+  // Median palms
   for (const [zStart, zEnd] of medianSegments) {
     for (let z = zStart - 3.2; z > zEnd + 3.2; z -= 8.8) {
       palmCoords.push([0, z, 0.82 + hash2(Math.round(z), 1, 12) * 0.22]);
     }
-    for (let z = zStart - 1.8; z > zEnd + 1.8; z -= 3.2) {
-      shrubCoords.push([(hash2(Math.round(z), 2, 19) - 0.5) * 1.4, z, 0.65 + hash2(Math.round(z), 5, 19) * 0.35]);
-    }
   }
-  // Roundabout island centerpiece palm & shrubs
+  // Roundabout island centerpiece palm
   palmCoords.push([0, secondJunctionZ, 1.05]);
-  for (let a = 0; a < 6; a++) {
-    const ang = (a / 6) * Math.PI * 2;
-    shrubCoords.push([Math.cos(ang) * 1.6, secondJunctionZ + Math.sin(ang) * 1.6, 0.75]);
-  }
   // Outer setback palms along both sides of the boulevard (kept clear of bus shelters and corner walks)
   const shelterZs: Record<number, number> = { [-1]: -54, [1]: -56 };
   for (const side of [-1, 1]) {
@@ -806,20 +797,6 @@ export function buildCityBoulevard(
     treeSoil.setMatrixAt(index, dummy.matrix);
   });
   blvdGroup.add(treePit, treeSoil);
-
-  const shrubGeo = trackGeo(new THREE.IcosahedronGeometry(0.48, 0));
-  const shrubInst = new THREE.InstancedMesh(shrubGeo, foliageMat, shrubCoords.length);
-  shrubCoords.forEach(([sx, sz, sc], i) => {
-    dummy.position.set(sx, 0.64, sz);
-    dummy.rotation.set(0, i * 0.9, 0);
-    dummy.scale.set(sc * 1.15, sc * 0.65, sc);
-    dummy.updateMatrix();
-    shrubInst.setMatrixAt(i, dummy.matrix);
-    const tint = i % 4 === 0 ? 0x7aa352 : i % 3 === 0 ? 0x426e39 : 0x568447;
-    shrubInst.setColorAt(i, tmpColor.setHex(tint));
-  });
-  shrubInst.instanceMatrix.needsUpdate = true;
-  blvdGroup.add(shrubInst);
 
   // Paired double-arm median street lamps every ~28m + outer sidewalk single lamps
   const medianLampZs: number[] = [];
@@ -1174,7 +1151,7 @@ export function buildCityBoulevard(
   const dayMtnCol = new THREE.Color('#6f91ab');
   const nightMtnCol = new THREE.Color('#192536');
 
-  for (const [index, [x, z]] of [...palmCoords, ...outerLampCoords, ...shrubCoords].entries()) {
+  for (const [index, [x, z]] of [...palmCoords, ...outerLampCoords].entries()) {
     const radius = 0.24;
     colliders.push({ id: `boulevard-prop-${index}`, minX: x - radius, maxX: x + radius,
       minZ: z - radius, maxZ: z + radius, tag: 'prop' });

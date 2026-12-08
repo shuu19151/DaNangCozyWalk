@@ -1,4 +1,4 @@
-import { createPalmKit } from './street/palm';
+import { createPalmKit } from './foliage';
 import { registerBuilding } from './buildings/placement';
 import { buildingHeight, FLOOR_HEIGHT, GROUND_FLOOR_HEIGHT, WINDOW_HEIGHT, WINDOW_WIDTH } from './buildings/scale';
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
@@ -79,12 +79,9 @@ export interface CoastalPropPlacement {
     | 'strawUmbrella'
     | 'lounger'
     | 'thung'
-    | 'shrub'
-    | 'flowerBed'
     | 'bench'
     | 'palm'
-    | 'rock'
-    | 'headlandTree';
+    | 'rock';
   lowQualityKeep: boolean;
 }
 
@@ -285,15 +282,6 @@ export function generateCoastalLayout(
     const rotY = -Math.atan(curveSlopeFn(px));
     const idx = Math.round((px + 70) / 4.2);
 
-    props.push({
-      x: px + (rand() - 0.5) * 0.6,
-      z: cz - 35.4,
-      rotY,
-      scale: 0.9 + rand() * 0.25,
-      kind: idx % 2 === 0 ? 'flowerBed' : 'shrub',
-      lowQualityKeep: idx % 2 === 0,
-    });
-
     if (idx % 3 === 0) {
       props.push({
         x: px + 1.5,
@@ -314,18 +302,6 @@ export function generateCoastalLayout(
         lowQualityKeep: idx % 8 === 1,
       });
     }
-  }
-
-  // Landscaped flower beds behind the 4 foreground promenade houses (z = -15.4, strictly non-colliding)
-  for (const fx of [-46.8, -40.2, -33.4, -25.5]) {
-    props.push({
-      x: fx,
-      z: -15.45,
-      rotY: 0,
-      scale: 0.92,
-      kind: 'flowerBed',
-      lowQualityKeep: true,
-    });
   }
 
   // 4. Beachfront parallel rows all the way from x = -68 to x = +84 (outside playable [-20..20])
@@ -517,18 +493,6 @@ export function generateCoastalLayout(
       rotY: rand() * Math.PI * 2,
       scale: 0.8 + rand() * 0.9,
       kind: 'rock',
-      lowQualityKeep: i % 2 === 0,
-    });
-  }
-  for (let i = 0; i < 14; i++) {
-    const tx = 91.5 + (i % 5) * 2.6 + rand() * 1.2;
-    const tz = curveOffsetFn(tx) - 14.0 + Math.floor(i / 5) * 4.4 + (rand() - 0.5) * 2.0;
-    props.push({
-      x: tx,
-      z: tz,
-      rotY: rand() * Math.PI * 2,
-      scale: 0.85 + rand() * 0.55,
-      kind: 'headlandTree',
       lowQualityKeep: i % 2 === 0,
     });
   }
@@ -1409,35 +1373,6 @@ export function buildCoastalTownRig(
   const thungMat = trackMat(new THREE.MeshStandardMaterial({ map: textures.basketWeave, roughness: 0.8 }));
   makeSimpleInst(byKind('thung'), thungGeo, thungMat, 0.05);
 
-  // Landscaped shrubs & flower beds
-  const shrubGeo = trackGeo(new THREE.DodecahedronGeometry(0.65, 0));
-  shrubGeo.translate(0, 0.45, 0);
-  const shrubMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.88 }));
-  makeSimpleInst(
-    byKind('shrub'),
-    shrubGeo,
-    shrubMat,
-    0.22,
-    (p) => [p.scale * 1.25, p.scale * 0.85, p.scale * 1.15],
-    (i) => (i % 2 === 0 ? '#5c8f52' : '#4a7a42'),
-  );
-
-  // Flower bed: terracotta planter + colorful blossom crown
-  const planterGeo = trackGeo(new THREE.BoxGeometry(1.75, 0.34, 0.72));
-  planterGeo.translate(0, 0.17, 0);
-  const planterMat = trackMat(new THREE.MeshStandardMaterial({ color: '#b56045', roughness: 0.85 }));
-  const flowerSoil = trackGeo(new THREE.BoxGeometry(1.55, 0.07, 0.56).translate(0, 0.34, 0));
-  const soilMat = trackMat(new THREE.MeshStandardMaterial({ color: '#514138', roughness: 1 }));
-  const flowerList = byKind('flowerBed');
-  makeSimpleInst(flowerList, planterGeo, planterMat, 0.22);
-  makeSimpleInst(flowerList, flowerSoil, soilMat, 0.22);
-  const blooms = [-0.56, -0.28, 0, 0.28, 0.56].map((x, index) =>
-    new THREE.IcosahedronGeometry(0.13, 0).translate(x, 0.44 + index % 2 * 0.04, index % 2 * 0.19 - 0.09));
-  const flowers = trackGeo(mergeGeometries(blooms));
-  blooms.forEach((geometry) => geometry.dispose());
-  makeSimpleInst(flowerList, flowers, trackMat(new THREE.MeshStandardMaterial({ roughness: 0.85 })),
-    0.22, undefined, (i) => ['#d77682', '#e4b866', '#d96c55'][i % 3]);
-
   const bSeat = new THREE.BoxGeometry(1.4, 0.1, 0.48).translate(0, 0.4, 0);
   const bBack = new THREE.BoxGeometry(1.4, 0.29, 0.08).translate(0, 0.65, -0.2);
   const benchGeo = trackGeo(mergeGeometries([bSeat, bBack]));
@@ -1455,7 +1390,7 @@ export function buildCoastalTownRig(
 
   // Landscaped extra palms along the road green strip
   const palmList = byKind('palm');
-  const updatePalms = createPalmKit(textures.palmBark, textures.palmLeaf, trackGeo, trackMat).build(
+  const updatePalms = createPalmKit(textures.palmBark, textures.palmFrond, trackGeo, trackMat).build(
     group, palmList.map(({ x, z, rotY, scale }) => ({ x, z, scale, yaw: rotY, ground: 0.22, height: 3.12 })),
     palmList.filter(({ lowQualityKeep }) => lowQualityKeep).length,
   );
@@ -1467,14 +1402,6 @@ export function buildCoastalTownRig(
   const rockMat = trackMat(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92 }));
   makeSimpleInst(byKind('rock'), rockGeo, rockMat, 0.06, undefined, (i) =>
     ['#6e6c68', '#7d7870', '#5e5d5a'][i % 3],
-  );
-  makeSimpleInst(
-    byKind('headlandTree'),
-    shrubGeo,
-    shrubMat,
-    0.2,
-    (p) => [p.scale * 1.4, p.scale * 1.35, p.scale * 1.3],
-    (i) => (i % 2 === 0 ? '#3f6e3d' : '#2f5932'),
   );
 
   // 6. Pooled Far-Stretch Tiny NPC Sprites (Beachgoers, Joggers, Vendors, Kids)

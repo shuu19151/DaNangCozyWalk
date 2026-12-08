@@ -14,6 +14,7 @@ import { buildEastSeaPark } from './eastSeaPark';
 import { generateCoastalLayout, getCoastalLayoutColliders } from './coastalTown';
 import { buildCompositeBuilding } from './buildings/compositeBuilding';
 import { BUILDINGS_ENABLED } from './buildings/toggle';
+import { createPalmKit, type PalmMount } from './foliage';
 import {
   applyCameraOcclusionFade,
   type OcclusionUniforms,
@@ -206,37 +207,6 @@ export function buildRegionWorld(
   grassMesh.receiveShadow = true;
   root.add(grassMesh);
 
-  // Low courtyard shrubs tucked tightly behind the 4 foreground promenade houses (z = -14.8..-15.4)
-  const backdropFoliageGeo = trackGeo(new THREE.DodecahedronGeometry(0.85, 0));
-  const backdropFoliageMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: textures.palmLeaf,
-      color: '#7da260',
-      roughness: 0.88,
-    }),
-  );
-  const backdropCount = 12;
-  const backdropTrees = new THREE.InstancedMesh(
-    backdropFoliageGeo,
-    backdropFoliageMat,
-    backdropCount,
-  );
-  backdropTrees.receiveShadow = true;
-  const bDummy = new THREE.Object3D();
-  for (let i = 0; i < backdropCount; i++) {
-    const bx = -51 + i * 2.95 + Math.sin(i * 1.9) * 0.4;
-    const bz = -15.0 - (i % 2) * 0.4;
-    const sc = 0.72 + (i % 3) * 0.18;
-    bDummy.position.set(bx, 0.24 + sc * 0.55, bz);
-    bDummy.rotation.set(0, i * 0.7, 0);
-    bDummy.scale.set(sc * 1.1, sc * 1.05, sc * 1.0);
-    bDummy.updateMatrix();
-    backdropTrees.setMatrixAt(i, bDummy.matrix);
-  }
-  backdropTrees.instanceMatrix.needsUpdate = true;
-  backdropTrees.computeBoundingSphere();
-  root.add(backdropTrees);
-
   // 5. (Ocean mesh is provided by seaAndSky rig)
 
   // Shared emissive materials controlled by day/night cycle (HDR > 1.0 at dusk/night for selective bloom)
@@ -306,97 +276,30 @@ export function buildRegionWorld(
     aoBlobs.push({ x: sign.x, y: gy + 0.015, z: sign.z, sx: 1.9, sz: 1.0 });
   }
 
-  // 8. Instanced Palm Trees (with camera-occlusion dither fade)
-  const trunkParts: THREE.BufferGeometry[] = [];
-  const segCount = 5;
-  for (let s = 0; s < segCount; s++) {
-    const r0 = 0.22 - s * 0.025;
-    const r1 = 0.22 - (s + 1) * 0.025;
-    const seg = new THREE.CylinderGeometry(r1, r0, 0.88, 7);
-    seg.translate(Math.sin(s * 0.25) * 0.16, 0.42 + s * 0.82, 0);
-    seg.rotateZ(-s * 0.045);
-    trunkParts.push(seg);
-  }
-  const mergedTrunkGeo = trackGeo(mergeGeometries(trunkParts));
-  trunkParts.forEach((g) => g.dispose());
-
-  const trunkMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: textures.palmBark,
-      color: '#ffffff',
-      roughness: 0.88,
-    }),
-  );
-  applyCameraOcclusionFade(trunkMat, occlusionUniforms, 1.35);
-
-  const frondParts: THREE.BufferGeometry[] = [];
-  const frondCount = 7;
-  for (let f = 0; f < frondCount; f++) {
-    const angle = (f / frondCount) * Math.PI * 2;
-    const frond = new THREE.ConeGeometry(0.45, 2.3, 4);
-    frond.scale(1.0, 1.0, 0.22);
-    frond.rotateX(Math.PI * 0.62);
-    frond.translate(0, 0.05, 1.05);
-    frond.rotateY(angle);
-    frondParts.push(frond);
-  }
-  for (let c = 0; c < 3; c++) {
-    const ca = (c / 3) * Math.PI * 2 + 0.4;
-    const coco = new THREE.SphereGeometry(0.16, 6, 5);
-    coco.translate(Math.cos(ca) * 0.2, -0.22, Math.sin(ca) * 0.2);
-    frondParts.push(coco);
-  }
-  const mergedCanopyGeo = trackGeo(mergeGeometries(frondParts));
-  frondParts.forEach((g) => g.dispose());
-
-  const canopyMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: textures.palmLeaf,
-      color: '#ffffff',
-      roughness: 0.72,
-    }),
-  );
-  applyCameraOcclusionFade(canopyMat, occlusionUniforms, 1.9);
-
-  const palmCount = region.palmTrees.length;
-  const palmTrunks = new THREE.InstancedMesh(mergedTrunkGeo, trunkMat, palmCount);
-  palmTrunks.castShadow = true;
-  palmTrunks.receiveShadow = true;
-  const palmCanopies = new THREE.InstancedMesh(mergedCanopyGeo, canopyMat, palmCount);
-  palmCanopies.castShadow = true;
-
-  const palmBaseMatrices: THREE.Matrix4[] = [];
-  const palmPhases: number[] = [];
+  // 8. Instanced HD-2D Palm Trees (unified foliage kit with dither occlusion fade & sway)
   const dummy = new THREE.Object3D();
   const tempColor = new THREE.Color();
+  const palmMounts: PalmMount[] = [];
 
   region.palmTrees.forEach((p, idx) => {
     const sc = p.scale ?? 1.0;
     const ry = p.rotationY ?? 0;
     const gy = groundHeightAt(p.x, p.z, region.bounds);
+    tempColor.setHSL(0.26 + ((idx % 5) - 2) * 0.012, 0.34, 0.9 + (idx % 3) * 0.04);
 
-    dummy.position.set(p.x, gy - 0.04, p.z);
-    dummy.rotation.set(0, ry, 0);
-    dummy.scale.setScalar(sc);
-    dummy.updateMatrix();
-    palmTrunks.setMatrixAt(idx, dummy.matrix);
+    palmMounts.push({
+      x: p.x,
+      z: p.z,
+      ground: gy - 0.04,
+      yaw: ry,
+      scale: sc,
+      height: 4.35,
+      lean: 0.06,
+      frondTint: tempColor.getHex(),
+      swayPhase: idx * 0.85,
+    });
 
-    const crownOffset = new THREE.Vector3(0.28 * sc, 4.35 * sc, 0).applyAxisAngle(
-      new THREE.Vector3(0, 1, 0),
-      ry,
-    );
-    dummy.position.set(p.x + crownOffset.x, gy + crownOffset.y, p.z + crownOffset.z);
-    dummy.rotation.set(0, ry, 0);
-    dummy.scale.setScalar(sc);
-    dummy.updateMatrix();
-    palmCanopies.setMatrixAt(idx, dummy.matrix);
-    palmBaseMatrices.push(dummy.matrix.clone());
-    palmPhases.push(idx * 0.85);
-
-    tempColor.setHSL(0.26 + ((idx % 5) - 2) * 0.012, 0.45, 0.88 + (idx % 3) * 0.04);
-    palmCanopies.setColorAt(idx, tempColor);
-
-    aoBlobs.push({ x: p.x, y: gy + 0.015, z: p.z, sx: 1.5 * sc, sz: 1.5 * sc });
+    aoBlobs.push({ x: p.x, y: gy + 0.015, z: p.z, sx: 1.6 * sc, sz: 1.6 * sc });
 
     if (
       p.x >= region.bounds.playableMinX &&
@@ -414,12 +317,19 @@ export function buildRegionWorld(
       });
     }
   });
-  palmTrunks.instanceMatrix.needsUpdate = true;
-  palmCanopies.instanceMatrix.needsUpdate = true;
-  if (palmCanopies.instanceColor) palmCanopies.instanceColor.needsUpdate = true;
-  palmTrunks.computeBoundingSphere();
-  palmCanopies.computeBoundingSphere();
-  root.add(palmTrunks, palmCanopies);
+
+  const beachPalms = createPalmKit(
+    textures.palmBark,
+    textures.palmFrond,
+    trackGeo,
+    trackMat,
+    {
+      variant: 'beach',
+      includeCoconuts: true,
+      occlusion: occlusionUniforms,
+      castShadow: true,
+    },
+  ).buildAnimated(root, palmMounts);
 
   // 9. Instanced Beach Umbrellas & Lounge Mats
   const umbPoleParts: THREE.BufferGeometry[] = [new THREE.CylinderGeometry(0.05, 0.06, 2.25, 7)];
@@ -753,16 +663,7 @@ export function buildRegionWorld(
     occlusionUniforms,
     animateProps: (elapsed) => {
       // Animate palm fronds swaying gently in sea breeze
-      for (let i = 0; i < palmBaseMatrices.length; i++) {
-        palmBaseMatrices[i].decompose(matPos, matQuat, matScale);
-        const sway = Math.sin(elapsed * 1.45 + palmPhases[i]) * 0.045;
-        swayEuler.set(sway * 0.6, 0, sway);
-        swayQuat.setFromEuler(swayEuler);
-        matQuat.multiply(swayQuat);
-        matWork.compose(matPos, matQuat, matScale);
-        palmCanopies.setMatrixAt(i, matWork);
-      }
-      palmCanopies.instanceMatrix.needsUpdate = true;
+      beachPalms.animate(elapsed);
 
       // Gentle rock for basket boats near shoreline
       for (let i = 0; i < boatBaseMatrices.length; i++) {
