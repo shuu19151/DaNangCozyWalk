@@ -1,9 +1,17 @@
 import type { PedestrianTraffic } from './pedestrianTraffic';
-import { createPalmKit } from './foliage';
+import {
+  applyGrassWorldUVs,
+  createGrassDetailKit,
+  createGrassMaterial,
+  createPalmKit,
+  GRASS_TILE_METERS,
+  GRASS_WILDFLOWER_COLORS,
+  updateGrassDayNight,
+  type GrassTuftMount,
+} from './foliage';
 import { reserveCurvedStrip } from './buildings/placement';
 import { buildCoastalCrosswalks } from './street/crosswalk';
 import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
-import { getVergeTexture } from './streetscape';
 import type { ColliderAABB } from '../types/game';
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { getBayCurveOffsetZ, getBayCurveSlope } from './bayCurve';
@@ -538,15 +546,8 @@ export function buildCoastalSceneryRig(
       roughness: 0.85,
     }),
   );
-  const vergeDay = new THREE.Color('#dde5d5');
-  const vergeNight = new THREE.Color('#819798');
-  const medianGrassMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: getVergeTexture(),
-      color: vergeDay,
-      roughness: 0.92,
-    }),
-  );
+  const lawnGrassMat = createGrassMaterial(textures.grassTile, trackMat, 'lawn');
+  const medianGrassMat = createGrassMaterial(textures.grassTile, trackMat, 'median');
   const curbMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: '#e2ddd0',
@@ -611,22 +612,20 @@ export function buildCoastalSceneryRig(
     group.add(road);
   }
 
-  function tileVerge(geometry: THREE.BufferGeometry) {
-    const { position, uv } = geometry.attributes;
-    for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / 3, position.getZ(i) / 3);
-  }
-  tileVerge(farLandGeo);
+  applyGrassWorldUVs(farLandGeo, GRASS_TILE_METERS, getBayCurveOffsetZ);
   const nearWalkMesh = new THREE.Mesh(nearWalkGeo, sidewalkMat);
   nearWalkMesh.receiveShadow = true;
   const farWalkWestMesh = new THREE.Mesh(farWalkWestGeo, sidewalkMat);
   farWalkWestMesh.receiveShadow = true;
   const farWalkEastMesh = new THREE.Mesh(farWalkEastGeo, sidewalkMat);
   farWalkEastMesh.receiveShadow = true;
+  const farLandMesh = new THREE.Mesh(farLandGeo, lawnGrassMat);
+  farLandMesh.receiveShadow = true;
   group.add(
     nearWalkMesh,
     farWalkWestMesh,
     farWalkEastMesh,
-    new THREE.Mesh(farLandGeo, medianGrassMat),
+    farLandMesh,
     new THREE.Mesh(farPromGeo, farPromMat),
     new THREE.Mesh(farCurbGeo, curbMat),
   );
@@ -657,15 +656,98 @@ export function buildCoastalSceneryRig(
   const crossingRight = AVENUE_COAST_CROSSING_X + AVENUE_COAST_CROSSING_HALF_WIDTH;
   const eastCrossLeft = 22.5 - AVENUE_COAST_CROSSING_HALF_WIDTH;
   const eastCrossRight = 22.5 + AVENUE_COAST_CROSSING_HALF_WIDTH;
-  for (const [from, to] of [[roadXMin, crossingLeft], [crossingRight, -junctionClearX], [junctionClearX, roadXMax]]) {
+  const medianRanges: ReadonlyArray<[number, number]> = [
+    [roadXMin, crossingLeft],
+    [crossingRight, -junctionClearX],
+    [junctionClearX, roadXMax],
+  ];
+  for (const [from, to] of medianRanges) {
     const medianGeo = trackGeo(createCurvedStripGeometry(from, to, roadSegs, -24.4, -26.4, 0.33, 24));
-    tileVerge(medianGeo);
-    group.add(new THREE.Mesh(medianGeo, medianGrassMat));
+    applyGrassWorldUVs(medianGeo, GRASS_TILE_METERS, getBayCurveOffsetZ);
+    const medianMesh = new THREE.Mesh(medianGeo, medianGrassMat);
+    medianMesh.receiveShadow = true;
+    group.add(medianMesh);
     for (const cz of [-24.4, -26.4]) {
       const edge = trackGeo(createCurvedStripGeometry(from, to, roadSegs, cz - 0.14, cz + 0.14, 0.34));
       group.add(new THREE.Mesh(edge, curbMat));
     }
   }
+
+  // Layer-2 swaying grass blade tufts & sparse pastel wildflowers across medians and coastal verge
+  const tuftMounts: GrassTuftMount[] = [];
+  const pickFlower = (idx: number, seed: number): string | undefined =>
+    hash2(idx, 19, seed) < 0.28
+      ? GRASS_WILDFLOWER_COLORS[Math.floor(hash2(idx, 29, seed) * GRASS_WILDFLOWER_COLORS.length)]
+      : undefined;
+
+  // 1) Võ Nguyên Giáp coastal median tufts
+  let tuftIdx = 0;
+  for (const [from, to] of medianRanges) {
+    for (let tx = Math.max(-78, from + 1.2); tx <= Math.min(82, to - 1.2); tx += 2.35) {
+      if (hash2(tuftIdx, 3, 613) < 0.28) {
+        tuftIdx++;
+        continue;
+      }
+      const jitterX = (hash2(tuftIdx, 5, 613) - 0.5) * 1.1;
+      const wx = tx + jitterX;
+      const wz = getBayCurveOffsetZ(wx) - 25.4 + (hash2(tuftIdx, 7, 613) - 0.5) * 1.15;
+      tuftMounts.push({
+        x: wx,
+        z: wz,
+        ground: 0.33,
+        yaw: (hash2(tuftIdx, 11, 613) - 0.5) * 1.4,
+        scale: 0.85 + hash2(tuftIdx, 13, 613) * 0.38,
+        flowerTint: pickFlower(tuftIdx, 613),
+        lowQualityKeep: tuftIdx % 3 === 0,
+      });
+      tuftIdx++;
+    }
+  }
+
+  // 2) Coastal inland verge lawn along Võ Nguyên Giáp (skipping Phạm Văn Đồng avenue opening)
+  for (let tx = -72; tx <= 74; tx += 2.6) {
+    if (Math.abs(tx) < cornerOuterX - 1.5) continue;
+    for (let row = 0; row < 4; row++) {
+      const id = tuftIdx++;
+      if (hash2(id, 3, 641) < 0.42) continue;
+      const wx = tx + (hash2(id, 5, 641) - 0.5) * 1.9;
+      const depthOffset = 36.1 + row * 2.55 + (hash2(id, 7, 641) - 0.5) * 1.4;
+      const wz = getBayCurveOffsetZ(wx) - depthOffset;
+      tuftMounts.push({
+        x: wx,
+        z: wz,
+        ground: 0.22,
+        yaw: (hash2(id, 11, 641) - 0.5) * 1.6,
+        scale: 0.9 + hash2(id, 13, 641) * 0.45,
+        flowerTint: pickFlower(id, 641),
+        lowQualityKeep: row < 2 && id % 3 === 0,
+      });
+    }
+  }
+
+  // 3) Phạm Văn Đồng boulevard straight median tufts
+  for (let tz = -46.5; tz >= -112; tz -= 2.4) {
+    const id = tuftIdx++;
+    if (hash2(id, 3, 673) < 0.25) continue;
+    const wx = (hash2(id, 5, 673) - 0.5) * 2.1;
+    const wz = tz + (hash2(id, 7, 673) - 0.5) * 1.1;
+    tuftMounts.push({
+      x: wx,
+      z: wz,
+      ground: 0.475,
+      yaw: (hash2(id, 11, 673) - 0.5) * 1.5,
+      scale: 0.88 + hash2(id, 13, 673) * 0.36,
+      flowerTint: pickFlower(id, 673),
+      lowQualityKeep: id % 3 === 0,
+    });
+  }
+
+  const grassDetails = createGrassDetailKit(
+    textures.grassTuft,
+    textures.grassWildflower,
+    trackGeo,
+    trackMat,
+  ).build(group, tuftMounts);
   // Near sidewalk curb broken cleanly at both coastal crosswalks (x = ±22.5)
   for (const [from, to] of [
     [roadXMin, crossingLeft],
@@ -882,7 +964,11 @@ export function buildCoastalSceneryRig(
         coastalTown.update(dt, elapsed, activeCamera, cameraYaw, quality, sample, duskFactor);
       }
 
-      medianGrassMat.color.lerpColors(vergeDay, vergeNight, nightFactor);
+      updateGrassDayNight(lawnGrassMat, nightFactor, 'lawn');
+      updateGrassDayNight(medianGrassMat, nightFactor, 'median');
+      grassDetails.animate(elapsed);
+      grassDetails.setDayNight(nightFactor);
+      grassDetails.setQuality(quality);
       curbMat.emissiveIntensity = 0.04 + nightFactor * 0.24;
 
       // Road lamps & asphalt light pools at dusk/night

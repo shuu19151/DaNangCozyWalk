@@ -101,31 +101,3 @@ export function buildAvenueStreetscape(
   return (night: number) => lamps.update(night * 0.85);
 }
 
-let vergeTexture: THREE.CanvasTexture | undefined;
-
-export function getVergeTexture() {
-  if (vergeTexture) return vergeTexture;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 32;
-  const ctx = canvas.getContext('2d')!;
-  const colors = ['#405842', '#465e44', '#4a6248', '#3c5440'];
-  for (let y = 0; y < 32; y++) {
-    for (let x = 0; x < 32; x++) {
-      const pattern = Math.imul(x + 23, 374761393) ^ Math.imul(y + 7, 668265263);
-      ctx.fillStyle = colors[(pattern ^ (pattern >>> 11)) & 3];
-      ctx.fillRect(x, y, 1, 1);
-    }
-  }
-  for (const [x, y] of [[5, 21], [18, 6], [28, 26]]) {
-    ctx.fillStyle = '#526c4b';
-    ctx.fillRect(x - 1, y, 3, 1);
-    ctx.fillRect(x, y - 1, 1, 3);
-    ctx.fillStyle = '#828368';
-    ctx.fillRect(x, y, 1, 1);
-  }
-  vergeTexture = new THREE.CanvasTexture(canvas);
-  vergeTexture.colorSpace = THREE.SRGBColorSpace;
-  vergeTexture.magFilter = THREE.NearestFilter;
-  vergeTexture.wrapS = vergeTexture.wrapT = THREE.RepeatWrapping;
-  return vergeTexture;
-}

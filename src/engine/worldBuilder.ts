@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ColliderAABB, QualityLevel, RegionDefinition } from '../types/game';
 import { setSandWorldUVs, type ProceduralTextureSet } from './textures';
-import { groundHeightAt } from './math';
+import { groundHeightAt, hash2 } from './math';
 import { buildSeaAndSkyRig } from './seaAndSky';
 import { buildCoastalSceneryRig, type CoastalSceneryRig } from './coastalScenery';
 import { getBayCurveOffsetZ, getBayCurveSlope } from './bayCurve';
@@ -14,7 +14,20 @@ import { buildEastSeaPark } from './eastSeaPark';
 import { generateCoastalLayout, getCoastalLayoutColliders } from './coastalTown';
 import { buildCompositeBuilding } from './buildings/compositeBuilding';
 import { BUILDINGS_ENABLED } from './buildings/toggle';
-import { createPalmKit, type PalmMount } from './foliage';
+import {
+  applyGrassWorldUVs,
+  createGrassMaterial,
+  createPalmKit,
+  createRoundedShrubFlowerTexture,
+  createRoundedShrubKit,
+  GRASS_TILE_METERS,
+  SHRUB_SIZE_SPECS,
+  updateGrassDayNight,
+  type PalmMount,
+  type RoundedShrubMount,
+  type ShrubPalette,
+  type ShrubSize,
+} from './foliage';
 import {
   applyCameraOcclusionFade,
   type OcclusionUniforms,
@@ -195,17 +208,62 @@ export function buildRegionWorld(
 
   // Inland lawn ground under the city skyline towers (behind far sidewalk z = -34)
   const grassGeo = trackGeo(new THREE.BoxGeometry(118, 0.12, 88));
-  const grassMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: textures.grassTile,
-      color: '#a9bd8d',
-      roughness: 0.94,
-    }),
-  );
+  applyGrassWorldUVs(grassGeo, GRASS_TILE_METERS, undefined, -36.5, -77.5);
+  const grassMat = createGrassMaterial(textures.grassTile, trackMat, 'lawn');
   const grassMesh = new THREE.Mesh(grassGeo, grassMat);
   grassMesh.position.set(-36.5, 0.08, -77.5);
   grassMesh.receiveShadow = true;
   root.add(grassMesh);
+
+  // Trial row of 3-size rounded pixel-art shrubs along the promenade–sidewalk seam (z ≈ -16.2)
+  const mixedFlowerTex = createRoundedShrubFlowerTexture();
+  const roundedShrubKit = createRoundedShrubKit(
+    textures.shrubDome,
+    textures.shrubSprout,
+    textures.shrubBlossom,
+    trackGeo,
+    trackMat,
+    { castShadow: true, receiveShadow: true, includeShadow: true, mixedFlowerTexture: mixedFlowerTex },
+  );
+  const borderShrubMounts: RoundedShrubMount[] = [];
+  const sizeChoices: readonly ShrubSize[] = ['small', 'medium', 'large'];
+  const paletteChoices: readonly ShrubPalette[] = ['olive', 'emerald'];
+  const tintChoices = ['#88c448', '#78b842', '#93c952', '#74c48a', '#62b47c', '#80cca0'] as const;
+  let sx = -55.8;
+  let shrubIdx = 0;
+  while (sx <= -19.6) {
+    const rSize = hash2(shrubIdx, 11, 401);
+    const size: ShrubSize = sizeChoices[Math.floor(rSize * 3) % 3];
+    const spec = SHRUB_SIZE_SPECS[size];
+    const scale = 0.92 + hash2(shrubIdx, 23, 401) * 0.16;
+    const halfW = spec.width * scale * 0.5;
+    if (shrubIdx > 0) sx += halfW;
+    if (sx > -19.6) break;
+
+    const palette = paletteChoices[Math.floor(hash2(shrubIdx, 37, 401) * 2) % 2];
+    const tintBucket = palette === 'olive' ? 0 : 3;
+    const tint = tintChoices[tintBucket + (Math.floor(hash2(shrubIdx, 43, 401) * 3) % 3)];
+    const hasFlowers = hash2(shrubIdx, 59, 401) < 0.42;
+    const zJitter = (hash2(shrubIdx, 71, 401) - 0.5) * 0.1;
+
+    borderShrubMounts.push({
+      x: sx,
+      z: -16.2 + spec.width * scale * 0.28 + zJitter,
+      ground: 0.24,
+      size,
+      palette,
+      tint,
+      flowers: hasFlowers ? 'mixed' : undefined,
+      yaw: hash2(shrubIdx, 83, 401) * Math.PI * 2,
+      scale,
+      lowQualityKeep: shrubIdx % 3 !== 2,
+    });
+
+    const gap = 0.18 + hash2(shrubIdx, 97, 401) * 0.55;
+    sx += halfW + gap;
+    shrubIdx++;
+  }
+  const setBorderShrubQuality = roundedShrubKit.build(root, borderShrubMounts);
 
   // 5. (Ocean mesh is provided by seaAndSky rig)
 
@@ -683,8 +741,10 @@ export function buildRegionWorld(
       seaAndSky.update(dt, elapsed, cameraYaw, quality, sample, zenithColor, horizonColor,
         sunDirection, sunColor, cloudColor, playerX, playerZ, playerMoving);
       coastalScenery.update(dt, elapsed, cameraYaw, quality, sample, horizonColor);
+      setBorderShrubQuality(quality);
 
       const { nightFactor, goldenFactor } = sample;
+      updateGrassDayNight(grassMat, nightFactor, 'lawn');
       const lampWarmth = Math.max(0, (nightFactor - 0.08) / 0.92 + goldenFactor * 0.42);
       lampGlowMaterial.emissiveIntensity = 0.65 + lampWarmth * 3.1;
       windowGlowMaterial.emissiveIntensity = 0.42 + lampWarmth * 1.9;
@@ -696,6 +756,7 @@ export function buildRegionWorld(
       root.remove(seaAndSky.group, coastalScenery.group);
       seaAndSky.dispose();
       coastalScenery.dispose();
+      mixedFlowerTex.dispose();
       disposeOwnedMeshes(root, disposableGeos, disposableMats);
     },
   };

@@ -41,3 +41,17 @@ export {
   createShrubSproutTexture,
   type FoliageTextureSet,
 } from './textures';
+export {
+  applyGrassWorldUVs,
+  createGrassDetailKit,
+  createGrassMaterial,
+  createGrassTileTexture,
+  createGrassTuftTexture,
+  createGrassWildflowerTexture,
+  GRASS_TILE_METERS,
+  GRASS_WILDFLOWER_COLORS,
+  updateGrassDayNight,
+  type GrassDetailHandle,
+  type GrassTuftMount,
+  type GrassVariant,
+} from './grass';

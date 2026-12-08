@@ -3,7 +3,7 @@ import { STRAIGHT_MEDIAN } from '../data/avenueWalk';
 import { createStaticBoxBatch } from './mergeStatic';
 import { registerBuilding, reserveArea } from './buildings/placement';
 import { buildingHeight, FLOOR_HEIGHT, GROUND_FLOOR_HEIGHT } from './buildings/scale';
-import { createPalmKit } from './foliage';
+import { applyGrassWorldUVs, createPalmKit, GRASS_TILE_METERS } from './foliage';
 import { buildCrosswalkMarks, type CrosswalkMark } from './street/crosswalk';
 import { buildStreetLamps, type StreetLampMount } from './street/streetLamp';
 import * as THREE from 'three';
@@ -605,7 +605,13 @@ export function buildCityBoulevard(
     const len = zStart - zEnd;
     const midZ = (zStart + zEnd) / 2;
     addBox(medianW, 0.14, len, 0, 0.4, midZ, curbMat);
-    strip(0, midZ, medianW - 0.52, len - 0.5, 0.475, grass);
+    const medianTurfGeo = trackGeo(new THREE.PlaneGeometry(medianW - 0.52, len - 0.5));
+    medianTurfGeo.rotateX(-Math.PI / 2);
+    applyGrassWorldUVs(medianTurfGeo, GRASS_TILE_METERS, undefined, 0, midZ);
+    const medianTurf = new THREE.Mesh(medianTurfGeo, grass);
+    medianTurf.position.set(0, 0.475, midZ);
+    medianTurf.receiveShadow = true;
+    blvdGroup.add(medianTurf);
     // Rounded end caps on median noses
     for (const endCapZ of [zStart, zEnd]) {
       const cap = new THREE.Mesh(

@@ -7,7 +7,13 @@ import type { ColliderAABB, RegionBounds } from '../types/game';
 import { hash2 } from './math';
 import { BUILDINGS_ENABLED } from './buildings/toggle';
 import { roadSignTexture } from './street/signs';
-import { createShrubKit, type ShrubMount } from './foliage';
+import {
+  applyGrassWorldUVs,
+  createGrassMaterial,
+  createShrubKit,
+  GRASS_TILE_METERS,
+  type ShrubMount,
+} from './foliage';
 import type { ProceduralTextureSet } from './textures';
 
 /** Avenue towers and coastal hotels of the park; shared by the builder and the early footprint registration. */
@@ -80,9 +86,9 @@ export function buildEastSeaPark(
   box(24, 0.14, 0.56, 0, 0.166, beachEdge + 0.37, stone);
   box(23.5, 0.09, 0.46, 0, 0.117, beachEdge + 0.83, stone);
 
-  const gardenSoil = trackMat(new THREE.MeshStandardMaterial({
-    map: textures.grassTile, color: '#889965', roughness: 0.94,
-  }));
+  const gardenSoil = createGrassMaterial(textures.grassTile, trackMat, 'planter');
+  const gardenSoilGeo = trackGeo(new THREE.BoxGeometry(1.13, 0.04, 3.0));
+  applyGrassWorldUVs(gardenSoilGeo, GRASS_TILE_METERS);
   const gardens: ColliderAABB[] = [];
   const shrubMounts: ShrubMount[] = [];
   const blossomPalette = ['#f0c45a', '#e0785a', '#f5efe2'] as const;
@@ -90,7 +96,10 @@ export function buildEastSeaPark(
   for (const [bedIdx, x] of ([-18.3, 18.3] as const).entries()) {
     const z = -11.7;
     box(1.3, 0.14, 3.2, x, 0.30, z, stone);
-    box(1.13, 0.04, 3.00, x, 0.38, z, gardenSoil);
+    const soilMesh = new THREE.Mesh(gardenSoilGeo, gardenSoil);
+    soilMesh.position.set(x, 0.38, z);
+    soilMesh.receiveShadow = true;
+    root.add(soilMesh);
     for (const [slotIdx, dz] of ([-1.0, 0, 0.92] as const).entries()) {
       const idx = bedIdx * 3 + slotIdx;
       const isCenter = slotIdx === 1;

@@ -53,6 +53,8 @@ export interface ProceduralTextureSet {
   plazaStone: THREE.CanvasTexture;
   asphaltGrain: THREE.CanvasTexture;
   grassTile: THREE.CanvasTexture;
+  grassTuft: THREE.CanvasTexture;
+  grassWildflower: THREE.CanvasTexture;
   plasterWall: THREE.CanvasTexture;
   terracottaRoof: THREE.CanvasTexture;
   woodPlank: THREE.CanvasTexture;
@@ -142,18 +144,6 @@ export function createProceduralTextures(): ProceduralTextureSet {
   }
   const asphaltGrain = makeCrispTexture(asphalt.canvas, 2, 2);
 
-  // 3. Coastal grass / planter strip (16x16)
-  const grassC = createPixelCanvas(16, 16);
-  for (let y = 0; y < 16; y++) {
-    for (let x = 0; x < 16; x++) {
-      const r = hash2(x, y, 42);
-      grassC.ctx.fillStyle =
-        r > 0.78 ? '#65983e' : r > 0.35 ? '#518030' : '#406b24';
-      grassC.ctx.fillRect(x, y, 1, 1);
-    }
-  }
-  const grassTile = makeCrispTexture(grassC.canvas, 24, 3);
-
   // 4. Plaster wall with subtle brick speckle & base trim
   const wallC = createPixelCanvas(16, 16);
   for (let y = 0; y < 16; y++) {
@@ -223,9 +213,19 @@ export function createProceduralTextures(): ProceduralTextureSet {
   }
   const windowShutter = makeCrispTexture(shutC.canvas, 1, 1);
 
-  // 8. Procedural HD-2D foliage textures (bark, alpha frond, shrub cards, rounded dome & sprout)
+  // 8. Procedural HD-2D foliage textures (bark, alpha frond, shrub cards, rounded dome, sprout & unified grass)
   const foliageTextures = createFoliageTextures();
-  const { palmBark, palmFrond, shrubLeaf, shrubBlossom, shrubDome, shrubSprout } = foliageTextures;
+  const {
+    palmBark,
+    palmFrond,
+    shrubLeaf,
+    shrubBlossom,
+    shrubDome,
+    shrubSprout,
+    grassTile,
+    grassTuft,
+    grassWildflower,
+  } = foliageTextures;
 
   // 9. Palm leaf pixel texture (16x16)
   const leafC = createPixelCanvas(16, 16);
@@ -318,6 +318,8 @@ export function createProceduralTextures(): ProceduralTextureSet {
     plazaStone,
     asphaltGrain,
     grassTile,
+    grassTuft,
+    grassWildflower,
     plasterWall,
     terracottaRoof,
     woodPlank,
@@ -343,6 +345,8 @@ export function createProceduralTextures(): ProceduralTextureSet {
     plazaStone,
     asphaltGrain,
     grassTile,
+    grassTuft,
+    grassWildflower,
     plasterWall,
     terracottaRoof,
     woodPlank,

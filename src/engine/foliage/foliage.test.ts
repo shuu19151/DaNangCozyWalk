@@ -2,16 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
+  applyGrassWorldUVs,
   biasNormalsUpward,
   createArchedFrondGeometry,
   createCrossedLeafCardsGeometry,
   createCurvedTrunkGeometry,
+  createGrassDetailKit,
+  createGrassMaterial,
   createPalmKit,
   createRoundedShrubKit,
   createShrubClusterGeometry,
   createShrubKit,
+  GRASS_WILDFLOWER_COLORS,
   palmCanopyPosition,
   SHRUB_SIZE_SPECS,
+  updateGrassDayNight,
 } from './index';
 
 test('arched frond geometry spans expected length with inverted-V cross-section and unit UVs', () => {
@@ -255,4 +260,71 @@ test('rounded shrubs batch the four-color flowers with the matching size, transf
   mats.forEach((m) => m.dispose());
   leafTexture.dispose();
   flowerTexture.dispose();
+});
+
+test('applyGrassWorldUVs maps straight and curved surfaces consistently and updateGrassDayNight keeps night readable', () => {
+  const geo = new THREE.PlaneGeometry(8, 4);
+  geo.rotateX(-Math.PI / 2);
+  applyGrassWorldUVs(geo, 4.0, (x) => x * 0.5, 10, 20);
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const wx = pos.getX(i) + 10;
+    const wz = pos.getZ(i) + 20;
+    assert.ok(Math.abs(uv.getX(i) - wx / 4.0) < 1e-5);
+    assert.ok(Math.abs(uv.getY(i) - (wz - wx * 0.5) / 4.0) < 1e-5);
+  }
+  geo.dispose();
+
+  const mats: THREE.Material[] = [];
+  const dummyTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  const mat = createGrassMaterial(dummyTex, (m) => { mats.push(m); return m; }, 'lawn');
+
+  updateGrassDayNight(mat, 0, 'lawn');
+  assert.equal(mat.emissiveIntensity, 0);
+
+  updateGrassDayNight(mat, 1, 'lawn');
+  assert.ok(mat.emissiveIntensity > 0.3, `expected readable moss-green night emissive, got ${mat.emissiveIntensity}`);
+  assert.ok(mat.emissive.g > mat.emissive.r, 'night emissive floor should be green-biased');
+
+  mats.forEach((m) => m.dispose());
+  dummyTex.dispose();
+});
+
+test('grass detail kit batches swaying tufts and pastel wildflowers with Low-quality trimming', () => {
+  const group = new THREE.Group();
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+  const dummyTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+
+  const handle = createGrassDetailKit(
+    dummyTex,
+    dummyTex,
+    (g) => { geos.push(g); return g; },
+    (m) => { mats.push(m); return m; },
+  ).build(group, [
+    { x: 0, z: -25, ground: 0.33, flowerTint: GRASS_WILDFLOWER_COLORS[0], lowQualityKeep: true },
+    { x: 2, z: -25, ground: 0.33, lowQualityKeep: false },
+    { x: 4, z: -25, ground: 0.33, flowerTint: GRASS_WILDFLOWER_COLORS[1], lowQualityKeep: false },
+  ]);
+
+  assert.equal(group.children.length, 2);
+  const [tufts, flowers] = group.children as THREE.InstancedMesh[];
+  assert.equal(tufts.count, 3);
+  assert.equal(flowers.count, 2);
+
+  handle.setQuality('low');
+  assert.equal(tufts.count, 1);
+  assert.equal(flowers.count, 1);
+
+  handle.setQuality('high');
+  assert.equal(tufts.count, 3);
+  assert.equal(flowers.count, 2);
+
+  handle.animate(2.5);
+  handle.setDayNight(0.8);
+
+  geos.forEach((g) => g.dispose());
+  mats.forEach((m) => m.dispose());
+  dummyTex.dispose();
 });

@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { hash2 } from '../math';
+import {
+  createGrassTileTexture,
+  createGrassTuftTexture,
+  createGrassWildflowerTexture,
+} from './grass';
 
 function makePixelCanvas(width: number, height: number) {
   const canvas = document.createElement('canvas');
@@ -359,6 +364,9 @@ export interface FoliageTextureSet {
   shrubBlossom: THREE.CanvasTexture;
   shrubDome: THREE.CanvasTexture;
   shrubSprout: THREE.CanvasTexture;
+  grassTile: THREE.CanvasTexture;
+  grassTuft: THREE.CanvasTexture;
+  grassWildflower: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -369,6 +377,9 @@ export function createFoliageTextures(): FoliageTextureSet {
   const shrubBlossom = createShrubBlossomTexture();
   const shrubDome = createShrubDomeTexture();
   const shrubSprout = createShrubSproutTexture();
+  const grassTile = createGrassTileTexture();
+  const grassTuft = createGrassTuftTexture();
+  const grassWildflower = createGrassWildflowerTexture();
   return {
     palmBark,
     palmFrond,
@@ -376,6 +387,9 @@ export function createFoliageTextures(): FoliageTextureSet {
     shrubBlossom,
     shrubDome,
     shrubSprout,
+    grassTile,
+    grassTuft,
+    grassWildflower,
     dispose: () => {
       palmBark.dispose();
       palmFrond.dispose();
@@ -383,6 +397,9 @@ export function createFoliageTextures(): FoliageTextureSet {
       shrubBlossom.dispose();
       shrubDome.dispose();
       shrubSprout.dispose();
+      grassTile.dispose();
+      grassTuft.dispose();
+      grassWildflower.dispose();
     },
   };
 }
