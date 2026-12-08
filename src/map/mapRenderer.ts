@@ -1,6 +1,5 @@
 import { getStaticBoxSourceBounds } from '../engine/mergeStatic';
 import * as THREE from 'three';
-import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import {
   latLngToWorldXZ,
   MAP_PIXEL_HEIGHT,
@@ -11,7 +10,7 @@ import {
   WORLD_SPAN_X,
   WORLD_SPAN_Z,
 } from '../data/mapRegions';
-import { mapToWorld, worldToMap } from '../data/worldMap';
+import { LOCAL_MAP_VIEW } from '../data/mapProjection';
 import { getBayCurveOffsetZ } from '../engine/bayCurve';
 import type { RegionDefinition } from '../types/game';
 
@@ -79,7 +78,8 @@ const MAP_PALETTE = {
   sand: 0xe6d3a7,
   promenade: 0xdccaa4,
   plaza: 0xdfb8a2,
-  road: 0xcab690,
+  road: 0x8c8275,
+  roadMarking: 0xf3e5c1,
   grass: 0x82a96b,
   foliage: 0x4c7e49,
   mountain: 0x3b6845,
@@ -109,6 +109,10 @@ function classifyMeshColor(
   const h = worldBox.max.y - worldBox.min.y;
   const bayShore = shoreZ + getBayCurveOffsetZ(cx);
 
+  if (mat?.name === 'map-asphalt') return MAP_PALETTE.road;
+  if (mat?.name === 'map-sidewalk') return MAP_PALETTE.promenade;
+  if (mat?.name === 'map-road-marking') return MAP_PALETTE.roadMarking;
+  if (name === 'map-ocean') return MAP_PALETTE.waterShallow;
   if (name.includes('water') || name.includes('sea') || name.includes('ocean')) {
     if (cz > bayShore + 42) return MAP_PALETTE.waterDeep;
     if (cz > bayShore + 16) return MAP_PALETTE.waterMid;
@@ -152,15 +156,17 @@ function classifyMeshColor(
 /**
  * Renders the live 3D worldRoot once through a top-down OrthographicCamera into an offscreen
  * WebGLRenderTarget (2x oversampled), temporarily swapping meshes to flat unlit map materials,
- * and returns a crisp 1-px-per-tile downscaled canvas.
+ * and returns a crisp downscaled canvas matching the local metre viewport.
  */
 function captureOrthographicPass(
   renderer: THREE.WebGLRenderer,
   worldRoot: THREE.Object3D,
   shoreZ: number,
+  hidden: readonly THREE.Object3D[],
 ): HTMLCanvasElement | null {
-  const capW = MAP_PIXEL_WIDTH * 2;
-  const capH = MAP_PIXEL_HEIGHT * 2;
+  const { bounds, spanX, spanZ, width, height } = LOCAL_MAP_VIEW;
+  const capW = width * 2;
+  const capH = height * 2;
 
   const renderTarget = new THREE.WebGLRenderTarget(capW, capH, {
     minFilter: THREE.NearestFilter,
@@ -171,13 +177,13 @@ function captureOrthographicPass(
     stencilBuffer: false,
   });
 
-  const cx = (WORLD_MAP_BOUNDS.minX + WORLD_MAP_BOUNDS.maxX) * 0.5;
-  const cz = (WORLD_MAP_BOUNDS.minZ + WORLD_MAP_BOUNDS.maxZ) * 0.5;
+  const cx = (bounds.minX + bounds.maxX) * 0.5;
+  const cz = (bounds.minZ + bounds.maxZ) * 0.5;
   const ortho = new THREE.OrthographicCamera(
-    -WORLD_SPAN_Z / 2,
-    WORLD_SPAN_Z / 2,
-    WORLD_SPAN_X / 2,
-    -WORLD_SPAN_X / 2,
+    -spanZ / 2,
+    spanZ / 2,
+    spanX / 2,
+    -spanX / 2,
     1,
     460,
   );
@@ -211,9 +217,12 @@ function captureOrthographicPass(
   const prevClearAlpha = renderer.getClearAlpha();
 
   try {
+    for (const obj of hidden) {
+      savedVisibility.push({ obj, visible: obj.visible });
+      obj.visible = false;
+    }
     worldRoot.updateMatrixWorld(true);
-    worldRoot.traverse((obj) => {
-      if (!obj.visible) return;
+    worldRoot.traverseVisible((obj) => {
       if (obj instanceof THREE.Line || obj instanceof THREE.Points || obj instanceof THREE.Sprite) {
         savedVisibility.push({ obj, visible: obj.visible });
         obj.visible = false;
@@ -271,18 +280,20 @@ function captureOrthographicPass(
     hiCtx.putImageData(hiImg, 0, 0);
 
     const loCanvas = document.createElement('canvas');
-    loCanvas.width = MAP_PIXEL_WIDTH;
-    loCanvas.height = MAP_PIXEL_HEIGHT;
+    loCanvas.width = width;
+    loCanvas.height = height;
     const loCtx = loCanvas.getContext('2d');
     if (!loCtx) return null;
     loCtx.imageSmoothingEnabled = false;
-    loCtx.drawImage(hiCanvas, 0, 0, MAP_PIXEL_WIDTH, MAP_PIXEL_HEIGHT);
+    loCtx.drawImage(hiCanvas, 0, 0, width, height);
     return loCanvas;
   } catch {
     return null;
   } finally {
     if (originalParent) {
       originalParent.add(worldRoot);
+    } else {
+      captureScene.remove(worldRoot);
     }
     for (let i = 0; i < savedMaterials.length; i++) {
       savedMaterials[i].mesh.material = savedMaterials[i].material;
@@ -460,16 +471,28 @@ export function renderWorldMap(
   renderer: THREE.WebGLRenderer,
   worldRoot: THREE.Object3D,
   region: RegionDefinition,
-): BakedWorldMap {
+  localMapHidden: readonly THREE.Object3D[],
+): BakedWorldMap | null {
   const existing = mapCache.get(region.id);
   if (existing) return existing;
+  const canvas = captureOrthographicPass(renderer, worldRoot, region.bounds.shoreZ, localMapHidden);
+  if (!canvas) return null;
+  const ctx = canvas.getContext('2d')!;
+  // The scene only fills part of the crop. Paint a neutral backdrop under the capture.
+  ctx.globalCompositeOperation = 'destination-over';
+  ctx.fillStyle = '#d6c7a1';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.globalCompositeOperation = 'source-over';
+  const baked = { regionId: region.id, canvas, dataUrl: canvas.toDataURL('image/png'),
+    width: canvas.width, height: canvas.height };
+  mapCache.set(region.id, baked);
+  return baked;
+}
 
-  const W = MAP_PIXEL_WIDTH; // 380
-  const H = MAP_PIXEL_HEIGHT; // 280
+export function renderIllustratedCityMap(region: RegionDefinition): BakedWorldMap {
+  const W = MAP_PIXEL_WIDTH;
+  const H = MAP_PIXEL_HEIGHT;
   const shoreZ = region.bounds.shoreZ;
-
-  // 1. Capture live 3D scene via top-down OrthographicCamera
-  const orthoCanvas = captureOrthographicPass(renderer, worldRoot, shoreZ);
 
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -598,40 +621,6 @@ export function renderWorldMap(
   ctx.lineWidth = 3;
   ctx.stroke();
   ctx.restore();
-
-  // 6. Blend live 3D orthographic capture clipped strictly inside the active region's
-  //    coastal footprint so real 3D meshes render without stamping over Da Nang Bay
-  if (orthoCanvas) {
-    ctx.save();
-    const rx0 = Math.round(wzToPx(-72));
-    const rx1 = Math.round(wzToPx(24));
-    const ry0 = Math.round(wxToPy(52));
-    const ry1 = Math.round(wxToPy(-66));
-    ctx.beginPath();
-    ctx.rect(rx0, ry0, rx1 - rx0, ry1 - ry0);
-    ctx.clip();
-    ctx.globalAlpha = 0.55;
-    const source = orthoCanvas.getContext('2d')!.getImageData(0, 0, W, H);
-    const capture = document.createElement('canvas');
-    capture.width = W;
-    capture.height = H;
-    const captureCtx = capture.getContext('2d')!;
-    const aligned = captureCtx.createImageData(W, H);
-    for (let y = ry0; y < ry1; y++) {
-      for (let x = rx0; x < rx1; x++) {
-        const world = mapToWorld(region.id, { u: (x + 0.5) / W, v: (y + 0.5) / H });
-        if (!world) continue;
-        const sourceX = Math.floor(wzToPx(world.z));
-        const sourceY = Math.floor(wxToPy(world.x));
-        if (sourceX < 0 || sourceX >= W || sourceY < 0 || sourceY >= H) continue;
-        const from = (sourceY * W + sourceX) * 4;
-        aligned.data.set(source.data.subarray(from, from + 4), (y * W + x) * 4);
-      }
-    }
-    captureCtx.putImageData(aligned, 0, 0);
-    ctx.drawImage(capture, 0, 0);
-    ctx.restore();
-  }
 
   // 7. Re-draw crisp Hàn River center channel sheen & harbor clarity
   const hanRiverCenter: ReadonlyArray<readonly [number, number]> = [
@@ -875,90 +864,6 @@ export function renderWorldMap(
     ctx.restore();
   }
 
-  const localPixel = (x: number, z: number) => {
-    const point = worldToMap(region.id, x, z);
-    return point ? [point.u * W, point.v * H] : [wzToPx(z), wxToPy(x)];
-  };
-
-  // 11. Active playable region detail (East Sea Park, buildings, palms, umbrellas, boats)
-  if (region.id === 'my-khe-beach') {
-    const plazaTop = Math.round(wxToPy(EAST_SEA_PARK.halfWidth));
-    const plazaBot = Math.round(wxToPy(-EAST_SEA_PARK.halfWidth));
-    const plazaLeft = Math.round(wzToPx(EAST_SEA_PARK.rearZ));
-    const plazaRight = Math.round(wzToPx(region.bounds.promenadeZEnd));
-    ctx.fillStyle = '#e0b9a2';
-    ctx.fillRect(plazaLeft, plazaTop, plazaRight - plazaLeft, plazaBot - plazaTop);
-    ctx.strokeStyle = '#a47e67';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(plazaLeft + 0.5, plazaTop + 0.5, plazaRight - plazaLeft - 1, plazaBot - plazaTop - 1);
-
-    // Green lawn bands inside East Sea Park
-    ctx.fillStyle = '#73a15d';
-    ctx.fillRect(plazaLeft + 1, plazaTop + 1, plazaRight - plazaLeft - 2, 3);
-    ctx.fillRect(plazaLeft + 1, plazaBot - 4, plazaRight - plazaLeft - 2, 3);
-
-    // Boulevard blocks & skyline towers from EAST_SEA_PARK
-    for (const blk of EAST_SEA_PARK.boulevardBlocks) {
-      const bx = Math.round(wzToPx(blk.z - blk.depth / 2));
-      const by = Math.round(wxToPy(blk.x + blk.width / 2));
-      const bw = Math.max(2, Math.round(blk.depth));
-      const bh = Math.max(2, Math.round(blk.width));
-      ctx.fillStyle = '#8b7b5e';
-      ctx.fillRect(bx + 1, by + 1, bw, bh);
-      ctx.fillStyle = blk.wall;
-      ctx.fillRect(bx, by, bw, bh);
-    }
-    for (const t of EAST_SEA_PARK.towers) {
-      const bx = Math.round(wzToPx(t.z - t.depth * 0.28));
-      const by = Math.round(wxToPy(t.x + t.width * 0.28));
-      const bw = Math.max(3, Math.round(t.depth * 0.56));
-      const bh = Math.max(3, Math.round(t.width * 0.56));
-      ctx.fillStyle = '#6b6656';
-      ctx.fillRect(bx + 1, by + 1, bw, bh);
-      ctx.fillStyle = '#6d8ea0';
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.fillStyle = '#a0bdcc';
-      ctx.fillRect(bx, by, bw, 1);
-    }
-  }
-
-  for (const b of region.buildings) {
-    const [bx, by] = localPixel(b.x + b.width / 2, b.z - b.depth / 2).map(Math.round);
-    const bw = Math.max(2, Math.round(b.depth));
-    const bh = Math.max(2, Math.round(b.width));
-    ctx.fillStyle = '#736149';
-    ctx.fillRect(bx + 1, by + 1, bw, bh);
-    ctx.fillStyle = b.roofColor || b.wallColor;
-    ctx.fillRect(bx, by, bw, bh);
-  }
-
-  // Green palm / park dots
-  for (const palm of region.palmTrees) {
-    const [px, py] = localPixel(palm.x, palm.z).map(Math.round);
-    ctx.fillStyle = '#2d5630';
-    ctx.fillRect(px - 1, py, 2, 2);
-    ctx.fillStyle = '#579450';
-    ctx.fillRect(px - 1, py - 1, 2, 1);
-  }
-
-  const umbrellaColors = ['#d96459', '#f2ae4b', '#5698c4', '#e8dfcc'];
-  for (let i = 0; i < region.umbrellas.length; i++) {
-    const u = region.umbrellas[i];
-    ctx.fillStyle = umbrellaColors[i % umbrellaColors.length];
-    ctx.fillRect(Math.round(wzToPx(u.z)), Math.round(wxToPy(u.x)), 2, 2);
-  }
-
-  ctx.fillStyle = '#5b4432';
-  for (const boat of region.basketBoats) {
-    ctx.fillRect(Math.round(wzToPx(boat.z)), Math.round(wxToPy(boat.x)), 2, 2);
-  }
-
-  ctx.fillStyle = '#6f736e';
-  for (const rock of region.rocks) {
-    ctx.fillRect(Math.round(wzToPx(rock.z)), Math.round(wxToPy(rock.x)), 2, 2);
-  }
-
-  // 12. Subtle 4×4 Bayer dithering + soft warm vignette + parchment frame
   const img = ctx.getImageData(0, 0, W, H);
   const data = img.data;
   const halfW = W * 0.5;
@@ -1000,6 +905,5 @@ export function renderWorldMap(
     width: W,
     height: H,
   };
-  mapCache.set(region.id, baked);
   return baked;
 }

@@ -1,107 +1,100 @@
 import { MAX_CUSTOM_MARKERS, type CustomMapMarker, type MarkerCategory } from '../map/mapMarkers';
-import { MY_KHE_BEACH_REGION } from './regions/myKheBeach';
+import { createEmptyDiscoveryMask, encodeDiscoveryMask, revealWorldCircle } from '../map/discovery';
 import { mapLandmarks } from './mapLandmarks';
-import { isPlayableMapPoint, mapToWorldXZ, worldToMap, type MapPoint } from './worldMap';
+import { loadPlayer, type PlayerSave } from './playerSave';
+import { MY_KHE_BEACH_REGION } from './regions/myKheBeach';
+import type { MapPoint } from './worldMap';
 import type { WorldMapProgress } from './worldMapState';
 
-const LEGACY_KEY = 'dn_ha_world_map_v1';
-const KEY = 'dn_ha_world_map_v3';
-const ORTHOGRAPHIC_KEY = 'dn_ha_world_map_v2';
+const KEY = 'dn_ha_world_map_v4';
+const OLD_KEYS = ['dn_ha_world_map_v3', 'dn_ha_world_map_v2', 'dn_ha_world_map_v1'];
+const landmarkIds = new Set(mapLandmarks.map(({ id }) => id));
+const validCategories = new Set<MarkerCategory>(['landmarks', 'food', 'quests', 'board', 'bus', 'custom']);
 
-function projectOldPin(point: MapPoint, regionId = MY_KHE_BEACH_REGION.id): MapPoint {
-  const { x, z } = mapToWorldXZ(point);
-  return worldToMap(regionId, x, z) ?? point;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-const VALID_CATEGORIES = new Set<MarkerCategory>([
-  'landmarks',
-  'food',
-  'quests',
-  'board',
-  'bus',
-  'custom',
-]);
+function isMapPoint(value: unknown): value is MapPoint {
+  return isRecord(value) && typeof value.u === 'number' && typeof value.v === 'number' &&
+    value.u >= 0 && value.u <= 1 && value.v >= 0 && value.v <= 1;
+}
 
 function sanitizeCustomMarkers(raw: unknown): CustomMapMarker[] {
   if (!Array.isArray(raw)) return [];
   const out: CustomMapMarker[] = [];
-  for (const item of raw) {
+  for (const item of raw as unknown[]) {
     if (out.length >= MAX_CUSTOM_MARKERS) break;
-    if (
-      item &&
-      typeof item === 'object' &&
-      typeof (item as CustomMapMarker).id === 'string' &&
-      typeof (item as CustomMapMarker).name === 'string' &&
-      Number.isFinite((item as CustomMapMarker).u) &&
-      Number.isFinite((item as CustomMapMarker).v)
-    ) {
-      const m = item as CustomMapMarker;
-      out.push({
-        id: m.id,
-        name: m.name.slice(0, 40) || 'Điểm đánh dấu',
-        u: Math.max(0, Math.min(1, m.u)),
-        v: Math.max(0, Math.min(1, m.v)),
-        regionId: typeof m.regionId === 'string' ? m.regionId : undefined,
-      });
+    if (!isRecord(item) || !isMapPoint(item) || typeof item.id !== 'string' || typeof item.name !== 'string') {
+      continue;
     }
+    out.push({
+      id: item.id,
+      name: item.name.slice(0, 40) || 'Điểm đánh dấu',
+      u: item.u,
+      v: item.v,
+      regionId: typeof item.regionId === 'string' ? item.regionId : undefined,
+    });
   }
   return out;
 }
 
+function readSave(storage: Pick<Storage, 'getItem'>, key: string) {
+  try {
+    const raw = storage.getItem(key);
+    const parsed: unknown = raw === null ? null : JSON.parse(raw);
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Restores v4, or keeps only non-positional progress from the newest valid older save. */
+export function readWorldMapProgress(
+  storage: Pick<Storage, 'getItem'>,
+  savedPlayer?: PlayerSave,
+): WorldMapProgress {
+  const current = readSave(storage, KEY);
+  let saved = current;
+  for (const key of OLD_KEYS) {
+    if (saved) break;
+    saved = readSave(storage, key);
+  }
+  if (!saved) return { waypoint: null, discovered: [] };
+
+  const { discovered, trackedLandmarkId, hiddenCategories, minimapRotate } = saved;
+  const progress: WorldMapProgress = {
+    waypoint: null,
+    discovered: Array.isArray(discovered)
+      ? discovered.filter((id): id is string => typeof id === 'string' && landmarkIds.has(id))
+      : [],
+    trackedLandmarkId: typeof trackedLandmarkId === 'string' && landmarkIds.has(trackedLandmarkId)
+      ? trackedLandmarkId : null,
+    hiddenCategories: Array.isArray(hiddenCategories)
+      ? hiddenCategories.filter((category): category is MarkerCategory =>
+        typeof category === 'string' && validCategories.has(category as MarkerCategory))
+      : [],
+    minimapRotate: minimapRotate === true,
+  };
+
+  if (current) {
+    progress.waypoint = isMapPoint(current.waypoint) ? { u: current.waypoint.u, v: current.waypoint.v } : null;
+    progress.customMarkers = sanitizeCustomMarkers(current.customMarkers);
+    if (typeof current.revealedMask === 'string') progress.revealedMask = current.revealedMask;
+  } else if (savedPlayer?.regionId === MY_KHE_BEACH_REGION.id) {
+    const mask = createEmptyDiscoveryMask();
+    revealWorldCircle(mask, savedPlayer.x, savedPlayer.z);
+    progress.revealedMask = encodeDiscoveryMask(mask);
+  }
+
+  return progress;
+}
+
 export function loadWorldMap(): WorldMapProgress {
   try {
-    const current = window.localStorage.getItem(KEY);
-    const previous = current === null ? window.localStorage.getItem(ORTHOGRAPHIC_KEY) : null;
-    const saved = JSON.parse(current ?? previous ?? window.localStorage.getItem(LEGACY_KEY) ?? '{}');
-    const rawWaypoint = saved?.waypoint;
-    let waypoint =
-      Number.isFinite(rawWaypoint?.u) && Number.isFinite(rawWaypoint?.v)
-        ? ({ u: rawWaypoint.u, v: rawWaypoint.v } as MapPoint)
-        : undefined;
-
-    const validLandmarkIds = new Set(mapLandmarks.map((l) => l.id));
-    const discovered = Array.isArray(saved?.discovered)
-      ? saved.discovered.filter((id: unknown): id is string => typeof id === 'string' && validLandmarkIds.has(id))
-      : [];
-
-    const trackedLandmarkId =
-      typeof saved?.trackedLandmarkId === 'string' && validLandmarkIds.has(saved.trackedLandmarkId)
-        ? saved.trackedLandmarkId
-        : null;
-
-    const landmark = mapLandmarks.find(({ id }) => id === trackedLandmarkId);
-    const customMarkers = sanitizeCustomMarkers(saved?.customMarkers);
-    if (previous !== null) {
-      if (waypoint && !landmark?.locked) waypoint = projectOldPin(waypoint, landmark?.anchor?.regionId);
-      for (const marker of customMarkers) Object.assign(marker, projectOldPin(marker, marker.regionId));
-    }
-
-    const hiddenCategories = Array.isArray(saved?.hiddenCategories)
-      ? saved.hiddenCategories.filter((c: unknown): c is MarkerCategory =>
-          typeof c === 'string' && VALID_CATEGORIES.has(c as MarkerCategory),
-        )
-      : [];
-
-    return {
-      waypoint: waypoint && (isPlayableMapPoint(waypoint) || trackedLandmarkId)
-        ? { u: Math.max(0, Math.min(1, waypoint.u)), v: Math.max(0, Math.min(1, waypoint.v)) }
-        : null,
-      discovered,
-      revealedMask: typeof saved?.revealedMask === 'string' ? saved.revealedMask : undefined,
-      customMarkers,
-      trackedLandmarkId,
-      hiddenCategories,
-      minimapRotate: typeof saved?.minimapRotate === 'boolean' ? saved.minimapRotate : false,
-    };
+    return readWorldMapProgress(window.localStorage, loadPlayer());
   } catch {
-    return {
-      waypoint: null,
-      discovered: [],
-      customMarkers: [],
-      trackedLandmarkId: null,
-      hiddenCategories: [],
-      minimapRotate: false,
-    };
+    return { waypoint: null, discovered: [] };
   }
 }
 

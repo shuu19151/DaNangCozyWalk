@@ -1,0 +1,70 @@
+{
+  "image": "default.png",
+  "frame": {
+    "w": 32,
+    "h": 48
+  },
+  "rows": [
+    "down",
+    "up",
+    "left",
+    "right"
+  ],
+  "animations": {
+    "idle": {
+      "start": 0,
+      "frames": 4,
+      "fps": 3.2
+    },
+    "walk": {
+      "start": 4,
+      "frames": 6,
+      "fps": 9
+    },
+    "wave": {
+      "start": 10,
+      "frames": 2,
+      "fps": 4.5
+    },
+    "laugh": {
+      "start": 12,
+      "frames": 2,
+      "fps": 5.5
+    },
+    "look_around": {
+      "start": 14,
+      "frames": 2,
+      "fps": 1.6
+    },
+    "point": {
+      "start": 16,
+      "frames": 2,
+      "fps": 2.4
+    },
+    "photo": {
+      "start": 18,
+      "frames": 2,
+      "fps": 2.2
+    },
+    "shiver": {
+      "start": 20,
+      "frames": 2,
+      "fps": 11
+    },
+    "swim": {
+      "start": 26,
+      "frames": 4,
+      "fps": 6
+    },
+    "float": {
+      "start": 30,
+      "frames": 2,
+      "fps": 2
+    },
+    "sit_sand": {
+      "start": 22,
+      "frames": 4,
+      "fps": 2.4
+    }
+  }
+}

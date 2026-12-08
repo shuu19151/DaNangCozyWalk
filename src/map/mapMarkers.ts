@@ -1,5 +1,5 @@
 import { mapLandmarks, type LandmarkIconKind } from '../data/mapLandmarks';
-import { worldToMap, worldXZToMap, type MapPoint } from '../data/worldMap';
+import { mapToWorldXZ, worldToMap, worldXZToMap, type MapPoint } from '../data/worldMap';
 import type { RegionDefinition } from '../types/game';
 
 export type MarkerCategory =
@@ -85,7 +85,9 @@ export function buildMapMarkers(
 
   // 1. Landmarks (explorable + locked)
   for (const lm of mapLandmarks) {
-    const pt = (lm.anchor && worldToMap(lm.anchor.regionId, lm.worldX, lm.worldZ)) ?? worldXZToMap(lm.worldX, lm.worldZ);
+    // Regional GPS landmarks are enabled with the city overview.
+    if (!lm.anchor) continue;
+    const pt = worldToMap(lm.anchor.regionId, lm.anchor.x, lm.anchor.z) ?? worldXZToMap(lm.anchor.x, lm.anchor.z);
     items.push({
       id: `lm-${lm.id}`,
       landmarkId: lm.id,
@@ -195,6 +197,7 @@ export function buildMapMarkers(
 
   // 6. Custom player markers (up to 10)
   for (const pin of customMarkers) {
+    const { x, z } = mapToWorldXZ(pin);
     items.push({
       id: pin.id,
       category: 'custom',
@@ -202,8 +205,8 @@ export function buildMapMarkers(
       description: 'Điểm đánh dấu riêng của bạn.',
       u: pin.u,
       v: pin.v,
-      worldX: 0,
-      worldZ: 0,
+      worldX: x,
+      worldZ: z,
       icon: 'pin',
       minZoom: 0.5,
     });

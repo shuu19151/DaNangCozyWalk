@@ -1,0 +1,40 @@
+{
+  "image": "default.png",
+  "frame": {
+    "w": 32,
+    "h": 48
+  },
+  "rows": [
+    "down",
+    "up",
+    "left",
+    "right"
+  ],
+  "animations": {
+    "idle": {
+      "start": 0,
+      "frames": 4,
+      "fps": 2.2
+    },
+    "walk": {
+      "start": 4,
+      "frames": 6,
+      "fps": 10
+    },
+    "interact": {
+      "start": 10,
+      "frames": 4,
+      "fps": 4.5
+    },
+    "swim": {
+      "start": 14,
+      "frames": 4,
+      "fps": 6
+    },
+    "float": {
+      "start": 18,
+      "frames": 2,
+      "fps": 1.45
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { clampToWalkSurface, walkSurfaceContains } from './walkSurfaces';
 import {
   AVENUE_BEND_ANGLE, AVENUE_BEND_END, AVENUE_BEND_RADIUS, AVENUE_BEND_START,
   AVENUE_JUNCTION_DISTANCE, AVENUE_ROUTE_LENGTH, AVENUE_START_Z,
@@ -47,6 +48,9 @@ export function groundHeightAt(x: number, z: number, bounds: RegionBounds): numb
         const t = clamp((Math.abs(x) - 13.42) / 0.93, 0, 1);
         height = lerp(0.34, 0.38, t);
       }
+    }
+    if (bounds.streetHeight && bounds.streetWalkSurfaces?.some((surface) => walkSurfaceContains(surface, x, z))) {
+      return bounds.streetHeight(x, z);
     }
     return height;
   }
@@ -260,62 +264,97 @@ export function resolveMovementWithCollisions(
   let x = posX + deltaX;
   let z = posZ + deltaZ;
 
+  const nearest = { x, z };
   function constrainToPaths() {
-    let nearestX = clamp(x, bounds.playableMinX + radius, bounds.playableMaxX - radius);
-    let nearestZ = clamp(z, bounds.playableMinZ + radius, effectiveMaxZ - radius);
-    let nearestDistance = (x - nearestX) ** 2 + (z - nearestZ) ** 2;
+    nearest.x = clamp(x, bounds.playableMinX + radius, bounds.playableMaxX - radius);
+    nearest.z = clamp(z, bounds.playableMinZ + radius, effectiveMaxZ - radius);
+    let nearestDistance = (x - nearest.x) ** 2 + (z - nearest.z) ** 2;
     if (nearestDistance > 0 && bounds.pedestrianPaths) {
       for (const path of bounds.pedestrianPaths) {
         const pathX = clamp(x, path.minX + radius, path.maxX - radius);
         const pathZ = clamp(z, path.minZ + radius, path.maxZ - radius);
         const distance = (x - pathX) ** 2 + (z - pathZ) ** 2;
         if (distance < nearestDistance) {
-          nearestX = pathX;
-          nearestZ = pathZ;
+          nearest.x = pathX;
+          nearest.z = pathZ;
           nearestDistance = distance;
         }
       }
     }
-    x = nearestX;
-    z = nearestZ;
+    if (nearestDistance > 0 && bounds.streetWalkSurfaces) {
+      for (const surface of bounds.streetWalkSurfaces) {
+        nearestDistance = clampToWalkSurface(surface, x, z, radius, nearest, nearestDistance);
+        if (nearestDistance === 0) break;
+      }
+    }
+    x = nearest.x;
+    z = nearest.z;
+  }
+
+  function slideAgainst(box: ColliderAABB) {
+    if (box.circleRadius !== undefined) {
+      const cx = (box.minX + box.maxX) / 2;
+      const cz = (box.minZ + box.maxZ) / 2;
+      const dx = x - cx;
+      const dz = z - cz;
+      const limit = box.circleRadius + radius;
+      const distanceSq = dx * dx + dz * dz;
+      if (distanceSq >= limit * limit) return;
+      const distance = Math.sqrt(distanceSq);
+      x = cx + (distance > 1e-5 ? dx * limit / distance : limit);
+      z = cz + (distance > 1e-5 ? dz * limit / distance : 0);
+      return;
+    }
+
+    const cx = box.yaw ? (box.minX + box.maxX) / 2 : 0;
+    const cz = box.yaw ? (box.minZ + box.maxZ) / 2 : 0;
+    if (box.yaw) {
+      const range = (box.maxX - box.minX + box.maxZ - box.minZ) / 2 + radius;
+      if (Math.abs(x - cx) >= range || Math.abs(z - cz) >= range) return;
+    }
+    const sin = box.yaw ? Math.sin(box.yaw) : 0;
+    const cos = box.yaw ? Math.cos(box.yaw) : 1;
+    const localX = cx + cos * (x - cx) - sin * (z - cz);
+    const localZ = cz + sin * (x - cx) + cos * (z - cz);
+    const dx = localX - clamp(localX, box.minX, box.maxX);
+    const dz = localZ - clamp(localZ, box.minZ, box.maxZ);
+    const distSq = dx * dx + dz * dz;
+    if (distSq >= radius * radius) return;
+
+    let pushX = 0;
+    let pushZ = 0;
+    if (distSq > 1e-10) {
+      const dist = Math.sqrt(distSq);
+      const factor = (radius - dist) / dist;
+      pushX = dx * factor;
+      pushZ = dz * factor;
+    } else {
+      const left = Math.abs(localX - box.minX);
+      const right = Math.abs(box.maxX - localX);
+      const top = Math.abs(localZ - box.minZ);
+      const bottom = Math.abs(box.maxZ - localZ);
+      const pen = Math.min(left, right, top, bottom);
+      if (pen === left) pushX = -left - radius;
+      else if (pen === right) pushX = right + radius;
+      else if (pen === top) pushZ = -top - radius;
+      else pushZ = bottom + radius;
+    }
+    x += cos * pushX + sin * pushZ;
+    z += -sin * pushX + cos * pushZ;
   }
 
   constrainToPaths();
-
-  // Two passes stabilize corner sliding cleanly
   for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < colliders.length; i++) {
-      const box = colliders[i];
-      const closestX = clamp(x, box.minX, box.maxX);
-      const closestZ = clamp(z, box.minZ, box.maxZ);
-      const dx = x - closestX;
-      const dz = z - closestZ;
-      const distSq = dx * dx + dz * dz;
-
-      if (distSq < radius * radius) {
-        const dist = Math.sqrt(distSq);
-        if (dist > 1e-5) {
-          const overlap = radius - dist;
-          x += (dx / dist) * overlap;
-          z += (dz / dist) * overlap;
-        } else {
-          // Inside AABB: push out along shallowest axis
-          const penLeft = Math.abs(x - box.minX);
-          const penRight = Math.abs(box.maxX - x);
-          const penTop = Math.abs(z - box.minZ);
-          const penBottom = Math.abs(box.maxZ - z);
-          const minPen = Math.min(penLeft, penRight, penTop, penBottom);
-          if (minPen === penLeft) x = box.minX - radius;
-          else if (minPen === penRight) x = box.maxX + radius;
-          else if (minPen === penTop) z = box.minZ - radius;
-          else z = box.maxZ + radius;
-        }
-      }
+    for (const box of colliders) slideAgainst(box);
+    if (bounds.streetObstacles) {
+      for (const box of bounds.streetObstacles) slideAgainst(box);
     }
     constrainToPaths();
   }
 
-  return { x, z };
+  nearest.x = x;
+  nearest.z = z;
+  return nearest;
 }
 
 export interface DayCycleSample {
@@ -452,6 +491,16 @@ export function avenueFrameAt(distance: number, offset: number, out?: AvenueFram
   frame.x += Math.cos(frame.heading) * offset;
   frame.z += Math.sin(frame.heading) * offset;
   return frame;
+}
+
+/** Signed lateral offset from the nearest segment of the avenue centerline. */
+export function avenueOffsetAt(x: number, z: number): number {
+  const bendStartZ = AVENUE_START_Z - AVENUE_BEND_START;
+  if (z >= bendStartZ) return x;
+  const angle = Math.atan2(bendStartZ - z, AVENUE_BEND_RADIUS - x);
+  if (angle < AVENUE_BEND_ANGLE) return AVENUE_BEND_RADIUS - Math.hypot(AVENUE_BEND_RADIUS - x, bendStartZ - z);
+  return (x - NGO_QUYEN_JUNCTION.x) * Math.cos(AVENUE_BEND_ANGLE) +
+    (z - NGO_QUYEN_JUNCTION.z) * Math.sin(AVENUE_BEND_ANGLE);
 }
 
 // Broad building clearance for the avenue, the crossing and its slip lanes.

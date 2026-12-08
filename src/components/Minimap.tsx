@@ -1,9 +1,8 @@
-import { mapLandmarks } from '../data/mapLandmarks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Compass } from 'lucide-react';
-import { MAP_PIXEL_HEIGHT, MAP_PIXEL_WIDTH } from '../data/mapRegions';
-import { mapToWorld, mapToWorldXZ, worldToMap } from '../data/worldMap';
-import type { WorldMapPlayer, WorldMapProgress } from '../data/worldMapState';
+import { LOCAL_MAP_VIEW, projectMapPoint, toLocalMapPoint } from '../data/mapProjection';
+import { mapToWorldXZ } from '../data/worldMap';
+import { getMapWaypoint, type WorldMapPlayer, type WorldMapProgress } from '../data/worldMapState';
 import { decodeDiscoveryMask, drawDiscoveryFogCanvas } from '../map/discovery';
 import type { BakedWorldMap } from '../map/mapRenderer';
 import { computeEdgeCompassArrow } from '../map/mapUI';
@@ -36,10 +35,12 @@ export function Minimap({
     const canvas = fogCanvasRef.current;
     if (!canvas) return;
     const mask = decodeDiscoveryMask(progress.revealedMask);
-    drawDiscoveryFogCanvas(mask, canvas, MAP_PIXEL_WIDTH, MAP_PIXEL_HEIGHT);
+    drawDiscoveryFogCanvas(mask, canvas);
   }, [progress.revealedMask]);
 
-  const point = player?.point;
+  const point = player?.point ? toLocalMapPoint(player.point) : undefined;
+  const waypoint = getMapWaypoint(progress);
+  const localWaypoint = waypoint ? toLocalMapPoint(waypoint) : null;
   const pose = player?.pose;
   const heading = player?.heading ?? 0;
 
@@ -47,12 +48,12 @@ export function Minimap({
     if (!pose?.boEnabled || typeof pose.boX !== 'number' || typeof pose.boZ !== 'number') {
       return null;
     }
-    return worldToMap(pose.regionId, pose.boX, pose.boZ);
+    return projectMapPoint(LOCAL_MAP_VIEW, pose.boX, pose.boZ);
   }, [pose?.boEnabled, pose?.boX, pose?.boZ]);
 
   // Map size in CSS pixels inside the rounded frame (~2.25x zoom on local area)
-  const mapCssW = MAP_PIXEL_WIDTH * 2.25;
-  const mapCssH = MAP_PIXEL_HEIGHT * 2.25;
+  const mapCssW = LOCAL_MAP_VIEW.width * 2.25;
+  const mapCssH = LOCAL_MAP_VIEW.height * 2.25;
 
   const playerPxX = (point?.u ?? 0.56) * mapCssW;
   const playerPxY = (point?.v ?? 0.54) * mapCssH;
@@ -79,7 +80,7 @@ export function Minimap({
       >
         {/* Inner parchment bevel */}
         <div
-          className="absolute left-1/2 top-1/2 origin-center will-change-transform"
+          className="absolute left-1/2 top-1/2 origin-top-left will-change-transform"
           style={{
             width: `${mapCssW}px`,
             height: `${mapCssH}px`,
@@ -95,8 +96,8 @@ export function Minimap({
           />
           <canvas
             ref={fogCanvasRef}
-            width={MAP_PIXEL_WIDTH}
-            height={MAP_PIXEL_HEIGHT}
+            width={LOCAL_MAP_VIEW.width}
+            height={LOCAL_MAP_VIEW.height}
             className="absolute inset-0 w-full h-full block pointer-events-none"
             style={{ imageRendering: 'pixelated' }}
           />
@@ -114,13 +115,13 @@ export function Minimap({
           )}
 
           {/* Tracked destination star */}
-          {progress.waypoint && (
+          {localWaypoint && (
             <svg
               viewBox="-12 -12 24 24"
               className="absolute w-4 h-4 overflow-visible"
               style={{
-                left: `${progress.waypoint.u * 100}%`,
-                top: `${progress.waypoint.v * 100}%`,
+                left: `${localWaypoint.u * 100}%`,
+                top: `${localWaypoint.v * 100}%`,
                 transform: `translate(-50%, -50%) rotate(${(-mapRotationDeg).toFixed(1)}deg)`,
               }}
               aria-hidden="true"
@@ -218,11 +219,9 @@ export function ScreenEdgeCompass({ player, progress }: ScreenEdgeCompassProps) 
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  if (!player || !progress.waypoint) return null;
-
-  const landmark = mapLandmarks.find(({ id }) => id === progress.trackedLandmarkId);
-  const target = landmark?.locked ? mapToWorldXZ(progress.waypoint)
-    : mapToWorld(player.pose.regionId, progress.waypoint) ?? mapToWorldXZ(progress.waypoint);
+  const waypoint = getMapWaypoint(progress);
+  if (!player || !waypoint) return null;
+  const target = mapToWorldXZ(waypoint);
   const arrow = computeEdgeCompassArrow(
     player.pose.x,
     player.pose.z,

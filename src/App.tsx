@@ -404,7 +404,7 @@ export default function App() {
     (waypoint: MapPoint | null, landmarkId?: string | null) => {
       setMapProgress((current) => ({
         ...current,
-        waypoint,
+        waypoint: landmarkId ? null : waypoint,
         trackedLandmarkId: landmarkId ?? null,
       }));
     },

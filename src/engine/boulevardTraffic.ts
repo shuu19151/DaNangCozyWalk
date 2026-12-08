@@ -5,6 +5,7 @@ import {
   NGO_QUYEN_JUNCTION, NGO_QUYEN_SIGNAL_OFFSET, NGO_QUYEN_STOP_DISTANCE,
 } from '../data/avenueRoute';
 import { avenueFrameAt, hash2 } from './math';
+import type { PedestrianTraffic } from './pedestrianTraffic';
 import {
   VehicleAssetLibrary,
   type VehicleInstance,
@@ -55,10 +56,11 @@ export interface BoulevardTrafficRig {
  * bicycles, Mai Linh & Vinasun taxis, hatchbacks, SUVs, MPVs, pickups,
  * 16-seat minibuses, delivery trucks, city buses, and three-wheeled xe lôi.
  * Every vehicle rotates around true path yaw with brake lights, turn signals,
- * subtle turn lean, and suspension bob. Non-colliding decoration only.
+ * subtle turn lean, and suspension bob.
  */
 export function buildBoulevardTraffic(
   secondJunctionZ: number,
+  pedestrians: PedestrianTraffic,
 ): BoulevardTrafficRig {
   const group = new THREE.Group();
   const lib = new VehicleAssetLibrary();
@@ -239,6 +241,34 @@ export function buildBoulevardTraffic(
       return { instance, distance: -75 + i * 26, direction: i % 2 ? -1 : 1, lane: i % 3, speed: 6 };
     });
 
+  const pose = { x: 0, z: 0, yaw: 0 };
+  function sampleAvenue(v: PooledVehicle, distance: number, out: typeof pose) {
+    avenueFrameAt(AVENUE_START_Z - v.z - v.dirZ * distance, v.laneX, frame);
+    out.x = frame.x;
+    out.z = frame.z;
+    out.yaw = (v.dirZ === 1 ? 0 : Math.PI) - frame.heading;
+  }
+
+  function turnLength(v: PooledVehicle) {
+    return v.turnChoice === 'right' ? 38 : 54;
+  }
+
+  function sampleTurn(v: PooledVehicle, distance: number, out: typeof pose) {
+    const t = Math.min(1, v.turnT + distance / turnLength(v));
+    const omt = 1 - t;
+    out.x = omt * omt * v.turnP0X + 2 * omt * t * v.turnP1X + t * t * v.turnP2X;
+    out.z = omt * omt * v.turnP0Z + 2 * omt * t * v.turnP1Z + t * t * v.turnP2Z;
+    const dx = 2 * omt * (v.turnP1X - v.turnP0X) + 2 * t * (v.turnP2X - v.turnP1X);
+    const dz = 2 * omt * (v.turnP1Z - v.turnP0Z) + 2 * t * (v.turnP2Z - v.turnP1Z);
+    out.yaw = Math.atan2(dx, dz);
+  }
+
+  function sampleArterial(v: typeof arterial[number], distance: number, out: typeof pose) {
+    out.x = NGO_QUYEN_JUNCTION.x + v.distance + v.direction * distance;
+    out.z = NGO_QUYEN_JUNCTION.z + v.direction * (4 + 3.3 * v.lane);
+    out.yaw = v.direction * Math.PI / 2;
+  }
+
   return {
     group,
     inlandSignal,
@@ -260,34 +290,34 @@ export function buildBoulevardTraffic(
         let targetLean = 0;
 
         if (v.turning) {
-          const arcLen = v.turnChoice === 'right' ? 38 : 54;
-          v.curSpeed += (v.baseSpeed * 0.82 - v.curSpeed) * Math.min(1, clampedDt * 4.5);
-          v.turnT += (v.curSpeed * clampedDt) / arcLen;
+          const arcLen = turnLength(v);
+          const target = pedestrians.speedLimit(v.instance, v.baseSpeed * 0.82, v, sampleTurn);
+          braking = target < v.curSpeed - 0.4 || target < 0.1;
+          v.curSpeed += (target - v.curSpeed) * Math.min(1, clampedDt * (braking ? 7.5 : 4.5));
+          const travel = pedestrians.limitTravel(v.instance, v.curSpeed * clampedDt, v, sampleTurn);
+          if (travel === 0 && v.curSpeed > 0) {
+            v.curSpeed = 0;
+            braking = true;
+          }
+          v.turnT = Math.min(1, v.turnT + travel / arcLen);
           turnDir = v.turnChoice === 'left' ? 1 : -1;
+          targetLean = (v.turnChoice === 'left' ? -1 : 1) * Math.sin(v.turnT * Math.PI) *
+            (v.instance.isTwoWheeler ? 0.16 : 0.028);
+          sampleTurn(v, 0, pose);
+          v.x = pose.x;
+          v.z = pose.z;
+          v.yaw = pose.yaw;
 
-          // Smooth lean peaked in the middle of the corner
-          const turnEnv = Math.sin(Math.min(1, v.turnT) * Math.PI);
-          const maxLean = v.instance.isTwoWheeler ? 0.16 : 0.028;
-          targetLean = (v.turnChoice === 'left' ? -1 : 1) * maxLean * turnEnv;
-
-          if (v.turnT >= 1.0) {
-            v.turning = false;
-            v.turnT = 0;
-            v.z = endZ + 4 + hash2(i, Math.floor(elapsed), 13) * 14;
-            v.x = v.laneX;
-            v.yaw = 0;
-            targetLean = 0;
-            turnDir = 0;
-          } else {
-            const t = v.turnT;
-            const omt = 1 - t;
-            const nx = omt * omt * v.turnP0X + 2 * omt * t * v.turnP1X + t * t * v.turnP2X;
-            const nz = omt * omt * v.turnP0Z + 2 * omt * t * v.turnP1Z + t * t * v.turnP2Z;
-            const dx = 2 * omt * (v.turnP1X - v.turnP0X) + 2 * t * (v.turnP2X - v.turnP1X);
-            const dz = 2 * omt * (v.turnP1Z - v.turnP0Z) + 2 * t * (v.turnP2Z - v.turnP1Z);
-            v.x = nx;
-            v.z = nz;
-            v.yaw = Math.atan2(dx, dz);
+          if (v.turnT >= 1) {
+            const spawnZ = endZ + 4 + hash2(i, Math.floor(elapsed), 13) * 14;
+            avenueFrameAt(AVENUE_START_Z - spawnZ, v.laneX, frame);
+            if (pedestrians.isClear(v.instance, frame.x, frame.z, -frame.heading, 1)) {
+              v.turning = false;
+              v.turnT = 0;
+              v.z = spawnZ;
+              targetLean = 0;
+              turnDir = 0;
+            }
           }
         } else {
           let targetSpeed = v.baseSpeed;
@@ -342,10 +372,16 @@ export function buildBoulevardTraffic(
             }
           }
 
+          targetSpeed = pedestrians.speedLimit(v.instance, targetSpeed, v, sampleAvenue);
           braking = targetSpeed < v.curSpeed - 0.8 || (targetSpeed === 0 && v.curSpeed < 1.8);
           const accel = targetSpeed < v.curSpeed ? 7.5 : 3.2;
           v.curSpeed += (targetSpeed - v.curSpeed) * Math.min(1, clampedDt * accel);
-          v.z += v.dirZ * v.curSpeed * clampedDt;
+          const travel = pedestrians.limitTravel(v.instance, v.curSpeed * clampedDt, v, sampleAvenue);
+          if (travel === 0 && v.curSpeed > 0) {
+            v.curSpeed = 0;
+            braking = true;
+          }
+          v.z += v.dirZ * travel;
           v.x = v.laneX;
           v.yaw = v.dirZ === 1 ? 0 : Math.PI;
 
@@ -353,7 +389,13 @@ export function buildBoulevardTraffic(
             startJunctionTurn(v);
           }
           if (v.dirZ === -1 && v.z < endZ) {
-            v.z = -31.5 - hash2(i, Math.floor(elapsed * 0.5), 29) * 5;
+            const spawnZ = -31.5 - hash2(i, Math.floor(elapsed * 0.5), 29) * 5;
+            if (pedestrians.isClear(v.instance, v.laneX, spawnZ, Math.PI, 1)) v.z = spawnZ;
+            else {
+              v.z = endZ;
+              v.curSpeed = 0;
+              braking = true;
+            }
           }
         }
 
@@ -373,6 +415,7 @@ export function buildBoulevardTraffic(
         }
         v.instance.setMotion(v.lean, bobY);
         v.instance.setNightLights(nightFactor, braking, turnDir, elapsed);
+        pedestrians.record(v.instance);
       }
 
       for (let i = 0; i < arterial.length; i++) {
@@ -381,18 +424,40 @@ export function buildBoulevardTraffic(
         if (!v.instance.group.visible) continue;
         const line = -v.direction * NGO_QUYEN_STOP_DISTANCE;
         const gap = (line - v.distance) * v.direction - v.instance.length / 2;
-        const target = inlandSignal.coastal !== 'green' && gap >= -0.2 && gap < 12
+        const signalSpeed = inlandSignal.coastal !== 'green' && gap >= -0.2 && gap < 12
           ? Math.min(8, Math.max(0, gap - 0.1) * 1.5) : 8;
-        const braking = target < v.speed - 0.4;
+        let target = signalSpeed;
+        for (let j = 0; j < arterial.length; j++) {
+          const other = arterial[j];
+          if (j === i || (isLow && j >= 3) || other.direction !== v.direction || other.lane !== v.lane) continue;
+          const gap = (other.distance - v.distance) * v.direction - (v.instance.length + other.instance.length) / 2;
+          if (gap >= -0.3 && gap < 6) target = Math.min(target, Math.max(0, gap - 0.5) * 1.6);
+        }
+        target = pedestrians.speedLimit(v.instance, target, v, sampleArterial);
+        let braking = target < v.speed - 0.4 || target < 0.1;
         v.speed += (target - v.speed) * clampedDt * (braking ? 7.5 : 3.2);
-        v.distance += v.direction * v.speed * clampedDt;
+        const travel = pedestrians.limitTravel(v.instance, v.speed * clampedDt, v, sampleArterial);
+        if (travel === 0 && v.speed > 0) {
+          v.speed = 0;
+          braking = true;
+        }
+        v.distance += v.direction * travel;
         if (Math.abs(v.distance) > NGO_QUYEN_ARM_LENGTH) {
-          v.distance = -v.direction * NGO_QUYEN_ARM_LENGTH;
+          const spawn = -v.direction * NGO_QUYEN_ARM_LENGTH;
+          if (pedestrians.isClear(v.instance, NGO_QUYEN_JUNCTION.x + spawn,
+            NGO_QUYEN_JUNCTION.z + v.direction * (4 + 3.3 * v.lane), v.direction * Math.PI / 2, 1)) {
+            v.distance = spawn;
+          } else {
+            v.distance = -spawn;
+            v.speed = 0;
+            braking = true;
+          }
         }
         v.instance.group.position.set(NGO_QUYEN_JUNCTION.x + v.distance, ROAD_Y,
           NGO_QUYEN_JUNCTION.z + v.direction * (4 + 3.3 * v.lane));
         v.instance.group.rotation.y = v.direction * Math.PI / 2;
         v.instance.setNightLights(nightFactor, braking, 0, elapsed);
+        pedestrians.record(v.instance);
       }
 
       return sig;

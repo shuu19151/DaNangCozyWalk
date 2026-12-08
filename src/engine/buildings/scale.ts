@@ -1,4 +1,5 @@
-// Shared building scale. World unit ≈ 1 m; the player sprite is 2.02 tall.
+// Shared building scale. See SCENE_METERS_PER_UNIT in ../units.ts.
+// One scene unit is approximately 1 m, and the player sprite is 2.02 scene units tall.
 // Every building group takes its floor/window sizes from here (no per-file magic numbers).
 
 /** Typical upper-floor height (slab to slab). ≈ 1.4 × player height. */

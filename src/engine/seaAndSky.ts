@@ -717,6 +717,7 @@ export function buildSeaAndSkyRig(bounds: RegionBounds): SeaAndSkyRig {
   oceanGeo.rotateX(-Math.PI / 2);
   const oceanMaterial = trackMat(createStylizedOceanMaterial(bounds.shoreZ));
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMaterial);
+  oceanMesh.name = 'map-ocean';
   oceanMesh.position.set(10, 0.02, bounds.shoreZ + 82);
   group.add(oceanMesh);
 

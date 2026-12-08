@@ -1,8 +1,9 @@
+import { AVENUE_WALK_END_STATION, avenueTurnaround } from '../data/avenueWalk';
 import {
   AVENUE_BEND_END, AVENUE_BEND_RADIUS, AVENUE_BEND_START, AVENUE_JUNCTION_DISTANCE,
   AVENUE_START_Z, NGO_QUYEN_JUNCTION,
 } from '../data/avenueRoute';
-import { AVENUE_WALK_ANCHOR, AVENUE_WALK_END_Z } from '../data/eastSeaPark';
+import { AVENUE_WALK_ANCHOR } from '../data/eastSeaPark';
 import { MY_KHE_BEACH_REGION } from '../data/regions/myKheBeach';
 import { playableRegionAt, worldToMap } from '../data/worldMap';
 import test from 'node:test';
@@ -226,7 +227,7 @@ test('holding run increases land speed and preserves wading and swimming speeds'
 });
 
 
-test('the avenue walk connects the coast to both sidewalks and stops before the second junction', () => {
+test('the coast connects to the avenue, and either sidewalk leads down to the traffic lanes', () => {
   const { bounds, id } = MY_KHE_BEACH_REGION;
   const radius = 0.42;
   const waypoints = [
@@ -244,10 +245,11 @@ test('the avenue walk connects the coast to both sidewalks and stops before the 
     }
     assert.ok(Math.hypot(x - targetX, z - targetZ) < 0.01, `blocked before ${targetX}, ${targetZ}`);
   }
-  assert.equal(resolveMovementWithCollisions(x, z, 0, -5, radius, [], bounds).z, AVENUE_WALK_END_Z + radius);
-  assert.equal(resolveMovementWithCollisions(x, z, 5, 0, radius, [], bounds).x, -13.5 - radius);
+  assert.equal(resolveMovementWithCollisions(x, z, 0, -5, radius, [], bounds).z, -104);
+  assert.equal(resolveMovementWithCollisions(x, z, 5, 0, radius, [], bounds).x, -10);
   assert.equal(groundHeightAt(x, z, bounds), 0.38);
   assert.equal(playableRegionAt(worldToMap(id, AVENUE_WALK_ANCHOR.x, AVENUE_WALK_ANCHOR.z)!), id);
+  assert.equal(playableRegionAt(worldToMap(id, -8, -70)!), id);
   assert.equal(playableRegionAt(worldToMap(id, 0, -70)!), undefined);
 });
 
@@ -307,4 +309,41 @@ test('the inland route and lane offsets are continuous across both arc joints', 
   assert.equal(avenueFrameAt(mid, 10.6, scratch), scratch);
   assert.ok(scratch.x > center.x && scratch.z > center.z);
   assert.ok(Math.abs(Math.hypot(scratch.x - center.x, scratch.z - center.z) - 10.6) < 1e-9);
+});
+
+test('both sides of Phạm Văn Đồng reach the turnarounds across Ngô Quyền at walk and run speeds', () => {
+  const { bounds } = MY_KHE_BEACH_REGION;
+  for (const step of [0.14, 0.32]) {
+    for (const side of [-1, 1]) {
+      const radius = step === 0.14 ? 0.38 : 0.42;
+      const offset = side * 8.4;
+      const end = AVENUE_WALK_END_STATION - 1;
+      let p = avenueFrameAt(2, offset);
+      for (const direction of [1, -1]) {
+        const start = direction === 1 ? 2 : end;
+        const destination = direction === 1 ? end : 2;
+        for (let d = start; direction * (destination - d) >= 0; d += direction * step) {
+          const next = avenueFrameAt(d, offset);
+          const actual = resolveMovementWithCollisions(p.x, p.z, next.x - p.x, next.z - p.z, radius, [], bounds);
+          assert.ok(Math.hypot(actual.x - next.x, actual.z - next.z) < 0.03,
+            `side ${side}, station ${d.toFixed(2)}, got ${actual.x}, ${actual.z}`);
+          p = { ...actual, heading: next.heading };
+        }
+      }
+      const limit = avenueFrameAt(AVENUE_WALK_END_STATION + 2, offset);
+      const actual = resolveMovementWithCollisions(limit.x, limit.z, 0, 0, radius, [], bounds);
+      assert.ok(Math.hypot(actual.x - limit.x, actual.z - limit.z) > 2);
+    }
+  }
+});
+
+test('road elevations change at the curb and solid landscaping is excluded', () => {
+  const { bounds } = MY_KHE_BEACH_REGION;
+  assert.equal(groundHeightAt(8, -74, bounds), 0.34);
+  assert.ok(groundHeightAt(13.5, -74, bounds) > 0.34);
+  assert.equal(groundHeightAt(15, -74, bounds), 0.38);
+  for (const { x, z } of [{ x: 0, z: -108 }, { x: 0, z: -70 }, avenueTurnaround(1).planter]) {
+    const resolved = resolveMovementWithCollisions(x, z, 0, 0, 0.42, [], bounds);
+    assert.ok(Math.hypot(resolved.x - x, resolved.z - z) >= 1);
+  }
 });

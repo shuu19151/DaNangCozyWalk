@@ -21,7 +21,7 @@ export type SpriteRole =
 
 export type PlayerHairStyle = 'tousled' | 'bob' | 'ponytail';
 
-export type PlayerOutfitColor = 'sea_teal' | 'terracotta' | 'cream_linen' | 'indigo';
+export type PlayerOutfitColor = 'striped_tee' | 'sea_teal' | 'terracotta' | 'cream_linen' | 'indigo';
 
 export interface PlayerAppearance {
   hairStyle: PlayerHairStyle;
@@ -34,6 +34,8 @@ export interface ColliderAABB {
   maxX: number;
   minZ: number;
   maxZ: number;
+  yaw?: number;
+  circleRadius?: number;
   tag?: 'building' | 'water' | 'tree' | 'prop' | 'boundary';
 }
 
@@ -110,6 +112,15 @@ export interface AmbientCatSpec {
   coat: 'ginger' | 'calico';
 }
 
+export interface WalkSurface {
+  vertices: readonly [
+    { x: number; z: number },
+    { x: number; z: number },
+    { x: number; z: number },
+    { x: number; z: number },
+  ];
+}
+
 export interface RegionBounds {
   width: number; // X tiles, e.g., 40 (-20..+20)
   depth: number; // Z tiles, e.g., 30 (-15..+15)
@@ -121,6 +132,9 @@ export interface RegionBounds {
   swimMaxZ?: number; // Offshore swimming boundary (+Z into the sea)
   waterLevel?: number; // Ocean base surface Y level (defaults to 0.02)
   pedestrianPaths?: ReadonlyArray<{ minX: number; maxX: number; minZ: number; maxZ: number; height?: number }>;
+  streetWalkSurfaces?: readonly WalkSurface[];
+  streetHeight?: (x: number, z: number) => number;
+  streetObstacles?: readonly ColliderAABB[];
   shoreZ: number; // Z line where sand meets shallow water
   promenadeZStart: number; // Z where promenade starts (inland)
   promenadeZEnd: number; // Z where promenade meets beach sand

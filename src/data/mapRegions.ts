@@ -1,9 +1,10 @@
 import { MY_KHE_BEACH_REGION } from './regions/myKheBeach';
+import { MAP_METERS_PER_UNIT } from '../engine/units';
 import type { RegionBounds } from '../types/game';
 
 /**
- * Low-resolution pixel-art map dimensions (1 map pixel = 1 world tile).
- * World +X is NORTH (up, smaller v), World +Z is EAST / sea (right, larger u).
+ * Low-resolution pixel-art map dimensions (1 base map pixel = 1 map tile of 40 m).
+ * Map +X is NORTH (up, smaller v), map +Z is EAST / sea (right, larger u).
  * Aspect ratio 380×280 (~1.36:1) frames Da Nang Bay, the full Sơn Trà peninsula
  * out to Mũi Nghê, the Hàn River + 4 bridges, and My Khe Beach accurately.
  */
@@ -17,8 +18,8 @@ export const MAP_HEIGHT = MAP_PIXEL_HEIGHT * 4; // 1120
 /**
  * Shared GPS anchor & scale so the hand-drawn pixel-art geography and the optional
  * OpenStreetMap ("Bản đồ thật") tile overlay align 1:1 with real Da Nang.
- * Anchor: Công viên Biển Đông (world x = 0, z = -10) -> 16.0680° N, 108.2468° E.
- * Scale: 40 real meters per world tile (places Cầu Sông Hàn at z ≈ -64, right at the
+ * Anchor: Công viên Biển Đông (map x = 0, z = -10) -> 16.0680° N, 108.2468° E.
+ * Each map tile represents 40 m (places Cầu Sông Hàn at z ≈ -64, right at the
  * western end of Phạm Văn Đồng avenue at z = -67).
  */
 export const MAP_GEO_ORIGIN = {
@@ -26,13 +27,14 @@ export const MAP_GEO_ORIGIN = {
   worldZ: -10,
   lat: 16.068,
   lng: 108.2468,
-  metersPerTile: 40,
+  /** @deprecated Use MAP_METERS_PER_UNIT for the GPS projection scale. */
+  metersPerTile: MAP_METERS_PER_UNIT,
 } as const;
 
 const METERS_PER_DEG_LAT = 111_132;
 const METERS_PER_DEG_LNG = 111_320 * Math.cos((MAP_GEO_ORIGIN.lat * Math.PI) / 180);
 
-/** Converts real Da Nang (lat, lng) into map world-tile coordinates [x=North, z=East]. */
+/** Converts real Da Nang (lat, lng) into map-tile coordinates (40 m per map tile), with X north and Z east. */
 export function latLngToWorldXZ(lat: number, lng: number): readonly [number, number] {
   const x =
     MAP_GEO_ORIGIN.worldX +
@@ -49,7 +51,7 @@ export const CROSS_Z_ON_MAP = latLngToWorldXZ(MAP_GEO_ORIGIN.lat, NGO_QUYEN_CROS
 // The game avenue ends east of Ngô Quyền at a visually tuned 40% toward the coastal corner.
 export const AVENUE_END_Z_ON_MAP = CROSS_Z_ON_MAP + 0.4 * (-21.6 - CROSS_Z_ON_MAP);
 
-/** World-space footprint captured by the top-down orthographic map camera. */
+/** Footprint of the top-down map in map tiles (40 m each). */
 export const WORLD_MAP_BOUNDS = {
   minZ: -140, // West: Thanh Khê, Hải Châu, Da Nang Airport, Hàn River
   maxZ: 240, // East: Open East Sea & full Sơn Trà peninsula to Mũi Nghê

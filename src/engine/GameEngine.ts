@@ -44,7 +44,7 @@ export interface EngineCallbacks {
   onHudUpdate: (snapshot: GameHudSnapshot) => void;
   onRenderStats?: (stats: RenderStats) => void;
   onPlayerPose?: (pose: PlayerWorldPose) => void;
-  onMapReady?: (bakedMap: BakedWorldMap) => void;
+  onMapReady?: (bakedMap: BakedWorldMap | null) => void;
   onDialogueChange: (dialogue: DialogueState | null) => void;
   onMuteChange: (muted: boolean) => void;
   onCameraDistanceChange?: (distance: number) => void;
@@ -281,7 +281,7 @@ export class GameEngine {
     this.scene.add(this.world.root);
 
     // Render and cache the top-down pixel-art world map once per region load
-    this.bakedMap = renderWorldMap(this.renderer, this.world.root, region);
+    this.bakedMap = renderWorldMap(this.renderer, this.world.root, region, this.world.coastalScenery.localMapHidden);
     this.callbacks.onMapReady?.(this.bakedMap);
 
     this.waterEffects = new PlayerWaterEffects();
@@ -863,6 +863,7 @@ export class GameEngine {
       this.world.occlusionUniforms.uCamPos.value.copy(camPos);
       this.world.occlusionUniforms.uPlayerPos.value.set(0, -100, 0);
       const frame = this.dayNight.update(dt, 0, -2);
+      this.world.pedestrianTraffic.beginFrame();
       this.world.updateEnvironment(frame, dt, this.elapsed, titleYaw, this.quality, 0, -2, false);
       const nfTitle = this.dayNight.getSample().nightFactor;
       this.player.setNightBoost(nfTitle);
@@ -911,7 +912,7 @@ export class GameEngine {
       }
 
       const axes = this.input.getMovementAxes();
-      const allColliders = this.world.colliders.concat(this.npcManager.getColliders());
+      const allColliders = this.world.colliders.concat(this.npcManager.getColliders(), this.world.pedestrianTraffic.colliders);
       this.player.update({
         dt, elapsed: this.elapsed, inputX: axes.x, inputY: axes.y, cameraYaw: yaw,
         colliders: allColliders, bounds: this.region.bounds, cameraPos: camPos,
@@ -969,7 +970,7 @@ export class GameEngine {
       playerVx: this.player.actor.vx,
       playerVz: this.player.actor.vz,
       playerFacing: this.player.actor.facing,
-      colliders: this.world.colliders.concat(this.npcManager.getColliders()),
+      colliders: this.world.colliders.concat(this.npcManager.getColliders(), this.world.pedestrianTraffic.colliders),
       bounds: this.region.bounds,
       isRaining: false,
       onWalkFriendshipPoint: () => this.addBoFriendship(1),
@@ -992,6 +993,9 @@ export class GameEngine {
     );
     const playerMoving = Math.hypot(this.player.actor.vx, this.player.actor.vz) > 0.35;
     const frame = this.dayNight.update(dt, x, z);
+    this.world.pedestrianTraffic.beginFrame(x, z,
+      this.companion.enabled ? this.companion.x : undefined,
+      this.companion.enabled ? this.companion.z : undefined);
     this.world.updateEnvironment(
       frame, dt, this.elapsed, yaw, this.quality, x, z,
       playerMoving && this.player.movementState === 'WALKING',

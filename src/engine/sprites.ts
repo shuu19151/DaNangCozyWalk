@@ -15,12 +15,13 @@ export type ShadeRamp = readonly [string, string, string, string, string];
 
 export type AnimClip = 'idle' | 'walk' | 'interact' | 'swim' | 'float';
 
-export type HatStyle = 'non_la' | 'fisherman_hat' | 'sunhat' | 'headscarf' | 'none';
+export type HatStyle = 'knit_beanie' | 'non_la' | 'fisherman_hat' | 'sunhat' | 'headscarf' | 'none';
 export type PropStyle = 'none' | 'ganh' | 'camera' | 'kite' | 'apron_tray' | 'shaker';
 
 export interface CharacterDesign {
   id: SpriteRole;
   isChild?: boolean;
+  handDrawn?: 'tri_lam';
   skin: ShadeRamp;
   hair: ShadeRamp;
   hairStyle: 'tousled' | 'bob' | 'ponytail' | 'bun' | 'short_crop' | 'spiky_kid' | 'undercut';
@@ -57,22 +58,69 @@ const BAND_CRIMSON: ShadeRamp = ['#591a24', '#852832', '#b53b41', '#d95d59', '#f
 const BAND_NAVY: ShadeRamp = ['#192640', '#263a5e', '#365582', '#5277a8', '#7da4cf'];
 const BAND_CORAL: ShadeRamp = ['#6e252a', '#9c3638', '#cf504a', '#ed7667', '#ffa691'];
 
-const OUTFIT_RAMPS: Record<PlayerOutfitColor, { shirt: ShadeRamp; pants: ShadeRamp }> = {
+const SHOES_SANDAL: ShadeRamp = ['#382217', '#593725', '#825338', '#a87250', '#cc9872'];
+
+const PLAYER_OUTFITS: Record<PlayerOutfitColor, {
+  label: string;
+  swatch: string;
+  shirt: ShadeRamp;
+  pants: ShadeRamp;
+  shoes: ShadeRamp;
+  hat: HatStyle;
+  handDrawn?: CharacterDesign['handDrawn'];
+  shortsOrRolled: boolean;
+  hasBackpack: boolean;
+}> = {
+  striped_tee: {
+    label: 'Măng Đen',
+    swatch: '#dee6e7',
+    shirt: ['#84949e', '#afbfc7', '#dee6e7', '#f1f2ef', '#fffaf2'],
+    pants: ['#51718b', '#779bb3', '#9ec1d6', '#bad8e6', '#deedf1'],
+    shoes: ['#424957', '#747f88', '#a5afb1', '#d4d9d5', '#eef0e6'],
+    hat: 'knit_beanie',
+    handDrawn: 'tri_lam',
+    shortsOrRolled: false,
+    hasBackpack: false,
+  },
   sea_teal: {
+    label: 'Xanh biển',
+    swatch: '#2e7585',
     shirt: ['#153342', '#1e4d5e', '#2e7585', '#4c9ba6', '#7ec7c9'],
     pants: ['#232a3d', '#333e57', '#485675', '#667696', '#8d9cb8'],
+    shoes: SHOES_SANDAL,
+    hat: 'non_la',
+    shortsOrRolled: true,
+    hasBackpack: true,
   },
   terracotta: {
+    label: 'Cam đất',
+    swatch: '#bd5342',
     shirt: ['#5c2320', '#87362e', '#bd5342', '#de765d', '#f5a184'],
     pants: ['#4d3d2f', '#6e5945', '#967c60', '#b89f80', '#d9c4a5'],
+    shoes: SHOES_SANDAL,
+    hat: 'non_la',
+    shortsOrRolled: true,
+    hasBackpack: true,
   },
   cream_linen: {
+    label: 'Trắng kem',
+    swatch: '#ded5be',
     shirt: ['#665d50', '#8f8472', '#bfb49c', '#ded5be', '#f7f1df'],
     pants: ['#23362c', '#345242', '#497059', '#679176', '#91b89c'],
+    shoes: SHOES_SANDAL,
+    hat: 'non_la',
+    shortsOrRolled: true,
+    hasBackpack: true,
   },
   indigo: {
+    label: 'Chàm Hội An',
+    swatch: '#3a4f8c',
     shirt: ['#1b2345', '#283666', '#3a4f8c', '#5770b3', '#829cd6'],
     pants: ['#4a3829', '#6e543d', '#967454', '#b89470', '#dbba94'],
+    shoes: SHOES_SANDAL,
+    hat: 'non_la',
+    shortsOrRolled: true,
+    hasBackpack: true,
   },
 };
 
@@ -86,20 +134,17 @@ export const PLAYER_OUTFIT_OPTIONS: ReadonlyArray<{
   id: PlayerOutfitColor;
   label: string;
   swatch: string;
-}> = [
-  { id: 'sea_teal', label: 'Xanh biển', swatch: '#2e7585' },
-  { id: 'terracotta', label: 'Cam đất', swatch: '#bd5342' },
-  { id: 'cream_linen', label: 'Trắng kem', swatch: '#ded5be' },
-  { id: 'indigo', label: 'Chàm Hội An', swatch: '#3a4f8c' },
-];
+}> = (Object.keys(PLAYER_OUTFITS) as PlayerOutfitColor[]).map((id) => {
+  const { label, swatch } = PLAYER_OUTFITS[id];
+  return { id, label, swatch };
+});
 
 export const DEFAULT_PLAYER_APPEARANCE: PlayerAppearance = {
   hairStyle: 'tousled',
-  outfitColor: 'sea_teal',
+  outfitColor: 'striped_tee',
 };
 
 const SHOES_LEATHER: ShadeRamp = ['#291815', '#42281f', '#633e2c', '#85583f', '#ab7b5c'];
-const SHOES_SANDAL: ShadeRamp = ['#382217', '#593725', '#825338', '#a87250', '#cc9872'];
 const APRON_CREAM: ShadeRamp = ['#6b6155', '#968b7a', '#c9bea9', '#e8dfd0', '#faf5ea'];
 
 export const CHARACTER_DESIGNS: Record<Exclude<SpriteRole, 'player'>, CharacterDesign> = {
@@ -198,22 +243,23 @@ export const CHARACTER_DESIGNS: Record<Exclude<SpriteRole, 'player'>, CharacterD
 const PLAYER_GOLD_ACCENT: ShadeRamp = ['#6e3d0c', '#a66014', '#de8f26', '#f7b940', '#ffe580'];
 
 function getPlayerDesign(appearance: PlayerAppearance): CharacterDesign {
-  const outfit = OUTFIT_RAMPS[appearance.outfitColor];
+  const outfit = PLAYER_OUTFITS[appearance.outfitColor];
   return {
     id: 'player',
     skin: SKIN_LIGHT,
     hair: HAIR_DARK,
     hairStyle: appearance.hairStyle,
-    hat: 'non_la',
+    hat: outfit.hat,
+    handDrawn: outfit.handDrawn,
     hatRamp: NON_LA_RAMP,
     hatBandRamp: PLAYER_GOLD_ACCENT,
     shirtRamp: outfit.shirt,
     pantsRamp: outfit.pants,
-    shoesRamp: SHOES_SANDAL,
+    shoesRamp: outfit.shoes,
     accentRamp: PLAYER_GOLD_ACCENT, // Distinct golden-amber coastal backpack & belt
     prop: 'none',
-    shortsOrRolled: true,
-    hasBackpack: true,
+    shortsOrRolled: outfit.shortsOrRolled,
+    hasBackpack: outfit.hasBackpack,
   };
 }
 
@@ -664,6 +710,35 @@ function drawTorsoAndOutfit(
   const ty = baseY + (isChild ? 26 : 22) + m.bobY;
   const th = isChild ? 10 : 12;
 
+  if (design.handDrawn === 'tri_lam') {
+    const profile = dir === 'left' || dir === 'right';
+    const x = profile ? 10 : 9;
+    const width = profile ? 12 : 14;
+    fillPx(ctx, x, ty, shirtRamp[1], width, 13);
+    fillPx(ctx, x + 1, ty, shirtRamp[2], width - 2, 12);
+    for (let row = 2; row < 12; row += 2) {
+      fillPx(ctx, x + 1, ty + row, shirtRamp[1], width - 2, 1);
+      fillPx(ctx, x + 3, ty + row - 1, shirtRamp[3], width - 6, 1);
+    }
+    fillPx(ctx, 13, ty, shirtRamp[4], 6, 2);
+    if (dir === 'down') fillPx(ctx, 14, ty, skin[2], 4, 1);
+
+    // Canvas strap crosses from the left shoulder to the right hip.
+    for (let row = 0; row < 12; row++) {
+      const step = Math.floor(row * 0.8);
+      const strapX = profile ? 15 : dir === 'down' ? 19 - step : 10 + step;
+      fillPx(ctx, strapX, ty + row, '#8d8274', 3, 1);
+      fillPx(ctx, strapX + 1, ty + row, '#d2c7b2', 2, 1);
+    }
+    if (dir !== 'left') {
+      const bagX = dir === 'up' ? 19 : 9;
+      fillPx(ctx, bagX, ty + 10, '#403d40', 6, 5);
+      fillPx(ctx, bagX + 1, ty + 10, '#756d63', 5, 2);
+      fillPx(ctx, bagX + 2, ty + 11, '#b1a897', 2, 1);
+    }
+    return;
+  }
+
   if (dir === 'down' || dir === 'up') {
     // Main torso silhouette (width 12 at x=10..21)
     fillPx(ctx, 10, ty, shirtRamp[1], 12, th);
@@ -814,6 +889,72 @@ function drawArms(
   }
 }
 
+// Hand-pixelled at atlas resolution. Dots leave the silhouette transparent.
+const FACE_TONES: Record<string, string> = {
+  h: '#2a2230', t: '#7a5535', f: '#ffe4bf', l: '#fff0d8',
+  n: '#edb99a', s: '#d3aa86',
+};
+
+// The neutral eye pixels are stamped separately so blinking keeps the cheeks intact.
+const TRI_LAM_FACE = [
+  '.hhhhhhhhhhhh.',
+  '.hhhhhhhhhhhh.',
+  '.hhhhhhhhhhhh.',
+  '.hhhhhhhhhhhh.',
+  '.hhhhhhhhhhhh.', // dark fringe under the beanie
+  '.thhhlllhhhlt.', // brows
+  '.tllllllllllt.',
+  '.tfffffffffft.',
+  '.tffffnnfffft.', // nose
+  '.sffffffffffs.',
+  '..sffffffffs..',
+  '...sffffffs...',
+  '....sffffs....',
+];
+
+const TRI_LAM_PROFILE = [
+  '.hhhhhhhhhhh..',
+  '.hhhhhhhhhhhh.',
+  '.hhhhhhhhhhhh.',
+  '.hhhhhhhhhhh..',
+  '.hhhhhsllnll..',
+  '.hhhhstllllt..',
+  '.hhhtstllllt..',
+  '.hhstffflfffl.',
+  '..hssffflfffn.',
+  '..hsfffflffs..',
+  '...ssffflffs..',
+  '....sfffffs...',
+  '.....sfffs....',
+];
+
+function drawTriLamFace(ctx: CanvasRenderingContext2D, dir: SpriteDirection, y: number, m: FrameMotion) {
+  const front = dir === 'down';
+  const rows = front ? TRI_LAM_FACE : TRI_LAM_PROFILE;
+  ctx.save();
+  if (dir === 'left') {
+    ctx.translate(CELL_W, 0);
+    ctx.scale(-1, 1);
+  }
+  rows.forEach((row, dy) => {
+    for (let dx = 0; dx < row.length; dx++) {
+      const tone = FACE_TONES[row[dx]];
+      if (tone) fillPx(ctx, 9 + dx, y + dy, tone);
+    }
+  });
+  for (const x of front ? [12, 18] : [18]) {
+    if (m.blink || m.happyEyes) {
+      fillPx(ctx, x, y + 6, '#9a6549', 2, 1);
+      if (m.happyEyes) fillPx(ctx, x + 1, y + 5, '#9a6549');
+    } else {
+      fillPx(ctx, x - 1, y + 6, '#fff7e9');
+      fillPx(ctx, x, y + 6, '#e79761');
+      fillPx(ctx, x + 1, y + 6, '#813d29');
+    }
+  }
+  ctx.restore();
+}
+
 function drawHeadAndFace(
   ctx: CanvasRenderingContext2D,
   design: CharacterDesign,
@@ -826,6 +967,11 @@ function drawHeadAndFace(
   const headW = 12;
   const headH = isChild ? 12 : 12;
   const hx = 10;
+
+  if (design.handDrawn === 'tri_lam' && dir !== 'up') {
+    drawTriLamFace(ctx, dir, hy, m);
+    return;
+  }
 
   if (dir === 'up') {
     // Back of head covered in layered hair + subtle ear tips
@@ -998,6 +1144,22 @@ function drawHatAndRibbons(
 
   const hy = baseY + (isChild ? 14 : 10) + m.bobY + m.headBobY;
   const sway = m.swayPx;
+
+  if (design.handDrawn === 'tri_lam') {
+    // Short runs of contrasting yarn follow the curved crown and folded cuff.
+    const yarn = ['#884057', '#bf5359', '#945774', '#c16f67', '#55877b', '#d6aa76'];
+    const widths = [6, 10, 12, 14, 14, 16, 16, 16, 16, 14];
+    widths.forEach((width, row) => {
+      const x = 16 - width / 2;
+      const y = hy - 6 + row;
+      const band = [0, 0, 1, 1, 2, 3, 4, 4, 5, 2][row];
+      fillPx(ctx, x, y, yarn[band], width, 1);
+      for (let stitch = 2 + row % 2; stitch < width - 1; stitch += 4) {
+        fillPx(ctx, x + stitch, y, yarn[(band + 1) % yarn.length], 1, 1);
+      }
+    });
+    return;
+  }
 
   if (hat === 'non_la') {
     // Classic Vietnamese nón lá: crisp conical geometry with woven ribbing & quai nón

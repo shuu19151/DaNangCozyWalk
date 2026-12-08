@@ -1,14 +1,14 @@
 import type { PlayerWorldPose } from '../types/game';
 import {
   decodeDiscoveryMask,
-  DEFAULT_REVEAL_RADIUS_TILES,
+  DEFAULT_REVEAL_RADIUS_METRES,
   encodeDiscoveryMask,
-  LANDMARK_REVEAL_RADIUS_TILES,
+  LANDMARK_REVEAL_RADIUS_METRES,
   revealWorldCircle,
 } from '../map/discovery';
 import type { CustomMapMarker, MarkerCategory } from '../map/mapMarkers';
 import { mapLandmarks } from './mapLandmarks';
-import { mapHeading, mapToWorldXZ, worldToMap, type MapPoint } from './worldMap';
+import { mapHeading, worldToMap, type MapPoint } from './worldMap';
 
 export interface WorldMapProgress {
   waypoint: MapPoint | null;
@@ -41,8 +41,15 @@ export function getWorldMapPlayer(pose: PlayerWorldPose): WorldMapPlayer {
   };
 }
 
+/** A tracked landmark is resolved by ID, independently of saved waypoint UVs. */
+export function getMapWaypoint(progress: WorldMapProgress): MapPoint | null {
+  if (!progress.trackedLandmarkId) return progress.waypoint;
+  const anchor = mapLandmarks.find(({ id }) => id === progress.trackedLandmarkId)?.anchor;
+  return anchor ? worldToMap(anchor.regionId, anchor.x, anchor.z) ?? null : null;
+}
+
 /**
- * Discovers nearby landmarks and reveals the compact fog-of-war bit array (~25 tile radius)
+ * Discovers nearby landmarks and reveals the compact fog-of-war bit array (25 m radius)
  * around the player's position. Returns the exact same reference if nothing changed.
  */
 export function discoverLandmarks(
@@ -57,19 +64,10 @@ export function discoverLandmarks(
   );
 
   const mask = decodeDiscoveryMask(progress.revealedMask);
-  function reveal(regionId: string, x: number, z: number, radius: number) {
-    const point = worldToMap(regionId, x, z);
-    if (!point) return false;
-    const mapped = mapToWorldXZ(point);
-    return revealWorldCircle(mask, mapped.x, mapped.z, radius);
-  }
-  let maskChanged = reveal(pose.regionId, pose.x, pose.z, DEFAULT_REVEAL_RADIUS_TILES);
-
-  for (const lm of nearby) {
-    if (lm.anchor) {
-      if (reveal(lm.anchor.regionId, lm.anchor.x, lm.anchor.z, LANDMARK_REVEAL_RADIUS_TILES)) {
-        maskChanged = true;
-      }
+  let maskChanged = revealWorldCircle(mask, pose.x, pose.z, DEFAULT_REVEAL_RADIUS_METRES);
+  for (const { anchor } of nearby) {
+    if (anchor && revealWorldCircle(mask, anchor.x, anchor.z, LANDMARK_REVEAL_RADIUS_METRES)) {
+      maskChanged = true;
     }
   }
 

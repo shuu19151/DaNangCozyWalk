@@ -1,3 +1,4 @@
+import { PedestrianTraffic } from './pedestrianTraffic';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ColliderAABB, QualityLevel, RegionDefinition } from '../types/game';
@@ -22,6 +23,7 @@ export interface BuiltWorld {
   root: THREE.Group;
   colliders: ColliderAABB[];
   coastalScenery: CoastalSceneryRig;
+  pedestrianTraffic: PedestrianTraffic;
   animateProps: (elapsed: number) => void;
   updateEnvironment: (
     frame: DayNightFrame, dt: number, elapsed: number, cameraYaw: number,
@@ -138,7 +140,8 @@ export function buildRegionWorld(
 
   const layout = generateCoastalLayout(getBayCurveOffsetZ, getBayCurveSlope, region.bounds);
   if (!BUILDINGS_ENABLED) layout.buildings = [];
-  const coastalScenery = buildCoastalSceneryRig(region.bounds, textures, layout, occlusionUniforms);
+  const pedestrianTraffic = new PedestrianTraffic();
+  const coastalScenery = buildCoastalSceneryRig(region.bounds, textures, layout, occlusionUniforms, pedestrianTraffic);
   root.add(coastalScenery.group);
   colliders.push(...coastalScenery.colliders);
   colliders.push(...getCoastalLayoutColliders(layout, region.bounds));
@@ -746,6 +749,7 @@ export function buildRegionWorld(
     root,
     colliders,
     coastalScenery,
+    pedestrianTraffic,
     occlusionUniforms,
     animateProps: (elapsed) => {
       // Animate palm fronds swaying gently in sea breeze

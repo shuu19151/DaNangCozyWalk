@@ -1,11 +1,11 @@
+import { LOCAL_MAP_VIEW } from '../data/mapProjection';
 import {
   MAP_GEO_ORIGIN,
-  MAP_HEIGHT,
-  MAP_WIDTH,
   WORLD_MAP_BOUNDS,
   WORLD_SPAN_X,
   WORLD_SPAN_Z,
 } from '../data/mapRegions';
+import { MAP_METERS_PER_UNIT } from '../engine/units';
 
 /**
  * Feature flag for the optional real-world OpenStreetMap tile overlay ("Bản đồ thật").
@@ -16,13 +16,14 @@ export const OSM_ATTRIBUTION = '© OpenStreetMap contributors';
 
 /**
  * Shared real-world Da Nang origin anchored at East Sea Park (Công viên Biển Đông):
- * world (x = 0, z = -10) -> 16.0680° N, 108.2468° E at 40m per world tile.
+ * Map coordinates (x = 0, z = -10) -> 16.0680° N, 108.2468° E in map tiles (40 m each).
  */
 const ORIGIN_WORLD_X = MAP_GEO_ORIGIN.worldX;
 const ORIGIN_WORLD_Z = MAP_GEO_ORIGIN.worldZ;
 const ORIGIN_LAT = MAP_GEO_ORIGIN.lat;
 const ORIGIN_LNG = MAP_GEO_ORIGIN.lng;
-const METERS_PER_TILE = MAP_GEO_ORIGIN.metersPerTile;
+/** @deprecated Use MAP_METERS_PER_UNIT for the GPS projection scale. */
+const METERS_PER_TILE = MAP_METERS_PER_UNIT;
 const METERS_PER_DEG_LAT = 111_132;
 const METERS_PER_DEG_LNG = 111_320 * Math.cos((ORIGIN_LAT * Math.PI) / 180);
 
@@ -39,12 +40,12 @@ export interface ViewportSize {
 
 export const MIN_ZOOM = 0.9;
 export const MAX_ZOOM = 7.5;
-export const INITIAL_ZOOM = 1.25;
+export const INITIAL_ZOOM = 1;
 
-export function computeBaseFitSize(viewport: ViewportSize): { width: number; height: number } {
-  const aspect = MAP_WIDTH / MAP_HEIGHT;
+export function computeBaseFitSize(viewport: ViewportSize, raster: ViewportSize = LOCAL_MAP_VIEW): ViewportSize {
+  const aspect = raster.width / raster.height;
   if (viewport.width <= 0 || viewport.height <= 0) {
-    return { width: MAP_WIDTH * 0.6, height: MAP_HEIGHT * 0.6 };
+    return { width: raster.width * 0.6, height: raster.height * 0.6 };
   }
   const viewAspect = viewport.width / viewport.height;
   if (viewAspect > aspect) {
@@ -62,9 +63,9 @@ export function clampZoom(zoom: number): number {
 /**
  * Clamps map pan offset so the map never drifts completely outside the viewport.
  */
-export function clampMapView(view: MapView, viewport: ViewportSize): MapView {
+export function clampMapView(view: MapView, viewport: ViewportSize, raster: ViewportSize = LOCAL_MAP_VIEW): MapView {
   const zoom = clampZoom(view.zoom);
-  const fit = computeBaseFitSize(viewport);
+  const fit = computeBaseFitSize(viewport, raster);
   const scaledW = fit.width * zoom;
   const scaledH = fit.height * zoom;
 
@@ -97,12 +98,13 @@ export function centerMapOnPoint(
   v: number,
   zoom: number,
   viewport: ViewportSize,
+  raster: ViewportSize = LOCAL_MAP_VIEW,
 ): MapView {
   const z = clampZoom(zoom);
-  const fit = computeBaseFitSize(viewport);
+  const fit = computeBaseFitSize(viewport, raster);
   const targetX = viewport.width / 2 - u * fit.width * z;
   const targetY = viewport.height / 2 - v * fit.height * z;
-  return clampMapView({ x: targetX, y: targetY, zoom: z }, viewport);
+  return clampMapView({ x: targetX, y: targetY, zoom: z }, viewport, raster);
 }
 
 /** Smoothly zooms around a local viewport focal point (px, py). */
@@ -112,12 +114,13 @@ export function zoomAroundPoint(
   focalX: number,
   focalY: number,
   viewport: ViewportSize,
+  raster: ViewportSize = LOCAL_MAP_VIEW,
 ): MapView {
   const z = clampZoom(nextZoom);
   const ratio = z / view.zoom;
   const x = focalX - (focalX - view.x) * ratio;
   const y = focalY - (focalY - view.y) * ratio;
-  return clampMapView({ x, y, zoom: z }, viewport);
+  return clampMapView({ x, y, zoom: z }, viewport, raster);
 }
 
 /** Converts normalized world map (u, v) to approximate Da Nang (lat, lng). */

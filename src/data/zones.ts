@@ -1,3 +1,4 @@
+import { AVENUE_WALK_MAX_X, AVENUE_WALK_MIN_Z } from './avenueWalk';
 import { AVENUE_APPROACH, EAST_SEA_PARK } from './eastSeaPark';
 import { MY_KHE_BEACH_REGION } from './regions/myKheBeach';
 
@@ -56,8 +57,8 @@ export const ZONES = [
     ambience: 'street',
     bounds: {
       minX: -avenueOuterEdge,
-      maxX: avenueOuterEdge,
-      minZ: EAST_SEA_PARK.avenueEndZ,
+      maxX: Math.max(avenueOuterEdge, AVENUE_WALK_MAX_X),
+      minZ: AVENUE_WALK_MIN_Z,
       maxZ: junctionBoundary,
     },
     wording: {

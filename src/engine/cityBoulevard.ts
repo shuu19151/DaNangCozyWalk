@@ -1,3 +1,5 @@
+import type { PedestrianTraffic } from './pedestrianTraffic';
+import { STRAIGHT_MEDIAN } from '../data/avenueWalk';
 import { createStaticBoxBatch } from './mergeStatic';
 import { registerBuilding, reserveArea } from './buildings/placement';
 import { buildingHeight, FLOOR_HEIGHT, GROUND_FLOOR_HEIGHT } from './buildings/scale';
@@ -238,7 +240,7 @@ export function mapSidewalkUVs(
 
 /**
  * Reworked grand inland boulevard (Phạm Văn Đồng) and its channelized T-junction
- * with the coastal road (Võ Nguyên Giáp). Purely non-colliding decoration.
+ * with the coastal road (Võ Nguyên Giáp).
  */
 export function buildCityBoulevard(
   group: THREE.Group,
@@ -249,6 +251,7 @@ export function buildCityBoulevard(
   palmLeaf: THREE.Texture,
   trackGeo: TrackGeometry,
   trackMat: TrackMaterial,
+  pedestrians: PedestrianTraffic,
 ): CityBoulevardRig {
   const { avenueHalfWidth: halfW, secondJunctionZ, sideStreetXs } = EAST_SEA_PARK;
   const colliders: ColliderAABB[] = [];
@@ -264,7 +267,7 @@ export function buildCityBoulevard(
 
   // Materials
   const crossingMarks: CrosswalkMark[] = [];
-  const markingWhite = trackMat(new THREE.MeshBasicMaterial({ color: '#e6e0ce' }));
+  const markingWhite = trackMat(new THREE.MeshBasicMaterial({ name: 'map-road-marking', color: '#e6e0ce' }));
   const markingYellow = trackMat(new THREE.MeshBasicMaterial({ color: '#ebc34d' }));
   const curbMat = trackMat(new THREE.MeshStandardMaterial({
     color: '#e2ddd0',
@@ -598,9 +601,7 @@ export function buildCityBoulevard(
 
   // Wide planted boulevard median (3.6 tiles wide) with gaps & left-turn pockets at intersections
   const medianW = 3.6;
-  const medianSegments: Array<[number, number]> = [
-    [-44.5, secondJunctionZ + 14.5],
-  ];
+  const medianSegments = [STRAIGHT_MEDIAN];
   for (const [zStart, zEnd] of medianSegments) {
     const len = zStart - zEnd;
     const midZ = (zStart + zEnd) / 2;
@@ -1167,7 +1168,7 @@ export function buildCityBoulevard(
   // ============================================================================
   // 6. POOLED TRAFFIC & STREET LIFE
   // ============================================================================
-  const traffic = buildBoulevardTraffic(secondJunctionZ);
+  const traffic = buildBoulevardTraffic(secondJunctionZ, pedestrians);
   blvdGroup.add(traffic.group);
 
   const dayMtnCol = new THREE.Color('#6f91ab');

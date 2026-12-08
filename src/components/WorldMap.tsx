@@ -8,7 +8,6 @@ import {
 } from 'react';
 import {
   Crosshair,
-  Globe,
   Lock,
   Map as MapIcon,
   MapPin,
@@ -19,21 +18,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import {
-  LOCKED_REGIONS,
-  MAP_HEIGHT,
-  MAP_PIXEL_HEIGHT,
-  MAP_PIXEL_WIDTH,
-  MAP_WIDTH,
-} from '../data/mapRegions';
-import {
-  mapDistanceMeters,
-  playableMapAreas,
-  worldXZToMap,
-  worldToMap,
-  type MapPoint,
-} from '../data/worldMap';
-import type { WorldMapPlayer, WorldMapProgress } from '../data/worldMapState';
+import { fromLocalMapPoint, LOCAL_MAP_VIEW, projectMapPoint, toLocalMapPoint } from '../data/mapProjection';
+import { mapDistanceMeters, playableMapAreas, type MapPoint } from '../data/worldMap';
+import { getMapWaypoint, type WorldMapPlayer, type WorldMapProgress } from '../data/worldMapState';
 import { decodeDiscoveryMask, drawDiscoveryFogCanvas } from '../map/discovery';
 import {
   buildMapMarkers,
@@ -49,17 +36,18 @@ import {
   clampMapView,
   clampZoom,
   computeBaseFitSize,
-  ENABLE_REAL_MAP_LAYER,
-  getOsmOverlayTiles,
   INITIAL_ZOOM,
   MAX_ZOOM,
   MIN_ZOOM,
-  OSM_ATTRIBUTION,
   zoomAroundPoint,
   type MapView,
 } from '../map/mapUI';
 import type { RegionDefinition } from '../types/game';
 import './worldMap.css';
+
+const MAP_WIDTH = LOCAL_MAP_VIEW.width * 4;
+const MAP_HEIGHT = LOCAL_MAP_VIEW.height * 4;
+const localPlayableAreas = playableMapAreas.map((area) => area.map(toLocalMapPoint));
 
 interface Props {
   bakedMap: BakedWorldMap | null;
@@ -222,20 +210,21 @@ export function WorldMap({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
   const [notice, setNotice] = useState('');
-  const [realMapOn, setRealMapOn] = useState(false);
-  const [osmFailedCount, setOsmFailedCount] = useState(0);
   const [editingPinId, setEditingPinId] = useState<string | null>(null);
   const [editingPinName, setEditingPinName] = useState('');
 
   const { point, location, heading, pose } = player;
-  const playerU = point?.u ?? 0.56;
-  const playerV = point?.v ?? 0.54;
+  const localPoint = point ? toLocalMapPoint(point) : undefined;
+  const playerU = localPoint?.u ?? 0.5;
+  const playerV = localPoint?.v ?? 0.5;
+  const waypoint = getMapWaypoint(progress);
+  const localWaypoint = waypoint ? toLocalMapPoint(waypoint) : null;
 
   const boPoint = useMemo(() => {
     if (!pose.boEnabled || typeof pose.boX !== 'number' || typeof pose.boZ !== 'number') {
       return null;
     }
-    return worldToMap(pose.regionId, pose.boX, pose.boZ);
+    return projectMapPoint(LOCAL_MAP_VIEW, pose.boX, pose.boZ);
   }, [pose.boEnabled, pose.boX, pose.boZ]);
 
   const [view, setView] = useState<MapView>(() =>
@@ -258,7 +247,7 @@ export function WorldMap({
   );
 
   const allMarkers = useMemo(
-    () => buildMapMarkers(region, progress.discovered, customMarkers),
+    () => buildMapMarkers(region, progress.discovered, customMarkers).filter(({ locked }) => !locked),
     [region, progress.discovered, customMarkers],
   );
 
@@ -273,11 +262,6 @@ export function WorldMap({
   );
 
   const fitSize = useMemo(() => computeBaseFitSize(viewportSize), [viewportSize]);
-
-  const osmTiles = useMemo(() => {
-    if (!ENABLE_REAL_MAP_LAYER || !realMapOn) return [];
-    return getOsmOverlayTiles(view.zoom);
-  }, [realMapOn, view.zoom]);
 
   const animateToView = useCallback((next: MapView) => {
     targetViewRef.current = next;
@@ -330,7 +314,7 @@ export function WorldMap({
     const canvas = fogCanvasRef.current;
     if (!canvas) return;
     const mask = decodeDiscoveryMask(progress.revealedMask);
-    drawDiscoveryFogCanvas(mask, canvas, MAP_PIXEL_WIDTH, MAP_PIXEL_HEIGHT);
+    drawDiscoveryFogCanvas(mask, canvas);
   }, [progress.revealedMask]);
 
   // Observe viewport size & smooth mouse wheel zoom
@@ -520,15 +504,10 @@ export function WorldMap({
     return Math.round(mapDistanceMeters(point, { u: selectedMarker.u, v: selectedMarker.v }));
   }, [selectedMarker, point]);
 
-  const isSelectedTracked = useMemo(() => {
-    if (!selectedMarker || !progress.waypoint) return false;
-    return (
-      Math.hypot(progress.waypoint.u - selectedMarker.u, progress.waypoint.v - selectedMarker.v) <
-      0.008
-    );
-  }, [selectedMarker, progress.waypoint]);
-
-  const showOsmOfflineNotice = realMapOn && osmTiles.length > 0 && osmFailedCount >= osmTiles.length;
+  const isSelectedTracked = Boolean(selectedMarker && (
+    selectedMarker.landmarkId ? selectedMarker.landmarkId === progress.trackedLandmarkId :
+      waypoint?.u === selectedMarker.u && waypoint.v === selectedMarker.v
+  ));
 
   return (
     <dialog
@@ -544,7 +523,7 @@ export function WorldMap({
         <header className="world-map-header">
           <div className="world-map-title">
             <MapIcon size={21} aria-hidden="true" />
-            <h1 id="world-map-title">Bản đồ Đà Nẵng</h1>
+            <h1 id="world-map-title">Bản đồ Mỹ Khê</h1>
           </div>
           <button
             ref={closeButtonRef}
@@ -563,7 +542,7 @@ export function WorldMap({
             <div
               ref={viewportRef}
               className={`world-map-viewport ${placing ? 'is-placing' : ''}`}
-              aria-label="Bản đồ tương tác Đà Nẵng"
+              aria-label="Bản đồ tương tác Mỹ Khê"
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerEnd}
@@ -583,7 +562,7 @@ export function WorldMap({
                 {bakedMap ? (
                   <img
                     src={bakedMap.dataUrl}
-                    alt="Bản đồ Đà Nẵng dựng từ thế giới game"
+                    alt="Bản đồ Mỹ Khê dựng từ thế giới game"
                     className="world-map-pixel-layer"
                     draggable={false}
                   />
@@ -591,98 +570,23 @@ export function WorldMap({
                   <div className="world-map-fallback-bg" />
                 )}
 
-                {/* 2. Optional semi-transparent real OpenStreetMap layer (off by default) */}
-                {ENABLE_REAL_MAP_LAYER && realMapOn && (
-                  <div className="world-map-osm-layer" aria-hidden="true">
-                    {osmTiles.map((tile) => (
-                      <img
-                        key={tile.key}
-                        src={tile.url}
-                        alt=""
-                        loading="lazy"
-                        draggable={false}
-                        onError={() => setOsmFailedCount((c) => c + 1)}
-                        style={{
-                          left: `${tile.leftPct}%`,
-                          top: `${tile.topPct}%`,
-                          width: `${tile.widthPct}%`,
-                          height: `${tile.heightPct}%`,
-                        }}
-                      />
-                    ))}
-                  </div>
-                )}
-
-                {/* 3. Discovery fog-of-war parchment overlay */}
                 <canvas
                   ref={fogCanvasRef}
-                  width={MAP_PIXEL_WIDTH}
-                  height={MAP_PIXEL_HEIGHT}
+                  width={LOCAL_MAP_VIEW.width}
+                  height={LOCAL_MAP_VIEW.height}
                   className="world-map-fog-layer"
                   aria-hidden="true"
                 />
 
-                {/* 4. Crisp vector overlays: locked silhouettes, playable border, markers, player, Bơ */}
+                {/* Playable border, markers, player and Bơ */}
                 <svg
                   className="world-map-svg-overlay"
                   viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
                   preserveAspectRatio="none"
                 >
-                  {/* Faded locked region silhouettes with small lock icons & labels */}
-                  <g pointerEvents="none">
-                    {LOCKED_REGIONS.map((lr) => {
-                      const pts = lr.polygon
-                        .map(([wx, wz]) => {
-                          const p = worldXZToMap(wx, wz);
-                          return `${(p.u * MAP_WIDTH).toFixed(1)},${(p.v * MAP_HEIGHT).toFixed(1)}`;
-                        })
-                        .join(' ');
-                      const lp = worldXZToMap(lr.labelX, lr.labelZ);
-                      return (
-                        <g key={lr.id} className="world-map-locked-region">
-                          <polygon
-                            points={pts}
-                            fill="#3e4b45"
-                            fillOpacity="0.16"
-                            stroke="#d6ccae"
-                            strokeOpacity="0.48"
-                            strokeWidth="2"
-                            strokeDasharray="7 6"
-                          />
-                          <g
-                            transform={`translate(${lp.u * MAP_WIDTH} ${lp.v * MAP_HEIGHT}) scale(${invScale})`}
-                          >
-                            <rect
-                              x="-68"
-                              y="-14"
-                              width="136"
-                              height="24"
-                              rx="4"
-                              fill="#1c2728"
-                              fillOpacity="0.72"
-                              stroke="#9b947b"
-                              strokeWidth="1.2"
-                            />
-                            <text
-                              x="0"
-                              y="2"
-                              textAnchor="middle"
-                              fontSize="11"
-                              fontWeight="600"
-                              fill="#e4d9be"
-                              fontFamily="system-ui, sans-serif"
-                            >
-                              🔒 {lr.name}
-                            </text>
-                          </g>
-                        </g>
-                      );
-                    })}
-                  </g>
-
                   {/* Explorable playable region glowing outline */}
                   <g pointerEvents="none">
-                    {playableMapAreas.map((area, idx) => (
+                    {localPlayableAreas.map((area, idx) => (
                       <polygon
                         key={idx}
                         points={area
@@ -699,8 +603,9 @@ export function WorldMap({
 
                   {/* Interactive Markers (Landmarks, Food, Quests, Boards, Bus stops, Custom pins) */}
                   {visibleMarkers.map((m) => {
-                    const mx = m.u * MAP_WIDTH;
-                    const my = m.v * MAP_HEIGHT;
+                    const local = toLocalMapPoint(m);
+                    const mx = local.u * MAP_WIDTH;
+                    const my = local.v * MAP_HEIGHT;
                     const isSelected = m.id === selectedId;
                     const showLabel = isSelected || view.zoom >= m.minZoom;
                     return (
@@ -770,10 +675,10 @@ export function WorldMap({
                   })}
 
                   {/* Active tracked target / destination (gold star) */}
-                  {progress.waypoint && (
+                  {localWaypoint && (
                     <g
                       data-testid="map-waypoint"
-                      transform={`translate(${progress.waypoint.u * MAP_WIDTH} ${progress.waypoint.v * MAP_HEIGHT}) scale(${invScale})`}
+                      transform={`translate(${localWaypoint.u * MAP_WIDTH} ${localWaypoint.v * MAP_HEIGHT}) scale(${invScale})`}
                       pointerEvents="none"
                     >
                       <circle r="15" fill="#ffd866" fillOpacity="0.22" />
@@ -815,13 +720,13 @@ export function WorldMap({
                   )}
 
                   {/* Player marker (pulsing blue dot + facing arrow) */}
-                  {point && (
+                  {localPoint && (
                     <g
                       data-testid="map-player"
                       data-world-x={pose.x}
                       data-world-z={pose.z}
                       data-heading={heading}
-                      transform={`translate(${point.u * MAP_WIDTH} ${point.v * MAP_HEIGHT}) scale(${invScale})`}
+                      transform={`translate(${localPoint.u * MAP_WIDTH} ${localPoint.v * MAP_HEIGHT}) scale(${invScale})`}
                       pointerEvents="none"
                       aria-label={`Bạn đang ở đây · ${location}`}
                     >
@@ -892,31 +797,7 @@ export function WorldMap({
               >
                 <Crosshair size={18} />
               </button>
-              {ENABLE_REAL_MAP_LAYER && (
-                <button
-                  type="button"
-                  className={`world-map-real-toggle ${realMapOn ? 'is-active' : ''}`}
-                  aria-pressed={realMapOn}
-                  title="Bật/tắt lớp bản đồ OpenStreetMap mờ bên trên"
-                  onClick={() => {
-                    setOsmFailedCount(0);
-                    setRealMapOn((v) => !v);
-                  }}
-                >
-                  <Globe size={14} />
-                  <span>Bản đồ thật</span>
-                </button>
-              )}
             </div>
-
-            {/* OSM attribution & offline fallback badge */}
-            {ENABLE_REAL_MAP_LAYER && realMapOn && (
-              <div className="world-map-attribution">
-                {showOsmOfflineNotice
-                  ? 'Ngoại tuyến — đang hiển thị bản đồ game'
-                  : OSM_ATTRIBUTION}
-              </div>
-            )}
           </div>
 
           <aside className="world-map-details">
@@ -1033,12 +914,9 @@ export function WorldMap({
                 <i className="legend-open" /> Khu vực có thể khám phá
               </span>
               <span>
-                <i className="legend-locked" /> Khu vực chưa mở khóa
-              </span>
-              <span>
                 <i className="legend-bo" /> Bơ (bạn đồng hành)
               </span>
-              {progress.waypoint && (
+              {(waypoint || progress.trackedLandmarkId) && (
                 <span>
                   <i className="legend-star" /> Điểm đến đang theo dõi
                 </span>
@@ -1091,7 +969,7 @@ export function WorldMap({
                   Đặt tại vị trí mình
                 </button>
               )}
-              {progress.waypoint && (
+              {(waypoint || progress.trackedLandmarkId) && (
                 <button
                   type="button"
                   className="world-map-remove"

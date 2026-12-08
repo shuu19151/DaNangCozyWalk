@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Xem trước sprite</title>
+    <style>
+      body { margin: 0; padding: clamp(16px, 4vw, 48px); color: #243934; background: #fbfaf6; font: 1rem/1.5 system-ui, sans-serif; }
+      h1 { margin: 0 0 24px; }
+      h2 { font-size: 1.15rem; margin: 24px 0 8px; }
+      .sheet { overflow-x: auto; padding: 8px; background: #e1e9e5; border: 1px solid #bccac4; }
+      img { display: block; image-rendering: pixelated; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Xem trước sprite</h1>
+      <label>Độ phóng đại
+        <select id="zoom">
+          <option value="1">1×</option>
+          <option value="2" selected>2×</option>
+          <option value="3">3×</option>
+        </select>
+      </label>
+      <section>
+        <h2>Trí Lâm</h2>
+        <div class="sheet"><img id="trilam" alt="Các khung hình của Trí Lâm"></div>
+      </section>
+      <section>
+        <h2>Bơ</h2>
+        <div class="sheet"><img id="bo" alt="Các khung hình của Bơ"></div>
+      </section>
+    </main>
+    <script type="module">
+      import './export-sprites-entry.ts';
+
+      const zoom = document.querySelector('#zoom');
+      const images = document.querySelectorAll('.sheet img');
+      function resize(image) {
+        image.width = image.naturalWidth * Number(zoom.value);
+      }
+      for (const image of images) {
+        image.onload = () => resize(image);
+        image.src = window.result[image.id].url;
+      }
+      zoom.onchange = () => images.forEach(resize);
+    </script>
+  </body>
+</html>

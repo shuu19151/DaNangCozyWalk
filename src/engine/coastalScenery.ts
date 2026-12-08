@@ -1,3 +1,4 @@
+import type { PedestrianTraffic } from './pedestrianTraffic';
 import { createPalmKit } from './street/palm';
 import { reserveCurvedStrip } from './buildings/placement';
 import { buildCoastalCrosswalks } from './street/crosswalk';
@@ -453,6 +454,7 @@ export interface CoastalSceneryRig {
   colliders: ColliderAABB[];
   group: THREE.Group;
   setCamera: (camera: THREE.Camera) => void;
+  localMapHidden: readonly THREE.Object3D[];
   update: (
     dt: number,
     elapsed: number,
@@ -469,6 +471,7 @@ export function buildCoastalSceneryRig(
   textures: ProceduralTextureSet,
   layout: CoastalLayout,
   occlusionUniforms: OcclusionUniforms,
+  pedestrians: PedestrianTraffic,
 ): CoastalSceneryRig {
   // Footprints of the hard-coded layers go in first so the lot placement and far houses can avoid them.
   registerCoastalFootprints(layout);
@@ -513,12 +516,14 @@ export function buildCoastalSceneryRig(
 
   const asphaltMat = trackMat(
     new THREE.MeshStandardMaterial({
+      name: 'map-asphalt',
       map: textures.asphaltGrain,
       roughness: 0.88,
       metalness: 0.04,
     }),
   );
   const roadMarkingMat = trackMat(new THREE.MeshStandardMaterial({
+    name: 'map-road-marking',
     map: getCoastalRoadMarkingTexture(),
     alphaTest: 0.5,
     roughness: 0.88,
@@ -528,6 +533,7 @@ export function buildCoastalSceneryRig(
   }));
   const sidewalkMat = trackMat(
     new THREE.MeshStandardMaterial({
+      name: 'map-sidewalk',
       map: getSidewalkTexture(),
       roughness: 0.85,
     }),
@@ -634,6 +640,7 @@ export function buildCoastalSceneryRig(
     textures.palmLeaf,
     trackGeo,
     trackMat,
+    pedestrians,
   );
 
   // Mid-ground tube-houses fill the avenue lots the near field left free; far houses then avoid them too.
@@ -846,9 +853,17 @@ export function buildCoastalSceneryRig(
   // ==========================================================================
   // Frame Update Loop
   // ==========================================================================
+  const coastalPose = { x: 0, z: 0, yaw: 0 };
+  function sampleCoastal(v: typeof vehicles[number], distance: number, out: typeof coastalPose) {
+    out.x = v.x + v.dir * distance;
+    out.z = getBayCurveOffsetZ(out.x) + v.laneZ;
+    out.yaw = Math.atan2(v.dir, v.dir * getBayCurveSlope(out.x));
+  }
+
   return {
     group,
     colliders: boulevard.colliders,
+    localMapHidden: [farHorizon.group, distantSkyline.group, ambientPeople.group, vehicleGroup],
     setCamera: (camera: THREE.Camera) => {
       activeCamera = camera;
     },
@@ -913,12 +928,22 @@ export function buildCoastalSceneryRig(
           }
         }
 
-        const braking = targetSpeed < v.curSpeed - 0.8 || (targetSpeed === 0 && v.curSpeed < 1.8);
+        targetSpeed = pedestrians.speedLimit(v.instance, targetSpeed, v, sampleCoastal);
+        let braking = targetSpeed < v.curSpeed - 0.8 || (targetSpeed === 0 && v.curSpeed < 1.8);
         const accel = targetSpeed < v.curSpeed ? 6.8 : 3.4;
         v.curSpeed += (targetSpeed - v.curSpeed) * Math.min(1, dt * accel);
-        v.x += v.dir * v.curSpeed * dt;
-        if (v.x > roadXMax - 2) v.x = roadXMin + 2;
-        if (v.x < roadXMin + 2) v.x = roadXMax - 2;
+        const travel = pedestrians.limitTravel(v.instance, v.curSpeed * dt, v, sampleCoastal);
+        if (travel === 0 && v.curSpeed > 0) {
+          v.curSpeed = 0;
+          braking = true;
+        }
+        v.x += v.dir * travel;
+        if (v.x > roadXMax - 2 || v.x < roadXMin + 2) {
+          const spawnX = v.dir === 1 ? roadXMin + 2 : roadXMax - 2;
+          sampleCoastal(v, (spawnX - v.x) * v.dir, coastalPose);
+          if (pedestrians.isClear(v.instance, coastalPose.x, coastalPose.z, coastalPose.yaw, 1)) v.x = spawnX;
+          else v.x = v.dir === 1 ? roadXMax - 2 : roadXMin + 2;
+        }
 
         const wz = getBayCurveOffsetZ(v.x) + v.laneZ;
         const slope = getBayCurveSlope(v.x);
@@ -933,6 +958,7 @@ export function buildCoastalSceneryRig(
         v.instance.group.rotation.set(0, yaw, 0);
         v.instance.setMotion(curveLean, bobY);
         v.instance.setNightLights(nightFactor, braking, 0, elapsed);
+        pedestrians.record(v.instance);
       }
 
       // Layered 32x48 pixel-art background pedestrians
