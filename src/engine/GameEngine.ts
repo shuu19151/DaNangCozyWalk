@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { placement, registerBuilding, reportPlacementOverlaps } from './buildings/placement';
+import { BUILDINGS_ENABLED } from './buildings/toggle';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type {
   CameraTuning,
@@ -34,17 +35,18 @@ import { PlayerZoneTracker } from './playerZone';
 import { createZoneDebugOverlay } from './zoneDebug';
 import { PostProcessingPipeline } from './postProcessing';
 import { DEFAULT_PLAYER_APPEARANCE } from './sprites';
-import { createProceduralTextures, type ProceduralTextureSet } from './textures';
+import { createProceduralTextures, type ProceduralTextureSet, type RoadTextureImages } from './textures';
 import { PlayerWaterEffects } from './waterEffects';
 import { buildRegionWorld, type BuiltWorld } from './worldBuilder';
-import { renderWorldMap, type BakedWorldMap } from '../map/mapRenderer';
+import { hasBundledLocalMap, loadBundledLocalMap } from '../map/localMapAsset';
+import { renderWorldMap, type LocalMapImage } from '../map/mapRenderer';
 
 export interface EngineCallbacks {
   onPhaseChange: (phase: GamePhase) => void;
   onHudUpdate: (snapshot: GameHudSnapshot) => void;
   onRenderStats?: (stats: RenderStats) => void;
   onPlayerPose?: (pose: PlayerWorldPose) => void;
-  onMapReady?: (bakedMap: BakedWorldMap | null) => void;
+  onMapReady?: (bakedMap: LocalMapImage | null) => void;
   onDialogueChange: (dialogue: DialogueState | null) => void;
   onMuteChange: (muted: boolean) => void;
   onCameraDistanceChange?: (distance: number) => void;
@@ -84,7 +86,7 @@ export class GameEngine {
   private npcManager!: NpcManager;
   private ambientLife!: AmbientLifeManager;
   private waterEffects!: PlayerWaterEffects;
-  private bakedMap: BakedWorldMap | null = null;
+  private bakedMap: LocalMapImage | null = null;
 
   private phase: GamePhase = 'title';
   private quality: QualityLevel = 'low';
@@ -123,6 +125,7 @@ export class GameEngine {
     initialBoFriendship = 0,
     rewardedIds: string[] = [],
     savedPlayer?: PlayerSave,
+    roadImages?: RoadTextureImages,
   ) {
     this.container = container;
     this.callbacks = callbacks;
@@ -204,7 +207,7 @@ export class GameEngine {
     this.scene.add(this.sunLight.target);
 
     // 4. Core subsystems
-    this.textures = createProceduralTextures();
+    this.textures = createProceduralTextures(roadImages);
     this.cameraRig = new CameraRig(width / height, initialCameraTuning);
     this.postProcessing = new PostProcessingPipeline(
       this.renderer,
@@ -269,6 +272,8 @@ export class GameEngine {
   public loadRegion(region: RegionDefinition, savedPlayer?: PlayerSave) {
     this.disposeRegion();
     this.region = region;
+    const mapImage = import.meta.env.PROD && BUILDINGS_ENABLED && hasBundledLocalMap(region.id)
+      ? loadBundledLocalMap() : null;
     placement.reset();
     this.world = buildRegionWorld(region, this.textures);
     if (import.meta.env.DEV) {
@@ -280,9 +285,7 @@ export class GameEngine {
     this.world.coastalScenery.setCamera(this.cameraRig.camera);
     this.scene.add(this.world.root);
 
-    // Render and cache the top-down pixel-art world map once per region load
-    this.bakedMap = renderWorldMap(this.renderer, this.world.root, region, this.world.coastalScenery.localMapHidden);
-    this.callbacks.onMapReady?.(this.bakedMap);
+    this.loadLocalMap(region, this.world, mapImage);
 
     this.waterEffects = new PlayerWaterEffects();
     this.scene.add(this.waterEffects.group);
@@ -333,7 +336,26 @@ export class GameEngine {
     );
   }
 
-  public getBakedMap(): BakedWorldMap | null {
+  private loadLocalMap(
+    region: RegionDefinition, world: BuiltWorld, mapImage: Promise<LocalMapImage | null> | null,
+  ) {
+    const captureMap = () => renderWorldMap(this.renderer, world.root, region, world.coastalScenery.localMapHidden);
+    if (!mapImage) {
+      this.bakedMap = captureMap();
+      this.callbacks.onMapReady?.(this.bakedMap);
+      return;
+    }
+
+    this.bakedMap = null;
+    this.callbacks.onMapReady?.(null);
+    void mapImage.then((image) => {
+      if (this.disposed || this.world !== world) return;
+      this.bakedMap = image ?? captureMap();
+      this.callbacks.onMapReady?.(this.bakedMap);
+    });
+  }
+
+  public getBakedMap(): LocalMapImage | null {
     return this.bakedMap;
   }
 

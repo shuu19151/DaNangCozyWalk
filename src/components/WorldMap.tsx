@@ -30,7 +30,7 @@ import {
   type MapMarkerItem,
   type MarkerCategory,
 } from '../map/mapMarkers';
-import type { BakedWorldMap } from '../map/mapRenderer';
+import type { LocalMapImage } from '../map/mapRenderer';
 import {
   centerMapOnPoint,
   clampMapView,
@@ -50,7 +50,7 @@ const MAP_HEIGHT = LOCAL_MAP_VIEW.height * 4;
 const localPlayableAreas = playableMapAreas.map((area) => area.map(toLocalMapPoint));
 
 interface Props {
-  bakedMap: BakedWorldMap | null;
+  bakedMap: LocalMapImage | null;
   region: RegionDefinition;
   player: WorldMapPlayer;
   progress: WorldMapProgress;
@@ -558,10 +558,10 @@ export function WorldMap({
                   transform: `translate(${view.x}px, ${view.y}px)`,
                 }}
               >
-                {/* 1. Runtime world-generated pixel-art map texture */}
+                {/* Pixel-art map background */}
                 {bakedMap ? (
                   <img
-                    src={bakedMap.dataUrl}
+                    src={bakedMap.imageUrl}
                     alt="Bản đồ Mỹ Khê dựng từ thế giới game"
                     className="world-map-pixel-layer"
                     draggable={false}

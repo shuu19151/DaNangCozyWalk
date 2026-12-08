@@ -14,12 +14,15 @@ import { LOCAL_MAP_VIEW } from '../data/mapProjection';
 import { getBayCurveOffsetZ } from '../engine/bayCurve';
 import type { RegionDefinition } from '../types/game';
 
-export interface BakedWorldMap {
+export interface LocalMapImage {
   regionId: string;
-  canvas: HTMLCanvasElement;
-  dataUrl: string;
+  imageUrl: string;
   width: number;
   height: number;
+}
+
+export interface BakedWorldMap extends LocalMapImage {
+  canvas: HTMLCanvasElement;
 }
 
 const mapCache = new Map<string, BakedWorldMap>();
@@ -122,10 +125,15 @@ function classifyMeshColor(
   let r = 0.7;
   let g = 0.7;
   let b = 0.6;
-  if (mat && 'color' in mat && mat.color instanceof THREE.Color) {
-    r = mat.color.r;
-    g = mat.color.g;
-    b = mat.color.b;
+  if (mat && 'color' in mat) {
+    // A fallback capture can run after day/night tints have already been applied.
+    const { mapBaseColor } = mat.userData;
+    const color = mapBaseColor instanceof THREE.Color ? mapBaseColor : mat.color;
+    if (color instanceof THREE.Color) {
+      r = color.r;
+      g = color.g;
+      b = color.b;
+    }
   }
 
   if (g > r * 1.12 && g > b * 1.08) {
@@ -483,7 +491,7 @@ export function renderWorldMap(
   ctx.fillStyle = '#d6c7a1';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.globalCompositeOperation = 'source-over';
-  const baked = { regionId: region.id, canvas, dataUrl: canvas.toDataURL('image/png'),
+  const baked = { regionId: region.id, canvas, imageUrl: canvas.toDataURL('image/png'),
     width: canvas.width, height: canvas.height };
   mapCache.set(region.id, baked);
   return baked;
@@ -901,7 +909,7 @@ export function renderIllustratedCityMap(region: RegionDefinition): BakedWorldMa
   const baked: BakedWorldMap = {
     regionId: region.id,
     canvas,
-    dataUrl: canvas.toDataURL('image/png'),
+    imageUrl: canvas.toDataURL('image/png'),
     width: W,
     height: H,
   };

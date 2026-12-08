@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { hash2 } from './math';
+import { loadPngAsset } from './pngAsset';
 import { createFoliageTextures } from './foliage/textures';
 
 export function createPixelCanvas(w: number, h: number): {
@@ -20,7 +21,12 @@ export function makeCrispTexture(
   repeatY = 1,
   isColor = true,
 ): THREE.CanvasTexture {
-  const tex = new THREE.CanvasTexture(canvas);
+  return configureCrispTexture(new THREE.CanvasTexture(canvas), repeatX, repeatY, isColor);
+}
+
+function configureCrispTexture<T extends THREE.Texture>(
+  tex: T, repeatX: number, repeatY: number, isColor = true,
+): T {
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
   tex.generateMipmaps = false;
@@ -47,11 +53,124 @@ export function setSandWorldUVs(geo: THREE.BufferGeometry) {
   uv.needsUpdate = true;
 }
 
+export interface RoadTextureImages {
+  asphalt?: HTMLImageElement;
+  sidewalk?: HTMLImageElement;
+  coastalMarkings?: HTMLImageElement;
+}
+
+export async function loadRoadTextureImages(): Promise<RoadTextureImages> {
+  const root = `${import.meta.env.BASE_URL}assets/road/`;
+  const [asphalt, sidewalk, coastalMarkings] = await Promise.all([
+    loadPngAsset(root + 'asphalt.png'),
+    loadPngAsset(root + 'sidewalk.png'),
+    loadPngAsset(root + 'coastal-road-markings.png'),
+  ]);
+  return {
+    asphalt: asphalt?.naturalWidth === 24 && asphalt.naturalHeight === 24 ? asphalt : undefined,
+    sidewalk: sidewalk?.naturalWidth === 64 && sidewalk.naturalHeight === 64 ? sidewalk : undefined,
+    coastalMarkings: coastalMarkings?.naturalWidth === 32 && coastalMarkings.naturalHeight === 32
+      ? coastalMarkings : undefined,
+  };
+}
+
+function createAsphaltTexture(image?: HTMLImageElement): THREE.Texture {
+  if (image) return configureCrispTexture(new THREE.Texture(image), 2, 2);
+  const asphalt = createPixelCanvas(24, 24);
+  const asphaltShades = ['#3e444d', '#414750', '#444a53', '#474d56'];
+  for (let y = 0; y < 24; y++) {
+    for (let x = 0; x < 24; x++) {
+      asphalt.ctx.fillStyle = asphaltShades[Math.floor(hash2(x, y, 81) * asphaltShades.length)];
+      asphalt.ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  return makeCrispTexture(asphalt.canvas, 2, 2);
+}
+
+function createCoastalRoadMarkingTexture(image?: HTMLImageElement): THREE.Texture {
+  if (image) return configureCrispTexture(new THREE.Texture(image), 28, 1);
+
+  // One 2-lane carriageway tile (width X = 32 repeated along road, depth V = 32 across road)
+  const { canvas, ctx } = createPixelCanvas(32, 32);
+  // Crisp white dashed lane divider down the middle
+  ctx.fillStyle = '#eef2f5';
+  ctx.fillRect(4, 15, 12, 2);
+  ctx.fillRect(22, 15, 8, 2);
+
+  // Crisp yellow center-edge line along median side (top edge) and white shoulder stripe (bottom)
+  ctx.fillStyle = '#f2c144';
+  ctx.fillRect(0, 1, 32, 2);
+  ctx.fillStyle = '#d8dee6';
+  ctx.fillRect(0, 29, 32, 1);
+
+  return makeCrispTexture(canvas, 28, 1);
+}
+
+function createSidewalkCanvas(): HTMLCanvasElement {
+
+  // Larger, low-contrast limestone paver pattern with mipmaps to eliminate distant moiré.
+  const { canvas, ctx } = createPixelCanvas(64, 64);
+  ctx.fillStyle = '#b6b0a5';
+  ctx.fillRect(0, 0, 64, 64);
+
+  const tones = ['#cbc5ba', '#c6c0b5', '#cfc9be', '#c3bdb2'];
+  const rows = 2;
+  const cols = 2;
+  const cellW = 64 / cols;
+  const cellH = 64 / rows;
+
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 1 ? cellW * 0.5 : 0;
+    for (let c = -1; c <= cols; c++) {
+      const px = c * cellW + offset;
+      const py = r * cellH;
+      const tone = tones[(r * 3 + c + 4) % tones.length];
+      ctx.fillStyle = tone;
+      ctx.fillRect(px + 1, py + 1, cellW - 2, cellH - 2);
+      // Very subtle bevel highlight along top edge
+      ctx.fillStyle = 'rgba(255, 252, 246, 0.14)';
+      ctx.fillRect(px + 1, py + 1, cellW - 2, 1);
+      // Very subtle lower edge shade
+      ctx.fillStyle = 'rgba(72, 66, 58, 0.08)';
+      ctx.fillRect(px + 1, py + cellH - 2, cellW - 2, 1);
+    }
+  }
+
+  // Gentle micro-grain so large slabs feel like matte stone without high-contrast noise
+  for (let y = 0; y < 64; y += 2) {
+    for (let x = 0; x < 64; x += 2) {
+      const h = (Math.imul(x + 17, 374761393) ^ Math.imul(y + 31, 668265263)) >>> 0;
+      if ((h & 7) === 0) {
+        ctx.fillStyle = (h & 8) === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(60,55,48,0.035)';
+        ctx.fillRect(x, y, 2, 2);
+      }
+    }
+  }
+
+  return canvas;
+}
+
+function createSidewalkTexture(image?: HTMLImageElement): THREE.Texture {
+  const tex = image ? new THREE.Texture(image) : new THREE.CanvasTexture(createSidewalkCanvas());
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 1);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export interface ProceduralTextureSet {
   sand: THREE.CanvasTexture;
   promenadeTile: THREE.CanvasTexture;
   plazaStone: THREE.CanvasTexture;
-  asphaltGrain: THREE.CanvasTexture;
+  asphaltGrain: THREE.Texture;
+  sidewalkPavers: THREE.Texture;
+  coastalRoadMarkings: THREE.Texture;
   grassTile: THREE.CanvasTexture;
   grassTuft: THREE.CanvasTexture;
   grassWildflower: THREE.CanvasTexture;
@@ -75,7 +194,7 @@ export interface ProceduralTextureSet {
   dispose: () => void;
 }
 
-export function createProceduralTextures(): ProceduralTextureSet {
+export function createProceduralTextures(roadImages: RoadTextureImages = {}): ProceduralTextureSet {
   // 1. Rich warm golden Mỹ Khê sand (not washed out!)
   const sandC = createPixelCanvas(32, 32);
   const sandPalette = ['#d8b878', '#cfb06e', '#c5a361', '#e2c58a', '#b89454'];
@@ -134,15 +253,9 @@ export function createProceduralTextures(): ProceduralTextureSet {
   }
   const plazaStone = makeCrispTexture(plaza.canvas, 12, 4);
 
-  const asphalt = createPixelCanvas(24, 24);
-  const asphaltShades = ['#3e444d', '#414750', '#444a53', '#474d56'];
-  for (let y = 0; y < 24; y++) {
-    for (let x = 0; x < 24; x++) {
-      asphalt.ctx.fillStyle = asphaltShades[Math.floor(hash2(x, y, 81) * asphaltShades.length)];
-      asphalt.ctx.fillRect(x, y, 1, 1);
-    }
-  }
-  const asphaltGrain = makeCrispTexture(asphalt.canvas, 2, 2);
+  const asphaltGrain = createAsphaltTexture(roadImages.asphalt);
+  const sidewalkPavers = createSidewalkTexture(roadImages.sidewalk);
+  const coastalRoadMarkings = createCoastalRoadMarkingTexture(roadImages.coastalMarkings);
 
   // 4. Plaster wall with subtle brick speckle & base trim
   const wallC = createPixelCanvas(16, 16);
@@ -317,6 +430,8 @@ export function createProceduralTextures(): ProceduralTextureSet {
     promenadeTile,
     plazaStone,
     asphaltGrain,
+    sidewalkPavers,
+    coastalRoadMarkings,
     grassTile,
     grassTuft,
     grassWildflower,
@@ -344,6 +459,8 @@ export function createProceduralTextures(): ProceduralTextureSet {
     promenadeTile,
     plazaStone,
     asphaltGrain,
+    sidewalkPavers,
+    coastalRoadMarkings,
     grassTile,
     grassTuft,
     grassWildflower,

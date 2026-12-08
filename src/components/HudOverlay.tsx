@@ -1,7 +1,7 @@
 import { Camera, Images, Map as MapIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { WorldMapPlayer, WorldMapProgress } from '../data/worldMapState';
-import type { BakedWorldMap } from '../map/mapRenderer';
+import type { LocalMapImage } from '../map/mapRenderer';
 import type { GameHudSnapshot } from '../types/game';
 import { Minimap, ScreenEdgeCompass } from './Minimap';
 
@@ -9,7 +9,7 @@ interface HudOverlayProps {
   hud: GameHudSnapshot;
   muted: boolean;
   dialogueOpen: boolean;
-  bakedMap: BakedWorldMap | null;
+  bakedMap: LocalMapImage | null;
   mapPlayer: WorldMapPlayer | null;
   mapProgress: WorldMapProgress;
   onToggleMinimapRotate: () => void;

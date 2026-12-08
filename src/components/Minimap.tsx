@@ -4,11 +4,11 @@ import { LOCAL_MAP_VIEW, projectMapPoint, toLocalMapPoint } from '../data/mapPro
 import { mapToWorldXZ } from '../data/worldMap';
 import { getMapWaypoint, type WorldMapPlayer, type WorldMapProgress } from '../data/worldMapState';
 import { decodeDiscoveryMask, drawDiscoveryFogCanvas } from '../map/discovery';
-import type { BakedWorldMap } from '../map/mapRenderer';
+import type { LocalMapImage } from '../map/mapRenderer';
 import { computeEdgeCompassArrow } from '../map/mapUI';
 
 interface MinimapProps {
-  bakedMap: BakedWorldMap | null;
+  bakedMap: LocalMapImage | null;
   player: WorldMapPlayer | null;
   progress: WorldMapProgress;
   onToggleRotate: () => void;
@@ -29,16 +29,17 @@ export function Minimap({
 }: MinimapProps) {
   const fogCanvasRef = useRef<HTMLCanvasElement>(null);
   const rotateWithCamera = Boolean(progress.minimapRotate);
+  const point = player?.point ? toLocalMapPoint(player.point) : undefined;
+  const hasMap = Boolean(bakedMap && point);
 
-  // Redraw fog-of-war canvas ONLY when revealedMask changes
+  // Paint the fog when the map image arrives, then when the revealed area changes.
   useEffect(() => {
     const canvas = fogCanvasRef.current;
     if (!canvas) return;
     const mask = decodeDiscoveryMask(progress.revealedMask);
     drawDiscoveryFogCanvas(mask, canvas);
-  }, [progress.revealedMask]);
+  }, [hasMap, progress.revealedMask]);
 
-  const point = player?.point ? toLocalMapPoint(player.point) : undefined;
   const waypoint = getMapWaypoint(progress);
   const localWaypoint = waypoint ? toLocalMapPoint(waypoint) : null;
   const pose = player?.pose;
@@ -88,7 +89,7 @@ export function Minimap({
           }}
         >
           <img
-            src={bakedMap.dataUrl}
+            src={bakedMap.imageUrl}
             alt=""
             draggable={false}
             className="absolute inset-0 w-full h-full block"

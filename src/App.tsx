@@ -16,7 +16,7 @@ import {
   type CustomMapMarker,
   type MarkerCategory,
 } from './map/mapMarkers';
-import type { BakedWorldMap } from './map/mapRenderer';
+import type { LocalMapImage } from './map/mapRenderer';
 import { PauseModal } from './components/PauseModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TutorialModal } from './components/TutorialModal';
@@ -24,6 +24,7 @@ import { DEFAULT_REGION_ID, getRegionById } from './data/regions';
 import { DEFAULT_CAMERA_TUNING } from './engine/cameraRig';
 import { GameEngine } from './engine/GameEngine';
 import { clamp } from './engine/math';
+import { loadRoadTextureImages } from './engine/textures';
 import {
   DEFAULT_PLAYER_APPEARANCE,
   PLAYER_HAIR_OPTIONS,
@@ -187,7 +188,7 @@ export default function App() {
   const [hud, setHud] = useState<GameHudSnapshot>(INITIAL_HUD);
   const [mapProgress, setMapProgress] = useState(loadWorldMap);
   const [mapPlayer, setMapPlayer] = useState<WorldMapPlayer | null>(null);
-  const [bakedMap, setBakedMap] = useState<BakedWorldMap | null>(null);
+  const [bakedMap, setBakedMap] = useState<LocalMapImage | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
   const [journalOpen, setJournalOpen] = useState(false);
   const [journal, setJournal] = useState(loadTravelJournal);
@@ -204,6 +205,22 @@ export default function App() {
   const [boEnabled, setBoEnabled] = useState<boolean>(() => loadSavedBoEnabled());
   const [boFriendship, setBoFriendship] = useState<number>(() => loadSavedBoFriendship().points);
 
+  const startRequested = useRef(false);
+
+  const handleStartNewGame = useCallback(() => {
+    const engine = engineRef.current;
+    if (!engine) {
+      startRequested.current = true;
+      return;
+    }
+    startRequested.current = false;
+    engine.setPhase('playing');
+    const seen = window.localStorage?.getItem(TUTORIAL_STORAGE_KEY) === '1';
+    if (!seen) {
+      setShowTutorial(true);
+    }
+  }, []);
+
   useEffect(() => {
     const container = canvasMountRef.current;
     if (!container) return;
@@ -213,68 +230,75 @@ export default function App() {
 
     document.body.dataset.state = autostart ? 'playing' : 'title';
 
-    const initialTuning = loadSavedCameraTuning();
-    const initialAppearance = loadSavedPlayerAppearance();
-    const initialLocatorVisible = loadSavedLocatorVisible();
-    const initialBoEnabled = loadSavedBoEnabled();
-    const initialBoFriendship = loadSavedBoFriendship();
-    document.body.dataset.locator = initialLocatorVisible ? 'on' : 'off';
+    let active = true;
+    let engine: GameEngine | undefined;
+    void loadRoadTextureImages().then((roadImages) => {
+      if (!active) return;
+      const initialTuning = loadSavedCameraTuning();
+      const initialAppearance = loadSavedPlayerAppearance();
+      const initialLocatorVisible = loadSavedLocatorVisible();
+      const initialBoEnabled = loadSavedBoEnabled();
+      const initialBoFriendship = loadSavedBoFriendship();
+      document.body.dataset.locator = initialLocatorVisible ? 'on' : 'off';
 
-    const savedPlayer = loadPlayer();
-    const engine = new GameEngine(
-      container,
-      savedPlayer?.regionId ?? DEFAULT_REGION_ID,
-      'low',
-      {
-        onPhaseChange: (next) => setPhase(next),
-        onHudUpdate: setHud,
-        onRenderStats: setRenderStats,
-        onPlayerPose: (pose) => {
-          setMapPlayer(getWorldMapPlayer(pose));
-          setMapProgress((current) => discoverLandmarks(current, pose));
+      const savedPlayer = loadPlayer();
+      engine = new GameEngine(
+        container,
+        savedPlayer?.regionId ?? DEFAULT_REGION_ID,
+        'low',
+        {
+          onPhaseChange: (next) => setPhase(next),
+          onHudUpdate: setHud,
+          onRenderStats: setRenderStats,
+          onPlayerPose: (pose) => {
+            setMapPlayer(getWorldMapPlayer(pose));
+            setMapProgress((current) => discoverLandmarks(current, pose));
+          },
+          onMapReady: (nextMap) => setBakedMap(nextMap),
+          onDialogueChange: (d) => setDialogue(d),
+          onMuteChange: (m) => setMuted(m),
+          onCameraDistanceChange: (dist) => {
+            setCameraTuning((prev) => {
+              if (Math.abs(prev.distance - dist) < 0.05) return prev;
+              const next = { ...prev, distance: dist };
+              saveCameraTuning(next);
+              return next;
+            });
+          },
+          onLocatorToggle: (visible) => {
+            document.body.dataset.locator = visible ? 'on' : 'off';
+            saveLocatorVisible(visible);
+          },
+          onBoFriendshipChange: (points, rewardedIds) => {
+            setBoFriendship(points);
+            saveBoFriendship(points, rewardedIds);
+          },
         },
-        onMapReady: (nextMap) => setBakedMap(nextMap),
-        onDialogueChange: (d) => setDialogue(d),
-        onMuteChange: (m) => setMuted(m),
-        onCameraDistanceChange: (dist) => {
-          setCameraTuning((prev) => {
-            if (Math.abs(prev.distance - dist) < 0.05) return prev;
-            const next = { ...prev, distance: dist };
-            saveCameraTuning(next);
-            return next;
-          });
-        },
-        onLocatorToggle: (visible) => {
-          document.body.dataset.locator = visible ? 'on' : 'off';
-          saveLocatorVisible(visible);
-        },
-        onBoFriendshipChange: (points, rewardedIds) => {
-          setBoFriendship(points);
-          saveBoFriendship(points, rewardedIds);
-        },
-      },
-      initialTuning,
-      initialAppearance,
-      initialLocatorVisible,
-      initialBoEnabled,
-      initialBoFriendship.points,
-      initialBoFriendship.rewardedIds,
-      savedPlayer,
-    );
-    engineRef.current = engine;
-    const initialMap = engine.getBakedMap();
-    if (initialMap) setBakedMap(initialMap);
+        initialTuning,
+        initialAppearance,
+        initialLocatorVisible,
+        initialBoEnabled,
+        initialBoFriendship.points,
+        initialBoFriendship.rewardedIds,
+        savedPlayer,
+        roadImages,
+      );
+      engineRef.current = engine;
 
-    if (autostart) {
-      engine.setPhase('playing');
-    }
+      if (autostart) {
+        engine.setPhase('playing');
+      } else if (startRequested.current) {
+        handleStartNewGame();
+      }
+    });
 
     return () => {
+      active = false;
       window.clearTimeout(photoStatusTimer.current);
-      engine.dispose();
+      engine?.dispose();
       engineRef.current = null;
     };
-  }, []);
+  }, [handleStartNewGame]);
 
   const changeMapVisibility = useCallback((open: boolean) => {
     if (open && (phase !== 'playing' || showTutorial || journalOpen)) return;
@@ -343,16 +367,6 @@ export default function App() {
       savePlayerAppearance(next);
       return next;
     });
-  }, []);
-
-  const handleStartNewGame = useCallback(() => {
-    const engine = engineRef.current;
-    if (!engine) return;
-    engine.setPhase('playing');
-    const seen = window.localStorage?.getItem(TUTORIAL_STORAGE_KEY) === '1';
-    if (!seen) {
-      setShowTutorial(true);
-    }
   }, []);
 
   const handleCloseTutorial = useCallback(() => {

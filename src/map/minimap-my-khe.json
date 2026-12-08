@@ -1,0 +1,12 @@
+{
+  "regionId": "my-khe-beach",
+  "bounds": {
+    "minX": -105,
+    "maxX": 115,
+    "minZ": -260,
+    "maxZ": 40
+  },
+  "metresPerPixel": 1,
+  "width": 300,
+  "height": 220
+}

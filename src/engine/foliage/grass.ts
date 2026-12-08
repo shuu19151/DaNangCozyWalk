@@ -283,6 +283,7 @@ export function createGrassMaterial(
     roughness: 0.94,
     metalness: 0.0,
   });
+  mat.userData.mapBaseColor = mat.color.clone();
   trackMat(mat);
   return mat;
 }
