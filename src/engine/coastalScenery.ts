@@ -14,6 +14,7 @@ import type { ColliderAABB } from '../types/game';
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { getBayCurveOffsetZ, getBayCurveSlope } from './bayCurve';
 import { buildCityBoulevard, mapAsphaltUVs } from './cityBoulevard';
+import { buildCoastalMedianNoses, COASTAL_NOSE_JOIN_ABS_X } from './street/coastalMedianNose';
 import { buildCoastalRoadside } from './street/coastalRoadside';
 import { AVENUE_HALF_WIDTH } from '../data/roadDimensions';
 import { AVENUE_CORNER_OUTER_X } from '../data/eastSeaPark';
@@ -116,6 +117,7 @@ export function buildCoastalSceneryRig(
   const group = new THREE.Group();
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
+  const ownTextures: THREE.Texture[] = [];
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     geos.push(g);
@@ -124,6 +126,10 @@ export function buildCoastalSceneryRig(
   const trackMat = <T extends THREE.Material>(m: T): T => {
     mats.push(m);
     return m;
+  };
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    ownTextures.push(t);
+    return t;
   };
 
   let activeCamera: THREE.Camera | null = null;
@@ -290,6 +296,7 @@ export function buildCoastalSceneryRig(
     trackGeo,
     trackMat,
     pedestrians,
+    { leaf: textures.shrubLeaf, blossom: textures.shrubBlossom },
   );
 
   // Mid-ground tube-houses fill the avenue lots the near field left free; far houses then avoid them too.
@@ -300,8 +307,15 @@ export function buildCoastalSceneryRig(
   farHorizon = buildFarHorizonRig(getBayCurveOffsetZ, textures);
   group.add(farHorizon.group);
 
-  // Leave the channelized T-junction and crossings open through the coastal median and curbs.
-  for (const [from, to] of COASTAL_MEDIAN_RUNS) {
+  // Leave the channelized T-junction and median-nose zones open; coastalMedianNose renders |x| ∈ [19.4, 28.5].
+  const renderedMedianRuns: Array<readonly [number, number]> = COASTAL_MEDIAN_RUNS.flatMap(([from, to]) => {
+    if (to <= -COASTAL_NOSE_JOIN_ABS_X || from >= COASTAL_NOSE_JOIN_ABS_X) return [[from, to] as const];
+    const clippedFrom = from < 0 && to <= 0 ? from : Math.max(from, COASTAL_NOSE_JOIN_ABS_X);
+    const clippedTo = from < 0 && to <= 0 ? Math.min(to, -COASTAL_NOSE_JOIN_ABS_X) : to;
+    return clippedTo - clippedFrom > 0.2 ? [[clippedFrom, clippedTo] as const] : [];
+  });
+
+  for (const [from, to] of renderedMedianRuns) {
     const medianGeo = road.createBand('median', sampleCoastalStripRange(from, to, roadSegs, 24));
     applyGrassWorldUVs(medianGeo, GRASS_TILE_METERS, getBayCurveOffsetZ);
     const medianMesh = new THREE.Mesh(medianGeo, medianGrassMat);
@@ -312,6 +326,15 @@ export function buildCoastalSceneryRig(
     road.addBand('landMedianCurb', samples);
   }
 
+  const coastalMedianNoses = buildCoastalMedianNoses(
+    group,
+    { curb: curbMat, grass: medianGrassMat },
+    { leaf: textures.shrubLeaf, blossom: textures.shrubBlossom },
+    trackGeo,
+    trackMat,
+    trackTex,
+  );
+
   // Layer-2 swaying grass blade tufts & sparse pastel wildflowers across medians and coastal verge
   const tuftMounts: GrassTuftMount[] = [];
   const pickFlower = (idx: number, seed: number): string | undefined =>
@@ -319,9 +342,9 @@ export function buildCoastalSceneryRig(
       ? GRASS_WILDFLOWER_COLORS[Math.floor(hash2(idx, 29, seed) * GRASS_WILDFLOWER_COLORS.length)]
       : undefined;
 
-  // 1) Võ Nguyên Giáp coastal median tufts
+  // 1) Võ Nguyên Giáp coastal median tufts (outside the brick/planter nose zones)
   let tuftIdx = 0;
-  for (const [from, to] of COASTAL_MEDIAN_RUNS) {
+  for (const [from, to] of renderedMedianRuns) {
     for (let tx = Math.max(-78, from + 1.2); tx <= Math.min(82, to - 1.2); tx += 2.35) {
       if (hash2(tuftIdx, 3, 613) < 0.28) {
         tuftIdx++;
@@ -515,7 +538,7 @@ export function buildCoastalSceneryRig(
 
   return {
     group,
-    colliders: boulevard.colliders,
+    colliders: [...boulevard.colliders, ...coastalMedianNoses.colliders],
     localMapHidden: [farHorizon.group, distantSkyline.group, ambientPeople.group, vehicleGroup],
     setCamera: (camera: THREE.Camera) => {
       activeCamera = camera;
@@ -546,6 +569,8 @@ export function buildCoastalSceneryRig(
       const lampGlow = Math.max(0, (nightFactor - 0.1) / 0.9 + goldenFactor * 0.35 + duskFactor * 0.35);
       roadside.lamps.update(0.5 + lampGlow * 2.8, Math.min(0.31, lampGlow * 0.30));
       for (const m of roadside.shelterLights) m.emissiveIntensity = 0.06 + lampGlow * 0.58;
+      coastalMedianNoses.update(quality, lampGlow);
+      for (const m of coastalMedianNoses.litMats) m.emissiveIntensity = 0.06 + lampGlow * 0.58;
 
       // Update grand inland boulevard traffic signals, pooled vehicles, pedestrians & night lighting
       const signalState = boulevard.update(dt, elapsed, quality, sample, horizonColor);
@@ -638,6 +663,7 @@ export function buildCoastalSceneryRig(
       coastalTown.dispose();
       ambientPeople.dispose();
       vehicleLib.dispose();
+      ownTextures.forEach((t) => t.dispose());
       disposeOwnedMeshes(group, geos, mats);
     },
   };

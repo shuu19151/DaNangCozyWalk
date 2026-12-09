@@ -7,6 +7,9 @@ import { applyGrassWorldUVs, GRASS_TILE_METERS } from './foliage';
 import { buildCrosswalkMarks, type CrosswalkMark } from './street/crosswalk';
 import { addJunctionArm, type JunctionArmSpec, type LaneArrowKind } from './street/junctionArm';
 import { buildBoulevardFurniture, buildBoulevardLamps, buildBoulevardPalms } from './street/boulevardRoadside';
+import { buildMedianNose, shouldSkipCrosswalkStripe } from './street/medianNose';
+import { shouldSkipCoastalCrosswalkStripe } from './street/coastalMedianNose';
+import { createShrubBlossomTexture, createShrubLeafTexture } from './foliage/textures';
 import * as THREE from 'three';
 import {
   AVENUE_COAST_CROSSING_HALF_WIDTH, AVENUE_COAST_CROSSING_X, AVENUE_CORNER_OUTER_X,
@@ -188,6 +191,7 @@ export function buildCityBoulevard(
   trackGeo: TrackGeometry,
   trackMat: TrackMaterial,
   pedestrians: PedestrianTraffic,
+  shrubTextures?: { leaf: THREE.Texture; blossom: THREE.Texture },
 ): CityBoulevardRig {
   const { secondJunctionZ, sideStreetXs } = EAST_SEA_PARK;
   const halfW = AVENUE_HALF_WIDTH;
@@ -257,7 +261,7 @@ export function buildCityBoulevard(
   // ============================================================================
   // 1. GRAND BOULEVARD ASPHALT & SECOND INTERSECTION (straight to horizon)
   // ============================================================================
-  const { seaRoadZ: mouthZ, landRoadZ: coastalEdgeZ, landMedianZ, seaMedianZ } = COASTAL_ROAD_EDGES;
+  const { seaRoadZ: mouthZ, landRoadZ: coastalEdgeZ } = COASTAL_ROAD_EDGES;
   const stub = avenueFrameAt(AVENUE_ROUTE_LENGTH, 0);
   const farHorizonZ = stub.z - 28;
   const inlandSeamZ = secondJunctionZ - 6.5;
@@ -447,9 +451,11 @@ export function buildCityBoulevard(
       side === -1 ? Math.PI / 2 : -Math.PI / 2,
     );
 
-    // Solid white road edge line & inner yellow median edge line
-    const lineLen = AVENUE_SIDEWALK_START_Z - sidewalkEndZ;
-    const lineMidZ = (AVENUE_SIDEWALK_START_Z + sidewalkEndZ) * 0.5;
+    // Solid white road edge line & inner yellow median edge line (between stop lines)
+    const markingStartZ = -38.8;
+    const markingEndZ = secondJunctionZ + 10.5;
+    const lineLen = markingStartZ - markingEndZ;
+    const lineMidZ = (markingStartZ + markingEndZ) * 0.5;
     strip(side * (halfW - 0.35), lineMidZ, 0.16, lineLen, 0.348, markingWhite);
     strip(side * 2.15, lineMidZ, 0.14, lineLen, 0.348, markingYellow);
   }
@@ -470,20 +476,17 @@ export function buildCityBoulevard(
     medianTurf.position.set(0, 0.475, midZ);
     medianTurf.receiveShadow = true;
     blvdGroup.add(medianTurf);
-    // Rounded end caps on median noses
-    for (const endCapZ of [zStart, zEnd]) {
-      const cap = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(medianW / 2, medianW / 2, 0.14, 12)),
-        curbMat,
-      );
-      cap.position.set(0, 0.4, endCapZ);
-      blvdGroup.add(cap);
-    }
+    // Rounded end cap on far median nose (T-junction end at -44.5 connects to medianNose)
+    const cap = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(medianW / 2, medianW / 2, 0.14, 12)),
+      curbMat,
+    );
+    cap.position.set(0, 0.4, zEnd);
+    blvdGroup.add(cap);
   }
 
   // Double yellow center line through median breaks (left-turn pockets)
   for (const [zStart, zEnd] of [
-    [-38.8, -44.2],
     [secondJunctionZ + 7.2, secondJunctionZ + 14.2],
     [secondJunctionZ - 7.2, secondJunctionZ - 14.2],
   ]) {
@@ -526,6 +529,7 @@ export function buildCityBoulevard(
   // Stop lines & wide zebra crossings on EVERY arm of the T-junction and second intersection
   // 1) T-junction inland arm (z = -35.8) + seaward stop line (z = -38.8)
   for (let x = -halfW + 0.65; x <= halfW - 0.65; x += 0.96) {
+    if (shouldSkipCrosswalkStripe(x)) continue;
     mark(x, AVENUE_INLAND_CROSSING_Z, 0.48, 2.6, 0.352);
   }
   mark(-7.6, -38.8, 10.6, 0.42, 0.353);
@@ -533,7 +537,7 @@ export function buildCityBoulevard(
   // 2) T-junction coastal arms (x = -22.5 and x = +22.5) + stop lines
   for (const cwX of [AVENUE_COAST_CROSSING_X, 22.5]) {
     for (let z = -31.8; z <= -19.0; z += 0.92) {
-      if (cwX > 0 && z > landMedianZ && z < seaMedianZ) continue;
+      if (shouldSkipCoastalCrosswalkStripe(z)) continue;
       mark(cwX, z, 2.4, 0.44, 0.318);
     }
     const stopX = cwX < 0 ? cwX - 2.3 : cwX + 2.3;
@@ -629,31 +633,86 @@ export function buildCityBoulevard(
 
   buildCrosswalkMarks(blvdGroup, crossingMarks, markingWhite, trackGeo);
 
-  // Curved dashed white & yellow turning guide arcs across the middle of the T-junction
+  // Curved dashed yellow turning guide arcs across the middle of the T-junction
   function drawGuideArc(
     p0: [number, number],
     p1: [number, number],
     p2: [number, number],
-    steps: number,
     mat: THREE.Material,
   ) {
-    for (let i = 0; i < steps; i += 2) {
-      const t = (i + 0.5) / steps;
+    const sampleCount = 128;
+    const cumLen = new Float64Array(sampleCount + 1);
+    const pointAt = (t: number): [number, number] => {
       const omt = 1 - t;
-      const x = omt * omt * p0[0] + 2 * omt * t * p1[0] + t * t * p2[0];
-      const z = omt * omt * p0[1] + 2 * omt * t * p1[1] + t * t * p2[1];
-      const dx = 2 * omt * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]);
-      const dz = 2 * omt * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]);
-      strip(x, z, 0.14, 1.05, 0.318, mat, Math.atan2(dx, dz));
+      return [
+        omt * omt * p0[0] + 2 * omt * t * p1[0] + t * t * p2[0],
+        omt * omt * p0[1] + 2 * omt * t * p1[1] + t * t * p2[1],
+      ];
+    };
+    let prev = p0;
+    for (let i = 1; i <= sampleCount; i++) {
+      const curr = pointAt(i / sampleCount);
+      cumLen[i] = cumLen[i - 1] + Math.hypot(curr[0] - prev[0], curr[1] - prev[1]);
+      prev = curr;
     }
+    const totalLen = cumLen[sampleCount];
+    const tAtArcLength = (s: number) => {
+      if (s <= 0) return 0;
+      if (s >= totalLen) return 1;
+      let lo = 0;
+      let hi = sampleCount;
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1;
+        if (cumLen[mid] <= s) lo = mid;
+        else hi = mid;
+      }
+      const span = cumLen[hi] - cumLen[lo];
+      const frac = span > 0 ? (s - cumLen[lo]) / span : 0;
+      return (lo + frac) / sampleCount;
+    };
+
+    const halfWidth = 0.07;
+    const dashY = 0.348;
+    const subSteps = 4;
+    let segments = Math.max(1, Math.round(totalLen));
+    if (segments % 2 === 0) segments += 1;
+    const segLen = totalLen / segments;
+
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (let d = 0; d < segments; d += 2) {
+      const s0 = d * segLen;
+      const s1 = (d + 1) * segLen;
+      const base = positions.length / 3;
+      for (let k = 0; k <= subSteps; k++) {
+        const t = tAtArcLength(s0 + ((s1 - s0) * k) / subSteps);
+        const [x, z] = pointAt(t);
+        const omt = 1 - t;
+        const dx = 2 * omt * (p1[0] - p0[0]) + 2 * t * (p2[0] - p1[0]);
+        const dz = 2 * omt * (p1[1] - p0[1]) + 2 * t * (p2[1] - p1[1]);
+        const len = Math.hypot(dx, dz) || 1;
+        const nx = -dz / len;
+        const nz = dx / len;
+        positions.push(x - nx * halfWidth, dashY, z - nz * halfWidth);
+        positions.push(x + nx * halfWidth, dashY, z + nz * halfWidth);
+        if (k < subSteps) {
+          const row = base + k * 2;
+          indices.push(row, row + 1, row + 2, row + 1, row + 3, row + 2);
+        }
+      }
+    }
+
+    const geometry = trackGeo(new THREE.BufferGeometry());
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const mesh = new THREE.Mesh(geometry, mat);
+    mesh.receiveShadow = true;
+    blvdGroup.add(mesh);
   }
-  // Left-turn yellow guide arcs (avenue -> seaward coastal north-bound, and coastal -> inland avenue)
-  drawGuideArc([-3.8, -33.6], [-2.5, -21.4], [19.5, -21.4], 22, markingYellow);
-  drawGuideArc([-6.8, -33.6], [-4.5, -23.0], [19.5, -23.0], 22, markingWhite);
-  drawGuideArc([19.5, -27.8], [4.2, -27.8], [4.2, -33.6], 16, markingYellow);
-  // Right-turn white guide arcs
-  drawGuideArc([-10.6, -33.6], [-10.6, -29.6], [-19.5, -29.6], 14, markingWhite);
-  drawGuideArc([-19.5, -22.2], [7.2, -22.2], [7.2, -33.6], 20, markingWhite);
+  // Left-turn yellow guide arcs (avenue -> seaward coastal east-bound, and coastal -> inland avenue)
+  drawGuideArc([-3.8, -33.6], [-2.5, -21.4], [19.5, -21.4], markingYellow);
+  drawGuideArc([-19.5, -22.2], [7.2, -22.2], [7.2, -33.6], markingYellow);
 
   // Seaward approach to T-junction (+Z direction -> rotY = Math.PI so tip faces +Z)
   for (const az of [-43.5, -56.0]) {
@@ -697,6 +756,21 @@ export function buildCityBoulevard(
   const { boothWhite, placedSigns, signLitMats } = buildBoulevardFurniture(blvdGroup, {
     halfW, sidewalkW, setbackConcreteMat, glassTintMat, curbMat, steelMat,
   }, addBox, trackGeo, trackMat);
+
+  const resolvedShrubTextures = shrubTextures ?? {
+    leaf: trackTex(createShrubLeafTexture()),
+    blossom: trackTex(createShrubBlossomTexture()),
+  };
+  const medianNose = buildMedianNose(
+    blvdGroup,
+    { curb: curbMat, grass, steel: steelMat },
+    resolvedShrubTextures,
+    trackGeo,
+    trackMat,
+    trackTex,
+  );
+  colliders.push(...medianNose.colliders);
+  signLitMats.push(...medianNose.litMats);
 
   const updateStreetscape = buildAvenueStreetscape(blvdGroup, halfW, trackGeo, trackMat);
 
@@ -788,6 +862,7 @@ export function buildCityBoulevard(
       asphalt.roughness = 0.88 - nightFactor * 0.12;
       curbMat.emissiveIntensity = 0.04 + nightFactor * 0.24;
       streetLamps.update(0.25 + lampGlow * 2.4, Math.min(0.28, lampGlow * 0.29), lampGlow > 0.06);
+      medianNose.update(quality, lampGlow);
 
       buildings.update(nightFactor, goldenFactor, elapsed);
       // Backlit Vietnamese street signs, bus shelters and gas station.

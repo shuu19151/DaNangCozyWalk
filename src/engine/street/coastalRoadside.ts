@@ -1,6 +1,4 @@
 import type * as THREE from 'three';
-import { AVENUE_COAST_CROSSING_X } from '../../data/eastSeaPark';
-import { COASTAL_JUNCTION_CLEARANCE } from '../../data/roadProfiles';
 import { getBayCurveOffsetZ, getBayCurveSlope } from '../bayCurve';
 import { createPalmKit } from '../foliage';
 import type { ProceduralTextureSet } from '../textures';
@@ -13,13 +11,13 @@ export function buildCoastalRoadside(
   trackGeo: <T extends THREE.BufferGeometry>(geometry: T) => T,
   trackMat: <T extends THREE.Material>(material: T) => T,
 ) {
-  // Long double row of coconut palms along the green median
+  // Long double row of coconut palms along the green median (outside the T-junction median noses)
   const medPalmCoords: Array<[number, number, number]> = [];
   for (let px = -64; px <= 84; px += 7.4) {
     const cz = getBayCurveOffsetZ(px);
-    if (Math.abs(px) > COASTAL_JUNCTION_CLEARANCE + 0.6 && Math.abs(px - AVENUE_COAST_CROSSING_X) > 2.1) medPalmCoords.push([px, cz - 24.85, 0.96]);
+    if (Math.abs(px) > 26.8) medPalmCoords.push([px, cz - 24.85, 0.96]);
     const offsetX = px + 3.4;
-    if (Math.abs(offsetX) > COASTAL_JUNCTION_CLEARANCE + 0.6 && Math.abs(offsetX - AVENUE_COAST_CROSSING_X) > 2.1) {
+    if (Math.abs(offsetX) > 26.8) {
       medPalmCoords.push([offsetX, getBayCurveOffsetZ(offsetX) - 25.95, 1.04]);
     }
   }
