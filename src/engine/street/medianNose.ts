@@ -1,6 +1,7 @@
 import type * as THREE from 'three';
 import { AVENUE_INLAND_CROSSING_HALF_WIDTH, AVENUE_INLAND_CROSSING_Z } from '../../data/eastSeaPark';
 import { AVENUE_MEDIAN_HALF_WIDTH } from '../../data/roadDimensions';
+import { AVENUE_MEDIAN_MARKING_CUTOFF_Z } from '../../data/roadProfiles';
 import { AVENUE_ROAD_Y, STRAIGHT_MEDIAN } from '../../data/avenueWalk';
 import {
   buildMedianNoseArms,
@@ -24,7 +25,7 @@ export const MEDIAN_NOSE_APRON_WIDTH = 0.28;
 export const MEDIAN_NOSE_CURB_WIDTH = 0.26;
 export const MEDIAN_NOSE_GRASS_WIDTH = 0.68;
 export const MEDIAN_NOSE_EDGING_WIDTH = 0.08;
-export const MEDIAN_NOSE_MARKING_CUTOFF_Z = -38.8;
+export const MEDIAN_NOSE_MARKING_CUTOFF_Z = AVENUE_MEDIAN_MARKING_CUTOFF_Z;
 
 export const MEDIAN_CROSSWALK_SOUTH_Z =
   AVENUE_INLAND_CROSSING_Z + AVENUE_INLAND_CROSSING_HALF_WIDTH; // -34.5

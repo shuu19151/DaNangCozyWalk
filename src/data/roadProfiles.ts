@@ -1,3 +1,4 @@
+import { getBayCurveOffsetZ } from '../engine/bayCurve';
 import {
   AVENUE_HALF_WIDTH, AVENUE_LANE_DIVIDERS, AVENUE_MEDIAN_HALF_WIDTH, AVENUE_SIDEWALK_WIDTH, COASTAL_ROAD_EDGES,
 } from './roadDimensions';
@@ -21,6 +22,9 @@ const avenueRoadHeight = 0.34;
 const avenueSidewalkHeight = 0.38;
 const inlandMedianGrassHalfWidth = AVENUE_MEDIAN_HALF_WIDTH - 0.3;
 const [innerDivider, outerDivider] = AVENUE_LANE_DIVIDERS;
+
+export const AVENUE_MEDIAN_EDGE_LINE_OFFSET_X = 2.15;
+export const AVENUE_MEDIAN_MARKING_CUTOFF_Z = -38.8;
 
 export const AVENUE_ROAD_PROFILE = {
   bands: {
@@ -106,3 +110,77 @@ export const COASTAL_NEAR_CURB_RUNS = [
   [crossingRight, eastCrossLeft],
   [eastCrossRight, COASTAL_ROAD_END],
 ] as const;
+
+export const COASTAL_ROAD_MARKINGS_TEX_HEIGHT = 32;
+export const COASTAL_YELLOW_STRIPE_PIXEL_Y = 1;
+export const COASTAL_YELLOW_STRIPE_PIXEL_HEIGHT = 2;
+
+/**
+ * Derive world Z of each coastal yellow stripe from coastal-road-markings.png (32x32)
+ * and COASTAL_ROAD_PROFILE band edges:
+ * - Yellow stripe occupies image rows y = 1..2 from top (y in [1, 3], center y = 2.0).
+ * - THREE.Texture has flipY = true, so texture V = 1 - y / 32 = 1 - 2 / 32 = 30 / 32 = 0.9375.
+ * - buildRoad.createBand maps edge=0 (V=0) -> edges[0] and edge=1 (V=1) -> edges[1],
+ *   reversing geometry offsets when edges[0] > edges[1] so V=1 always stays on edges[1]:
+ *   - seaRoad edges [seaRoadZ, seaMedianZ] = [-18.4, -24.4]:
+ *     z = -18.4 + 0.9375 * (-24.4 - (-18.4)) = -24.025 (and +0.0048476... from bayCurve at x = +25 => -24.020152...).
+ *   - landRoad edges [landRoadZ, landMedianZ] = [-32.4, -26.4]:
+ *     z = -32.4 + 0.9375 * (-26.4 - (-32.4)) = -26.775 (bayCurve at x = -25 is 0).
+ */
+const coastalYellowStripeCenterPixelY =
+  COASTAL_YELLOW_STRIPE_PIXEL_Y + COASTAL_YELLOW_STRIPE_PIXEL_HEIGHT * 0.5;
+export const COASTAL_YELLOW_STRIPE_V =
+  1 - coastalYellowStripeCenterPixelY / COASTAL_ROAD_MARKINGS_TEX_HEIGHT;
+
+const [seaOutsideZ, seaMedianSideZ] = COASTAL_ROAD_PROFILE.bands.seaRoad.edges;
+export const COASTAL_SEA_YELLOW_STRIPE_Z =
+  seaOutsideZ + COASTAL_YELLOW_STRIPE_V * (seaMedianSideZ - seaOutsideZ);
+
+const [landOutsideZ, landMedianSideZ] = COASTAL_ROAD_PROFILE.bands.landRoad.edges;
+export const COASTAL_LAND_YELLOW_STRIPE_Z =
+  landOutsideZ + COASTAL_YELLOW_STRIPE_V * (landMedianSideZ - landOutsideZ);
+
+export interface GuideArcEndpoint {
+  readonly point: readonly [number, number];
+  readonly heading: readonly [number, number];
+}
+
+export const AVENUE_NOSE_YELLOW_LINE_END: GuideArcEndpoint = {
+  point: [-AVENUE_MEDIAN_EDGE_LINE_OFFSET_X, AVENUE_MEDIAN_MARKING_CUTOFF_Z],
+  heading: [0, 1],
+};
+
+export const COASTAL_EAST_YELLOW_LINE_END: GuideArcEndpoint = {
+  point: [
+    COASTAL_MARKING_CLEARANCE,
+    COASTAL_SEA_YELLOW_STRIPE_Z + getBayCurveOffsetZ(COASTAL_MARKING_CLEARANCE),
+  ],
+  heading: [1, 0],
+};
+
+export const COASTAL_WEST_YELLOW_LINE_END: GuideArcEndpoint = {
+  point: [
+    -COASTAL_MARKING_CLEARANCE,
+    COASTAL_SEA_YELLOW_STRIPE_Z + getBayCurveOffsetZ(-COASTAL_MARKING_CLEARANCE),
+  ],
+  heading: [1, 0],
+};
+
+export const AVENUE_DEPARTURE_YELLOW_LINE_END: GuideArcEndpoint = {
+  point: [AVENUE_MEDIAN_EDGE_LINE_OFFSET_X, AVENUE_MEDIAN_MARKING_CUTOFF_Z],
+  heading: [0, -1],
+};
+
+export const T_JUNCTION_GUIDE_ARC_SPECS = [
+  {
+    id: 'avenue-to-east-coastal',
+    start: AVENUE_NOSE_YELLOW_LINE_END,
+    end: COASTAL_EAST_YELLOW_LINE_END,
+  },
+  {
+    id: 'west-coastal-to-avenue',
+    start: COASTAL_WEST_YELLOW_LINE_END,
+    end: AVENUE_DEPARTURE_YELLOW_LINE_END,
+  },
+] as const;
+

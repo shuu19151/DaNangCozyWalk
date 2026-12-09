@@ -1,4 +1,9 @@
 import * as THREE from 'three';
+import {
+  COASTAL_ROAD_MARKINGS_TEX_HEIGHT,
+  COASTAL_YELLOW_STRIPE_PIXEL_HEIGHT,
+  COASTAL_YELLOW_STRIPE_PIXEL_Y,
+} from '../data/roadProfiles';
 import { hash2 } from './math';
 import { loadPngAsset } from './pngAsset';
 import { createFoliageTextures } from './foliage/textures';
@@ -91,7 +96,7 @@ function createCoastalRoadMarkingTexture(image?: HTMLImageElement): THREE.Textur
   if (image) return configureCrispTexture(new THREE.Texture(image), 28, 1);
 
   // One 2-lane carriageway tile (width X = 32 repeated along road, depth V = 32 across road)
-  const { canvas, ctx } = createPixelCanvas(32, 32);
+  const { canvas, ctx } = createPixelCanvas(32, COASTAL_ROAD_MARKINGS_TEX_HEIGHT);
   // Crisp white dashed lane divider down the middle
   ctx.fillStyle = '#eef2f5';
   ctx.fillRect(4, 15, 12, 2);
@@ -99,7 +104,7 @@ function createCoastalRoadMarkingTexture(image?: HTMLImageElement): THREE.Textur
 
   // Crisp yellow center-edge line along median side (top edge) and white shoulder stripe (bottom)
   ctx.fillStyle = '#f2c144';
-  ctx.fillRect(0, 1, 32, 2);
+  ctx.fillRect(0, COASTAL_YELLOW_STRIPE_PIXEL_Y, 32, COASTAL_YELLOW_STRIPE_PIXEL_HEIGHT);
   ctx.fillStyle = '#d8dee6';
   ctx.fillRect(0, 29, 32, 1);
 
