@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Xem trước tháp Mường Thanh Đà Nẵng</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0e1a28;
+        color: #f4e6c8;
+        font-family: system-ui, -apple-system, sans-serif;
+      }
+      #preview-stage {
+        position: fixed;
+        inset: 0;
+      }
+      #preview-stage canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      .spec-badge {
+        position: fixed;
+        top: 14px;
+        left: 14px;
+        z-index: 10;
+        padding: 8px 12px;
+        background: #142228eb;
+        border: 1px solid #8a734b;
+        border-radius: 6px;
+        pointer-events: none;
+      }
+      .spec-badge h1 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 700;
+        color: #fff0cf;
+      }
+      .spec-badge p {
+        margin: 2px 0 0;
+        font-size: 11.5px;
+        color: #d6c8a8;
+        font-variant-numeric: tabular-nums;
+      }
+      .dock-shell {
+        position: fixed;
+        left: 50%;
+        bottom: 14px;
+        z-index: 10;
+        transform: translateX(-50%);
+        max-width: min(1060px, calc(100vw - 24px));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        transition: transform 0.22s ease;
+      }
+      .dock-shell.is-collapsed {
+        transform: translate(-50%, calc(100% - 26px));
+      }
+      .dock-shell.is-collapsed .dock-panel {
+        opacity: 0;
+        pointer-events: none;
+      }
+      .dock-toggle {
+        padding: 4px 12px;
+        font-size: 11.5px;
+        font-weight: 600;
+        color: #f3e4c3;
+        background: #142228eb;
+        border: 1px solid #8a734b;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+      .dock-toggle:hover,
+      .dock-toggle:focus-visible {
+        border-color: #f0d28b;
+        background: #213740;
+      }
+      .dock-panel {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 8px 12px;
+        padding: 7px 12px;
+        background: #142228f0;
+        border: 1px solid #8a734b;
+        border-radius: 8px;
+        box-shadow: 0 12px 32px rgba(5, 10, 14, 0.55);
+      }
+      .control-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .group-label {
+        font-size: 11px;
+        font-weight: 600;
+        color: #cbbd9b;
+        margin-right: 2px;
+      }
+      .pill-btn {
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        color: #efe2c0;
+        background: #1e333a;
+        border: 1px solid #596f74;
+        border-radius: 5px;
+        cursor: pointer;
+      }
+      .pill-btn:hover,
+      .pill-btn:focus-visible {
+        border-color: #f0d28b;
+        background: #2a4750;
+      }
+      .pill-btn[aria-pressed='true'] {
+        color: #1d1508;
+        background: #ecc76e;
+        border-color: #fff0c4;
+      }
+      .hint-text {
+        font-size: 11px;
+        color: #aebcb8;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="preview-stage" aria-label="Khung xem trước 3D tháp Mường Thanh Đà Nẵng"></div>
+
+    <aside class="spec-badge">
+      <h1>Mường Thanh Đà Nẵng</h1>
+      <p id="spec-size"></p>
+    </aside>
+
+    <div id="dock-shell" class="dock-shell">
+      <button
+        id="dock-toggle"
+        type="button"
+        class="dock-toggle"
+        aria-expanded="true"
+        aria-controls="dock-panel"
+      >
+        Thu gọn điều khiển
+      </button>
+
+      <div id="dock-panel" class="dock-panel" role="toolbar" aria-label="Điều khiển xem trước 3D">
+        <div class="control-group" role="group" aria-label="Thời điểm ánh sáng">
+          <span class="group-label">Thời điểm</span>
+          <button type="button" class="pill-btn" data-time="day" aria-pressed="true">Ban ngày</button>
+          <button type="button" class="pill-btn" data-time="sunset" aria-pressed="false">Hoàng hôn</button>
+          <button type="button" class="pill-btn" data-time="night" aria-pressed="false">Ban đêm</button>
+        </div>
+
+        <div class="control-group" role="group" aria-label="Góc nhìn camera">
+          <span class="group-label">Góc nhìn</span>
+          <button type="button" class="pill-btn" data-cam="overview" aria-pressed="true">Toàn cảnh</button>
+          <button type="button" class="pill-btn" data-cam="front" aria-pressed="false">Mặt tiền</button>
+          <button type="button" class="pill-btn" data-cam="podium" aria-pressed="false">Chân đế</button>
+          <button type="button" class="pill-btn" data-cam="crown" aria-pressed="false">Đỉnh tháp</button>
+        </div>
+
+        <div class="control-group">
+          <button id="toggle-helpers" type="button" class="pill-btn" aria-pressed="true">
+            Lưới &amp; Collider
+          </button>
+          <span class="hint-text">Kéo xoay · Cuộn thu phóng</span>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./tower-preview-entry.ts"></script>
+  </body>
+</html>
