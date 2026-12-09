@@ -5,6 +5,7 @@ import { reserveArea } from './buildings/placement';
 import { buildBoulevardBuildings } from './buildings/boulevardBuildings';
 import { applyGrassWorldUVs, GRASS_TILE_METERS } from './foliage';
 import { buildCrosswalkMarks, type CrosswalkMark } from './street/crosswalk';
+import { addJunctionArm, type JunctionArmSpec, type LaneArrowKind } from './street/junctionArm';
 import { buildBoulevardFurniture, buildBoulevardLamps, buildBoulevardPalms } from './street/boulevardRoadside';
 import * as THREE from 'three';
 import {
@@ -539,19 +540,91 @@ export function buildCityBoulevard(
     mark(stopX, cwX < 0 ? -21.4 : -29.4, 0.38, 5.4, 0.319);
   }
 
-  // 3) Second signalized intersection crosswalks (all 4 arms at z = -108)
-  for (const cz of [secondJunctionZ + 8.0, secondJunctionZ - 8.0]) {
-    for (let x = -halfW + 0.7; x <= halfW - 0.7; x += 1.05) {
-      if (Math.abs(x) < 1.5) continue;
-      mark(x, cz, 0.5, 2.2, 0.352);
-    }
-  }
-  mark(-7.6, secondJunctionZ - 10.5, 10.6, 0.36, 0.353);
-  mark(7.6, secondJunctionZ + 10.5, 10.6, 0.36, 0.353);
-  for (const cx of [-halfW - 2.2, halfW + 2.2]) {
-    for (let z = secondJunctionZ - 5.4; z <= secondJunctionZ + 5.4; z += 1.05) {
-      mark(cx, z, 2.1, 0.48, 0.352);
-    }
+  // Directional lane arrows painted before the T-junction and second intersection
+  const arrLeftMat = trackMat(
+    new THREE.MeshBasicMaterial({ map: trackTex(makeLaneArrowTexture('left')), transparent: true, depthWrite: false }),
+  );
+  const arrRightMat = trackMat(
+    new THREE.MeshBasicMaterial({ map: trackTex(makeLaneArrowTexture('right')), transparent: true, depthWrite: false }),
+  );
+  const arrStrMat = trackMat(
+    new THREE.MeshBasicMaterial({ map: trackTex(makeLaneArrowTexture('straight')), transparent: true, depthWrite: false }),
+  );
+  const arrLeftStrMat = trackMat(
+    new THREE.MeshBasicMaterial({ map: trackTex(makeLaneArrowTexture('leftStraight')), transparent: true, depthWrite: false }),
+  );
+  const arrowMaterials: Record<LaneArrowKind, THREE.Material> = {
+    left: arrLeftMat,
+    right: arrRightMat,
+    straight: arrStrMat,
+    leftStraight: arrLeftStrMat,
+  };
+
+  // 3) Second signalized intersection crosswalks, stop lines, and approach arrows (all 4 arms at z = -108)
+  const secondJunctionArms: JunctionArmSpec[] = [
+    {
+      crosswalk: {
+        axis: 'x',
+        at: secondJunctionZ + 8.0,
+        start: -halfW + 0.7,
+        end: halfW - 0.7,
+        step: 1.05,
+        width: 0.5,
+        length: 2.2,
+        y: 0.352,
+        skipRange: [-1.5, 1.5],
+      },
+      stopLine: { x: 7.6, z: secondJunctionZ + 10.5, width: 10.6, length: 0.36, y: 0.353 },
+      arrows: [
+        { x: 3.9, z: secondJunctionZ + 14.5, kind: 'leftStraight', rotationY: 0 },
+        { x: 7.2, z: secondJunctionZ + 14.5, kind: 'straight', rotationY: 0 },
+      ],
+    },
+    {
+      crosswalk: {
+        axis: 'x',
+        at: secondJunctionZ - 8.0,
+        start: -halfW + 0.7,
+        end: halfW - 0.7,
+        step: 1.05,
+        width: 0.5,
+        length: 2.2,
+        y: 0.352,
+        skipRange: [-1.5, 1.5],
+      },
+      stopLine: { x: -7.6, z: secondJunctionZ - 10.5, width: 10.6, length: 0.36, y: 0.353 },
+      arrows: [
+        { x: -3.9, z: secondJunctionZ - 14.5, kind: 'leftStraight', rotationY: Math.PI },
+        { x: -7.2, z: secondJunctionZ - 14.5, kind: 'straight', rotationY: Math.PI },
+      ],
+    },
+    {
+      crosswalk: {
+        axis: 'z',
+        at: -halfW - 2.2,
+        start: secondJunctionZ - 5.4,
+        end: secondJunctionZ + 5.4,
+        step: 1.05,
+        width: 2.1,
+        length: 0.48,
+        y: 0.352,
+      },
+    },
+    {
+      crosswalk: {
+        axis: 'z',
+        at: halfW + 2.2,
+        start: secondJunctionZ - 5.4,
+        end: secondJunctionZ + 5.4,
+        step: 1.05,
+        width: 2.1,
+        length: 0.48,
+        y: 0.352,
+      },
+    },
+  ];
+  for (const arm of secondJunctionArms) {
+    addJunctionArm(arm, crossingMarks, { materials: arrowMaterials, place: strip });
   }
 
   buildCrosswalkMarks(blvdGroup, crossingMarks, markingWhite, trackGeo);
@@ -582,19 +655,6 @@ export function buildCityBoulevard(
   drawGuideArc([-10.6, -33.6], [-10.6, -29.6], [-19.5, -29.6], 14, markingWhite);
   drawGuideArc([-19.5, -22.2], [7.2, -22.2], [7.2, -33.6], 20, markingWhite);
 
-  // Directional lane arrows painted before the T-junction and second intersection
-  const arrLeftMat = trackMat(
-    new THREE.MeshBasicMaterial({ map: trackTex(makeLaneArrowTexture('left')), transparent: true, depthWrite: false }),
-  );
-  const arrRightMat = trackMat(
-    new THREE.MeshBasicMaterial({ map: trackTex(makeLaneArrowTexture('right')), transparent: true, depthWrite: false }),
-  );
-  const arrStrMat = trackMat(
-    new THREE.MeshBasicMaterial({ map: trackTex(makeLaneArrowTexture('straight')), transparent: true, depthWrite: false }),
-  );
-  const arrLeftStrMat = trackMat(
-    new THREE.MeshBasicMaterial({ map: trackTex(makeLaneArrowTexture('leftStraight')), transparent: true, depthWrite: false }),
-  );
   // Seaward approach to T-junction (+Z direction -> rotY = Math.PI so tip faces +Z)
   for (const az of [-43.5, -56.0]) {
     strip(-3.9, az, 1.5, 3.2, 0.352, arrLeftMat, Math.PI);
@@ -605,11 +665,6 @@ export function buildCityBoulevard(
   strip(3.9, -48, 1.5, 3.2, 0.352, arrStrMat, 0);
   strip(7.2, -48, 1.5, 3.2, 0.352, arrStrMat, 0);
   strip(10.8, -48, 1.5, 3.2, 0.352, arrStrMat, 0);
-  // Second intersection approach arrows
-  strip(3.9, secondJunctionZ + 14.5, 1.5, 3.2, 0.352, arrLeftStrMat, 0);
-  strip(7.2, secondJunctionZ + 14.5, 1.5, 3.2, 0.352, arrStrMat, 0);
-  strip(-3.9, secondJunctionZ - 14.5, 1.5, 3.2, 0.352, arrLeftStrMat, Math.PI);
-  strip(-7.2, secondJunctionZ - 14.5, 1.5, 3.2, 0.352, arrStrMat, Math.PI);
 
   // ============================================================================
   // 3. AVENUE LANDSCAPING AND STREET LAMPS

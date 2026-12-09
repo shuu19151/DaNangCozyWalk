@@ -5,8 +5,10 @@ import { AVENUE_BEND_START, AVENUE_BEND_END } from '../data/avenueRoute';
 import { AVENUE_STREET_WALK } from '../data/avenueWalk';
 import { AVENUE_COAST_CROSSING_HALF_WIDTH, AVENUE_COAST_CROSSING_X, AVENUE_CORNER_OUTER_X } from '../data/eastSeaPark';
 import {
-  AVENUE_ROAD_PROFILE, COASTAL_LAND_SIDEWALK_RUNS, COASTAL_MEDIAN_RUNS, COASTAL_NEAR_CURB_RUNS,
-  COASTAL_JUNCTION_CLEARANCE, COASTAL_ROAD_PROFILE,
+  AVENUE_ROAD_PROFILE, COASTAL_LAND_SIDEWALK_RUNS, COASTAL_MARKING_CLEARANCE, COASTAL_MARKING_RUNS,
+  COASTAL_MEDIAN_RUNS, COASTAL_MIDBLOCK_CROSSINGS, COASTAL_MIDBLOCK_CROSSING_CLEARANCE,
+  COASTAL_NEAR_CURB_RUNS, COASTAL_JUNCTION_CLEARANCE, COASTAL_ROAD_END, COASTAL_ROAD_PROFILE,
+  COASTAL_ROAD_START,
 } from '../data/roadProfiles';
 import { avenueFrameAt } from './math';
 import { buildRoad } from './street/road';
@@ -49,6 +51,25 @@ test('the coastal curb and median keep their crosswalk and junction gaps', () =>
   assert.equal(COASTAL_MEDIAN_RUNS[2][0], COASTAL_JUNCTION_CLEARANCE);
   assert.equal(COASTAL_LAND_SIDEWALK_RUNS[0][1], -AVENUE_CORNER_OUTER_X);
   assert.equal(COASTAL_LAND_SIDEWALK_RUNS[1][0], AVENUE_CORNER_OUTER_X);
+});
+
+test('the coastal marking runs skip the T-junction and mid-block crosswalks and reach both road ends', () => {
+  const [westMidX, eastMidX] = COASTAL_MIDBLOCK_CROSSINGS;
+  const clearance = COASTAL_MIDBLOCK_CROSSING_CLEARANCE;
+  assert.deepEqual(COASTAL_MARKING_RUNS, [
+    [COASTAL_ROAD_START, westMidX - clearance],
+    [westMidX + clearance, -COASTAL_MARKING_CLEARANCE],
+    [COASTAL_MARKING_CLEARANCE, eastMidX - clearance],
+    [eastMidX + clearance, COASTAL_ROAD_END],
+  ]);
+  assert.equal(COASTAL_MARKING_RUNS[0][0], COASTAL_ROAD_START);
+  assert.equal(COASTAL_MARKING_RUNS.at(-1)?.[1], COASTAL_ROAD_END);
+  for (const x of [...COASTAL_MIDBLOCK_CROSSINGS, -24.8, 0, 24.8]) {
+    assert.equal(
+      COASTAL_MARKING_RUNS.some(([from, to]) => x > from && x < to),
+      false,
+    );
+  }
 });
 
 test('the walk surface is continuous on both sidewalks through the avenue bend seams', () => {

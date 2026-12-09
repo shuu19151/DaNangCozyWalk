@@ -18,8 +18,8 @@ import { buildCoastalRoadside } from './street/coastalRoadside';
 import { AVENUE_HALF_WIDTH } from '../data/roadDimensions';
 import { AVENUE_CORNER_OUTER_X } from '../data/eastSeaPark';
 import {
-  COASTAL_LAND_SIDEWALK_RUNS, COASTAL_MEDIAN_RUNS, COASTAL_NEAR_CURB_RUNS,
-  COASTAL_ROAD_END, COASTAL_ROAD_PROFILE, COASTAL_ROAD_START,
+  COASTAL_LAND_SIDEWALK_RUNS, COASTAL_MARKING_RUNS, COASTAL_MEDIAN_RUNS, COASTAL_MIDBLOCK_CROSSINGS,
+  COASTAL_NEAR_CURB_RUNS, COASTAL_ROAD_END, COASTAL_ROAD_PROFILE, COASTAL_ROAD_START,
 } from '../data/roadProfiles';
 import { buildRoadStrip, type RoadStripPoint } from './street/roadStrip';
 import { buildCurbFace } from './street/curb';
@@ -238,14 +238,28 @@ export function buildCoastalSceneryRig(
   }
   const farCurbGeo = trackGeo(buildCoastalSceneryStrip(22, 98, 20, bounds.promenadeZEnd - 0.11, bounds.promenadeZEnd + 0.23, 0.28, 1));
 
+  const sampleCoastalMarkingRun = (from: number, to: number): RoadStripSamples => {
+    const segments = Math.max(1, Math.round(((to - from) / (roadXMax - roadXMin)) * roadSegs));
+    return {
+      stations: Array.from({ length: segments + 1 }, (_, i) => from + ((to - from) * i) / segments),
+      projectUV: (point, _i, edge, uv) =>
+        uv.set((point.x - COASTAL_ROAD_START) / (COASTAL_ROAD_END - COASTAL_ROAD_START), edge),
+    };
+  };
+
+  for (const band of ['seaRoad', 'landRoad'] as const) {
+    for (const [from, to] of COASTAL_MARKING_RUNS) {
+      const markings = new THREE.Mesh(road.createBand(band, sampleCoastalMarkingRun(from, to)), roadMarkingMat);
+      markings.receiveShadow = true;
+      group.add(markings);
+    }
+  }
+
   for (const roadGeo of [roadSeaGeo, roadLandGeo]) {
-    const markings = new THREE.Mesh(trackGeo(roadGeo.clone()), roadMarkingMat);
-    markings.receiveShadow = true;
-    group.add(markings);
     mapAsphaltUVs(roadGeo);
-    const road = new THREE.Mesh(roadGeo, asphaltMat);
-    road.receiveShadow = true;
-    group.add(road);
+    const roadMesh = new THREE.Mesh(roadGeo, asphaltMat);
+    roadMesh.receiveShadow = true;
+    group.add(roadMesh);
   }
 
   applyGrassWorldUVs(farLandGeo, GRASS_TILE_METERS, getBayCurveOffsetZ);
@@ -384,7 +398,7 @@ export function buildCoastalSceneryRig(
   }
 
   // Crosswalks outside the T-junction (junction crosswalks are drawn by buildCityBoulevard)
-  const crossings = [-44, 48].flatMap((x) => {
+  const crossings = COASTAL_MIDBLOCK_CROSSINGS.flatMap((x) => {
     const curveZ = getBayCurveOffsetZ(x);
     const yaw = -Math.atan(getBayCurveSlope(x));
     return [-21.4, -29.4].map((laneMid) => ({
