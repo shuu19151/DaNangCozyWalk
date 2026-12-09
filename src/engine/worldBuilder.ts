@@ -155,7 +155,6 @@ export function buildRegionWorld(
   root.add(seaAndSky.group);
 
   const layout = generateCoastalLayout(getBayCurveOffsetZ, getBayCurveSlope, region.bounds);
-  if (!BUILDINGS_ENABLED) layout.buildings = [];
   const pedestrianTraffic = new PedestrianTraffic();
   const coastalScenery = buildCoastalSceneryRig(region.bounds, textures, layout, occlusionUniforms, pedestrianTraffic);
   root.add(coastalScenery.group);
@@ -291,7 +290,7 @@ export function buildRegionWorld(
 
   if (region.id === 'my-khe-beach') {
     colliders.push(...buildEastSeaPark(
-      root, region.bounds, textures, getBayCurveOffsetZ, windowGlowMaterial, trackGeo, trackMat,
+      root, region.bounds, textures, trackGeo, trackMat,
     ));
   }
 

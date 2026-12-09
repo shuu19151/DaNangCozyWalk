@@ -1,21 +1,17 @@
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { BUILDINGS_ENABLED } from './buildings/toggle';
 import { buildBridgeTranThiLy, sampleBridgeAccent } from './buildings/bridgeTranThiLy';
-import { footprintOf, placement } from './buildings/placement';
-import { FAR_FLOOR_HEIGHT } from './buildings/scale';
-import { isInlandRoadNear } from './math';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { QualityLevel } from '../types/game';
-import { hash2, mulberry32, type DayCycleSample } from './math';
+import { hash2, type DayCycleSample } from './math';
 import {
   createPixelCanvas,
   makeCrispTexture,
   setSandWorldUVs,
   type ProceduralTextureSet,
 } from './textures';
-import { getDistantSkylineSpecs } from './skyline';
 
 // ============================================================================
 // Da Nang Geographic Far Terrain & 360° Horizon Ring
@@ -617,60 +613,8 @@ function getUrbanGridGroundTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Compact pixel facade atlas (4 Vietnamese nhà ống palettes) for instanced tube-houses. */
-export function getTubeHouseAtlas(kind: 'day' | 'night'): THREE.CanvasTexture {
-  const key = `nha-ong-atlas-${kind}-v1`;
-  const existing = horizonTexCache.get(key);
-  if (existing) return existing;
-
-  const pw = 32;
-  const ph = 64;
-  const { canvas, ctx } = createPixelCanvas(pw * 4, ph);
-
-  const pals = [
-    { wall: '#e8e0cf', band: '#d4cab6', win: '#5b6f80' }, // warm cream
-    { wall: '#e8d8a8', band: '#d1bf8c', win: '#5a6b78' }, // pale yellow
-    { wall: '#e3c7b8', band: '#ccb0a1', win: '#5f6f7d' }, // dusty coral-peach
-    { wall: '#dce2e6', band: '#c4cdd4', win: '#5c7285' }, // cool white-gray
-  ];
-
-  for (let p = 0; p < 4; p++) {
-    const ox = p * pw;
-    const pal = pals[p];
-    ctx.fillStyle = kind === 'day' ? pal.wall : '#000000';
-    ctx.fillRect(ox, 0, pw, ph);
-
-    for (let fl = 0; fl < 8; fl++) {
-      const fy = fl * 8;
-      if (kind === 'day') {
-        ctx.fillStyle = pal.band;
-        ctx.fillRect(ox, fy, pw, 2);
-      }
-      for (let col = 0; col < 4; col++) {
-        const cx = ox + col * 8;
-        if (kind === 'day') {
-          ctx.fillStyle = pal.win;
-          ctx.fillRect(cx + 2, fy + 3, 4, 3);
-        } else {
-          const r = hash2(col + p * 7, fl, 31 + p * 11);
-          if (r > 0.74) {
-            ctx.fillStyle = r > 0.91 ? '#a8d0ff' : '#ffd285';
-            ctx.fillRect(cx + 2, fy + 3, 4, 3);
-          }
-        }
-      }
-    }
-  }
-
-  const tex = makeCrispTexture(canvas);
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  horizonTexCache.set(key, tex);
-  return tex;
-}
-
 // ============================================================================
-// Shaders (Ridge Rim Light, Tube-House Haze, Hàn River Reflections, Mist Ring)
+// Shaders (Ridge Rim Light, Hàn River Reflections, Mist Ring)
 // ============================================================================
 
 function applyRidgeRimShader(
@@ -714,97 +658,6 @@ function applyRidgeRimShader(
       );
   };
   mat.customProgramCacheKey = () => cacheKey;
-}
-
-export function applyTubeHouseShader(
-  mat: THREE.MeshStandardMaterial,
-  dayTex: THREE.Texture,
-  nightTex: THREE.Texture,
-  nightUniform: { value: number },
-  duskUniform: { value: number },
-  hazeUniform: { value: THREE.Color },
-  /** Stretches the texture/window/haze distance ramps; > 1 for houses nearer than the far layer. */
-  distScale = 1,
-) {
-  const f = (v: number) => (v * distScale).toFixed(1);
-  mat.fog = false;
-  mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uThDay = { value: dayTex };
-    shader.uniforms.uThNight = { value: nightTex };
-    shader.uniforms.uThNightF = nightUniform;
-    shader.uniforms.uThDuskF = duskUniform;
-    shader.uniforms.uThHaze = hazeUniform;
-
-    shader.vertexShader =
-      `attribute vec4 aHouseStyle;\nvarying vec4 vHouseStyle;\nvarying vec3 vLocalBox;\nvarying vec3 vWorldP;\n` +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `
-        #include <begin_vertex>
-        vHouseStyle = aHouseStyle;
-        vLocalBox = position + 0.5;
-        vec4 wp = vec4(transformed, 1.0);
-        #ifdef USE_INSTANCING
-          wp = instanceMatrix * wp;
-        #endif
-        wp = modelMatrix * wp;
-        vWorldP = wp.xyz;
-        `,
-      );
-
-    shader.fragmentShader =
-      `uniform sampler2D uThDay;\nuniform sampler2D uThNight;\nuniform float uThNightF;\nuniform float uThDuskF;\nuniform vec3 uThHaze;\nvarying vec4 vHouseStyle;\nvarying vec3 vLocalBox;\nvarying vec3 vWorldP;\n` +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `
-        #include <color_fragment>
-        // vHouseStyle: x = palette (0..3), y = seed, z = repeatY, w = flatRoofTone (0..1)
-        float isRoof = step(0.98, vLocalBox.y);
-        float wallU = abs(vLocalBox.x - 0.5) > abs(vLocalBox.z - 0.5) ? vLocalBox.z : vLocalBox.x;
-        float pIdx = clamp(floor(vHouseStyle.x + 0.5), 0.0, 3.0);
-        float atlasU = (pIdx + clamp(fract(wallU + vHouseStyle.y * 0.25), 0.03, 0.97)) * 0.25;
-        float atlasV = fract(vLocalBox.y * vHouseStyle.z);
-
-        float camDist = length(cameraPosition - vWorldP);
-        float texKeep = 1.0 - smoothstep(${f(78)}, ${f(128)}, camDist);
-
-        vec3 texCol = texture2D(uThDay, vec2(atlasU, atlasV)).rgb;
-        vec3 flatCol = pIdx < 0.5
-          ? vec3(0.84, 0.81, 0.75)
-          : (pIdx < 1.5 ? vec3(0.85, 0.80, 0.66) : (pIdx < 2.5 ? vec3(0.83, 0.74, 0.70) : vec3(0.81, 0.84, 0.87)));
-        vec3 wallDay = mix(flatCol, texCol, texKeep);
-        vec3 roofCol = mix(vec3(0.56, 0.58, 0.60), vec3(0.68, 0.36, 0.28), step(0.58, vHouseStyle.w));
-        vec3 dayC = mix(wallDay, roofCol, isRoof);
-
-        vec3 nightC = dayC * vec3(0.24, 0.28, 0.42);
-        vec3 baseC = mix(dayC, nightC, clamp(uThNightF * 0.88 + uThDuskF * 0.35, 0.0, 0.92));
-
-        // Progressive atmospheric haze matching mountain & horizon palette
-        float haze = clamp((camDist - ${f(52)}) / ${f(118)}, 0.06, 0.84);
-        vec3 hazeTarget = mix(uThHaze, vec3(0.74, 0.83, 0.93), 0.18 * (1.0 - uThNightF));
-        diffuseColor.rgb = mix(baseC, hazeTarget, haze);
-        `,
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `
-        #include <emissivemap_fragment>
-        float isRoofE = step(0.98, vLocalBox.y);
-        float glowAmt = clamp(uThNightF + uThDuskF * 0.6, 0.0, 1.0);
-        if (isRoofE < 0.5 && glowAmt > 0.05) {
-          float wallUE = abs(vLocalBox.x - 0.5) > abs(vLocalBox.z - 0.5) ? vLocalBox.z : vLocalBox.x;
-          float pIdxE = clamp(floor(vHouseStyle.x + 0.5), 0.0, 3.0);
-          float atlasUE = (pIdxE + clamp(fract(wallUE + vHouseStyle.y * 0.25), 0.03, 0.97)) * 0.25;
-          float atlasVE = fract(vLocalBox.y * vHouseStyle.z);
-          float camDistE = length(cameraPosition - vWorldP);
-          float fadeE = 1.0 - smoothstep(${f(95)}, ${f(158)}, camDistE);
-          vec3 winE = texture2D(uThNight, vec2(atlasUE, atlasVE)).rgb;
-          totalEmissiveRadiance += winE * glowAmt * fadeE * 0.82;
-        }
-        `,
-      );
-  };
-  mat.customProgramCacheKey = () => 'danang-tube-house-v1';
 }
 
 function createHanRiverMaterial(
@@ -1406,236 +1259,13 @@ export function buildFarHorizonRig(
   sonTraGroup.add(headlandLights);
 
   // ==========================================================================
-  // 2. WEST (-Z): DENSE NHÀ ỐNG CITY CARPET, HÀN RIVER, CẦU TRẦN THỊ LÝ & BÀ NÀ
+  // 2. WEST (-Z): HÀN RIVER, CẦU TRẦN THỊ LÝ & BÀ NÀ
   // ==========================================================================
-  const rand = mulberry32(5112026);
-  const existingTowers = getDistantSkylineSpecs(curveOffsetFn);
-
   // River centerline follows coast smoothly behind the riverfront street
   const riverCurveFn = (x: number) => (x > 24 ? curveOffsetFn(x) : getSouthCoastCurveZ(x));
   const riverNearOff = -72.5;
   const riverFarOff = -84.5;
   const riverMidOff = (riverNearOff + riverFarOff) / 2;
-
-  // 2a. Dense Vietnamese tube-houses (nhà ống) in street grid (East bank + West bank)
-  interface TubeHouseEntry {
-    x: number;
-    z: number;
-    w: number;
-    h: number;
-    d: number;
-    rotY: number;
-    palette: number;
-    seed: number;
-    roofKind: 'flat' | 'red' | 'gray';
-    hasTank: boolean;
-    lowKeep: boolean;
-  }
-  const houses: TubeHouseEntry[] = [];
-
-  const bankBands: Array<{ zMin: number; zMax: number; rowStep: number; xMin: number; xMax: number; colStep: number }> = [
-    // East bank: between existing shop-house row (-41.5) and Hàn River (-72.5)
-    { zMin: -70.2, zMax: -44.2, rowStep: 4.2, xMin: -118, xMax: 84, colStep: 3.1 },
-    // West bank mid: behind Hàn River (-84.5) around & behind distant skyline towers
-    { zMin: -112.0, zMax: -87.5, rowStep: 5.2, xMin: -136, xMax: 86, colStep: 3.8 },
-    // West bank far: hazy urban sprawl stretching toward Bà Nà foothills
-    { zMin: -154.0, zMax: -117.0, rowStep: 7.4, xMin: -156, xMax: 92, colStep: 5.4 },
-  ];
-
-  let hIdx = 0;
-  for (let bIdx = 0; bIdx < bankBands.length; bIdx++) {
-    const band = bankBands[bIdx];
-    let rowIdx = 0;
-    for (let zOff = band.zMax; zOff >= band.zMin; zOff -= band.rowStep) {
-      // Every 4th row is an avenue / street gap
-      const isAvenue = rowIdx % 4 === 3;
-      rowIdx++;
-      if (isAvenue) continue;
-
-      let colIdx = 0;
-      for (let x = band.xMin; x <= band.xMax; x += band.colStep) {
-        colIdx++;
-        // Cross-street gap every 6 lots
-        if (colIdx % 6 === 0) continue;
-
-        const jx = x + (rand() - 0.5) * 0.55;
-        const cz = riverCurveFn(jx);
-        const jz = cz + zOff + (rand() - 0.5) * 0.6;
-
-        // Reserve the riverfront streets, the grand inland boulevard corridor, and bridge approaches.
-        if (Math.abs(jx - EAST_SEA_PARK.bridgeX) < 4.4 && Math.abs(zOff - riverMidOff) < 16) continue;
-        if (jz <= EAST_SEA_PARK.secondJunctionZ - 6.5 &&
-            isInlandRoadNear(jx, jz, EAST_SEA_PARK.avenueHalfWidth + 6.5)) continue;
-        if (Math.abs(jx) < EAST_SEA_PARK.avenueHalfWidth + 6.5 &&
-            jz > EAST_SEA_PARK.secondJunctionZ - 20) continue;
-        if (bIdx === 0 && (
-          (Math.abs(jx) < EAST_SEA_PARK.avenueHalfWidth + 24 && jz > EAST_SEA_PARK.avenueEndZ - 4) ||
-          (jx > -78 && jx < 78 && Math.abs(jz - EAST_SEA_PARK.secondJunctionZ) < 8.5) ||
-          (EAST_SEA_PARK.sideStreetXs.some((sx) => Math.abs(jx - sx) < 3.8) && jz > EAST_SEA_PARK.avenueEndZ)
-        )) continue;
-
-        const nearParkTower = EAST_SEA_PARK.towers.some((tower) =>
-          Math.abs(jx - tower.x) < tower.width / 2 + 2 &&
-          Math.abs(jz - tower.z) < tower.depth / 2 + 2,
-        );
-        const nearHotel = EAST_SEA_PARK.coastalHotels.some((tower) =>
-          Math.abs(jx - tower.x) < tower.width / 2 + 2 &&
-          Math.abs(jz - (curveOffsetFn(tower.x) - tower.setback)) < tower.depth / 2 + 2,
-        );
-        const nearBoulevardBlock = EAST_SEA_PARK.boulevardBlocks.some((block) =>
-          Math.abs(jx - block.x) < block.width / 2 + 1.6 &&
-          Math.abs(jz - block.z) < block.depth / 2 + 1.6,
-        );
-        if (nearParkTower || nearHotel || nearBoulevardBlock) continue;
-
-        // Avoid clipping existing skyline tower footprints
-        let hitsTower = false;
-        if (bIdx >= 1) {
-          for (let t = 0; t < existingTowers.length; t++) {
-            const tw = existingTowers[t];
-            if (Math.abs(jx - tw.x) < tw.w * 0.72 + 1.8 && Math.abs(jz - tw.z) < tw.d * 0.72 + 1.8) {
-              hitsTower = true;
-              break;
-            }
-          }
-        }
-        if (hitsTower) continue;
-
-        // Leave pocket park squares (~8% of lots) open for future curated foliage
-        const parkHash = hash2(Math.floor(colIdx / 3), Math.floor(rowIdx / 2), 19 + bIdx);
-        if (parkHash > 0.87) {
-          continue;
-        }
-
-        // Narrow 2-5 floor Vietnamese tube-houses (strictly lower than skyline towers h=7.8..15.8)
-        const floors = 2 + Math.floor(rand() * 3.6); // 2..5
-        const isFar = bIdx === 2;
-        const w = (isFar ? 2.4 : 1.55) + rand() * (isFar ? 1.5 : 0.95);
-        const d = (isFar ? 2.8 : 2.1) + rand() * (isFar ? 1.4 : 1.0);
-        const h = Math.min(5.6, floors * FAR_FLOOR_HEIGHT * (0.94 + rand() * 0.12));
-        const rPick = rand();
-        const roofKind: 'flat' | 'red' | 'gray' =
-          rPick < 0.46 ? 'flat' : rPick < 0.76 ? 'red' : 'gray';
-
-        const house: TubeHouseEntry = {
-          x: jx,
-          z: jz,
-          w,
-          h,
-          d,
-          rotY: (rand() - 0.5) * 0.05,
-          palette: Math.floor(rand() * 4),
-          seed: hIdx % 31,
-          roofKind,
-          hasTank: !isFar && roofKind === 'flat' && rand() > 0.52,
-          lowKeep: bIdx === 0 ? hIdx % 2 === 0 : bIdx === 1 ? hIdx % 3 === 0 : hIdx % 3 === 0,
-        };
-        // Near-field buildings, fences and roads register first; skip houses that would sit on them
-        // (random draws above stay unconditional so the rest of the city layout is unchanged).
-        if (BUILDINGS_ENABLED && placement.tryPlace(footprintOf({ id: `far-tube-house-${hIdx}`, layer: 'far', x: jx, z: jz, w, d, rotY: house.rotY }))) houses.push(house);
-        hIdx++;
-      }
-    }
-  }
-
-  // Sort lowKeep first for zero-allocation Low-quality count scaling
-  houses.sort((a, b) => Number(b.lowKeep) - Number(a.lowKeep));
-  const lowHouseCount = houses.filter((h) => h.lowKeep).length;
-
-  const thGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-  const thStyleArr = new Float32Array(houses.length * 4);
-  const thMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.88,
-      metalness: 0.02,
-    }),
-  );
-  applyTubeHouseShader(
-    thMat,
-    getTubeHouseAtlas('day'),
-    getTubeHouseAtlas('night'),
-    nightUniform,
-    duskUniform,
-    hazeUniform,
-  );
-  const thInst = new THREE.InstancedMesh(thGeo, thMat, houses.length);
-
-  const pitchedHouses: TubeHouseEntry[] = [];
-  const tankHouses: TubeHouseEntry[] = [];
-
-  houses.forEach((hs, idx) => {
-    dummy.position.set(hs.x, 0.24 + hs.h * 0.5, hs.z);
-    dummy.rotation.set(0, hs.rotY, 0);
-    dummy.scale.set(hs.w, hs.h, hs.d);
-    dummy.updateMatrix();
-    thInst.setMatrixAt(idx, dummy.matrix);
-
-    thStyleArr[idx * 4] = hs.palette;
-    thStyleArr[idx * 4 + 1] = hs.seed;
-    thStyleArr[idx * 4 + 2] = Math.max(0.25, hs.h / 6.8);
-    thStyleArr[idx * 4 + 3] = hs.roofKind === 'red' ? 0.8 : 0.2;
-
-    if (hs.roofKind !== 'flat') pitchedHouses.push(hs);
-    if (hs.hasTank) tankHouses.push(hs);
-  });
-  thGeo.setAttribute('aHouseStyle', new THREE.InstancedBufferAttribute(thStyleArr, 4));
-  thInst.instanceMatrix.needsUpdate = true;
-  thInst.computeBoundingSphere();
-  group.add(thInst);
-
-  // Pitched red-tile & slate-gray roofs (InstancedMesh)
-  pitchedHouses.sort((a, b) => Number(b.lowKeep) - Number(a.lowKeep));
-  const lowRoofCount = pitchedHouses.filter((h) => h.lowKeep).length;
-  const thRoofGeo = trackGeo(new THREE.ConeGeometry(0.74, 0.58, 4));
-  thRoofGeo.rotateY(Math.PI / 4);
-  const thRoofMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.86, fog: true }),
-  );
-  const thRoofInst = new THREE.InstancedMesh(thRoofGeo, thRoofMat, Math.max(1, pitchedHouses.length));
-  pitchedHouses.forEach((hs, idx) => {
-    dummy.position.set(hs.x, 0.24 + hs.h + 0.26, hs.z);
-    dummy.rotation.set(0, hs.rotY, 0);
-    dummy.scale.set(hs.w * 1.06, 0.95, hs.d * 1.06);
-    dummy.updateMatrix();
-    thRoofInst.setMatrixAt(idx, dummy.matrix);
-    thRoofInst.setColorAt(
-      idx,
-      tmpCol.set(
-        hs.roofKind === 'red'
-          ? idx % 2 === 0
-            ? '#b8543d'
-            : '#c76447'
-          : idx % 2 === 0
-            ? '#64707a'
-            : '#55626d',
-      ),
-    );
-  });
-  thRoofInst.count = pitchedHouses.length;
-  thRoofInst.instanceMatrix.needsUpdate = true;
-  if (thRoofInst.instanceColor) thRoofInst.instanceColor.needsUpdate = true;
-  thRoofInst.computeBoundingSphere();
-  group.add(thRoofInst);
-
-  // Tiny stainless-steel rooftop water tanks (bồn nước inox) — hidden on Low quality
-  const tankGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.44, 5));
-  tankGeo.rotateZ(Math.PI / 2);
-  const tankMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: '#cfd9e2', roughness: 0.35, metalness: 0.65, fog: true }),
-  );
-  const tankInst = new THREE.InstancedMesh(tankGeo, tankMat, Math.max(1, tankHouses.length));
-  tankHouses.forEach((hs, idx) => {
-    dummy.position.set(hs.x + hs.w * 0.18, 0.24 + hs.h + 0.22, hs.z - hs.d * 0.14);
-    dummy.rotation.set(0, hs.rotY, 0);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    tankInst.setMatrixAt(idx, dummy.matrix);
-  });
-  tankInst.count = tankHouses.length;
-  tankInst.instanceMatrix.needsUpdate = true;
-  tankInst.computeBoundingSphere();
-  group.add(tankInst);
 
   // 2b. Hàn River (wide silver-blue strip running parallel to the coast ~2-3 blocks inland)
   const bridgeX = EAST_SEA_PARK.bridgeX;
@@ -1997,11 +1627,6 @@ export function buildFarHorizonRig(
           .set('#ffd988')
           .multiplyScalar((0.86 + Math.sin(elapsed * 2.1) * 0.14) * warmNight * 1.45);
       }
-
-      // 2. Dense tube-house city quality scaling
-      thInst.count = isLow ? lowHouseCount : houses.length;
-      thRoofInst.count = isLow ? lowRoofCount : pitchedHouses.length;
-      tankInst.visible = !isLow;
 
       // Cầu Trần Thị Lý: slow colour-shifting lights (also reflected by the river shader) & night tint
       sampleBridgeAccent(elapsed, bridgeColorUniform.value);

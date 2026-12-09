@@ -1,12 +1,8 @@
 import * as THREE from 'three';
-import { registerBuilding, reserveArea } from './buildings/placement';
-import { buildingHeight, FLOOR_HEIGHT, WINDOW_HEIGHT, WINDOW_WIDTH } from './buildings/scale';
+import { reserveArea } from './buildings/placement';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import type { ColliderAABB, RegionBounds } from '../types/game';
-import { hash2 } from './math';
-import { BUILDINGS_ENABLED } from './buildings/toggle';
-import { roadSignTexture } from './street/signs';
 import {
   applyGrassWorldUVs,
   createGrassMaterial,
@@ -16,44 +12,10 @@ import {
 } from './foliage';
 import type { ProceduralTextureSet } from './textures';
 
-/** Avenue towers and coastal hotels of the park; shared by the builder and the early footprint registration. */
-export function eastSeaParkTowers(curveOffset: (x: number) => number) {
-  if (!BUILDINGS_ENABLED) return [];
-  const hotelTowers = EAST_SEA_PARK.coastalHotels.map((hotel) => ({
-    ...hotel,
-    z: curveOffset(hotel.x) - hotel.setback,
-    isAvenueTower: false,
-    featureLobby: false,
-  }));
-  const plazaTowers = EAST_SEA_PARK.towers.map((tower, index) => ({
-    ...tower,
-    x: index === 0 ? -46 : tower.x,
-    z: index === 0 ? tower.z - 12 : tower.z,
-    floors: index === 0 ? 15 : tower.floors,
-    featureLobby: index === 0,
-    bays: tower.width < 17 ? 5 : 7,
-    balcony: tower.width < 17 ? 0.16 : 0.46,
-    isAvenueTower: true,
-  }));
-  return [...plazaTowers, ...hotelTowers];
-}
-
-const towerFootprintId = (t: { isAvenueTower: boolean; x: number; z: number }) =>
-  `esp-${t.isAvenueTower ? 'tower' : 'hotel'}-${t.x}-${Math.round(t.z)}`;
-
-/** Register tower footprints before anything that places buildings around them (mid-ground lots, far houses). */
-export function registerEastSeaParkFootprints(curveOffset: (x: number) => number) {
-  for (const t of eastSeaParkTowers(curveOffset)) {
-    registerBuilding({ id: towerFootprintId(t), layer: 'tower', x: t.x, z: t.z, w: t.width + 1.9, d: t.depth + 1.8 });
-  }
-}
-
 export function buildEastSeaPark(
   root: THREE.Group,
   bounds: RegionBounds,
   textures: ProceduralTextureSet,
-  curveOffset: (x: number) => number,
-  windowGlow: THREE.MeshStandardMaterial,
   trackGeo: (geometry: THREE.BufferGeometry) => THREE.BufferGeometry,
   trackMat: (material: THREE.MeshStandardMaterial) => THREE.Material,
 ): ColliderAABB[] {
@@ -62,7 +24,6 @@ export function buildEastSeaPark(
   const depth = beachEdge - rearZ;
   const centerZ = (beachEdge + rearZ) / 2;
   const stone = trackMat(new THREE.MeshStandardMaterial({ color: '#efcfac', roughness: 0.9 }));
-  const concrete = trackMat(new THREE.MeshStandardMaterial({ color: '#c1bcac', roughness: 0.78 }));
   const paving = trackMat(new THREE.MeshStandardMaterial({
     map: textures.plazaStone,
     roughness: 0.92,
@@ -130,126 +91,7 @@ export function buildEastSeaPark(
 
   const monumentCollider = buildAuCoMonument(root, pavingY + pavingThickness / 2, trackGeo, trackMat);
 
-  const awning = trackMat(new THREE.MeshStandardMaterial({ color: '#397f7b', roughness: 0.82 }));
-  const windows = trackMat(new THREE.MeshStandardMaterial({ color: '#425966', roughness: 0.67 }));
   reserveArea('east-sea-park-plaza', 'plaza', 0, centerZ, halfWidth * 2, depth);
-  for (const { x, z, width, depth: blockDepth, floors, wall } of EAST_SEA_PARK.boulevardBlocks) {
-    registerBuilding({ id: `esp-block-${x}-${z}`, layer: 'frontage', x, z, w: width, d: blockDepth });
-    const blockWall = trackMat(new THREE.MeshStandardMaterial({ color: wall, roughness: 0.87 }));
-    const height = buildingHeight(floors);
-    const streetSide = x > 0 ? -1 : 1;
-    box(width, height, blockDepth, x, 0.24 + height / 2, z, blockWall);
-    box(width + 0.18, 0.15, blockDepth + 0.18, x, 0.24 + height, z, concrete);
-    box(0.75, 0.13, blockDepth * 0.84, x + streetSide * (width / 2 + 0.26), 2.75, z, awning);
-    box(0.09, 2.2, blockDepth * 0.60, x + streetSide * width / 2, 1.4, z, windowGlow);
-    for (let floor = 1; floor < floors; floor++) {
-      for (const dz of [-0.27, 0.27]) {
-        box(0.09, WINDOW_HEIGHT, WINDOW_WIDTH,
-          x + streetSide * width / 2, 0.24 + buildingHeight(floor) + FLOOR_HEIGHT * 0.5, z + dz * blockDepth, windows);
-      }
-    }
-  }
-
-  const panelGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-  const panelMaterial = trackMat(new THREE.MeshStandardMaterial({
-    roughness: 0.42,
-    metalness: 0.08,
-    emissive: '#294252',
-    emissiveIntensity: 0.24,
-  }));
-  for (const { x, z, width, depth: towerDepth, floors, glass, bays, balcony, isAvenueTower, featureLobby } of eastSeaParkTowers(curveOffset)) {
-    // Floor 0 is the taller storefront/lobby floor; floorBottom(f) is the slab level under floor f.
-    const floorBottom = (f: number) => (f === 0 ? 0 : buildingHeight(f));
-    const height = buildingHeight(floors);
-    const baseY = 0.24;
-    const glazing = trackMat(new THREE.MeshStandardMaterial({
-      color: glass,
-      roughness: 0.42,
-      metalness: 0.12,
-      emissive: glass,
-      emissiveIntensity: 0.16,
-    }));
-    const topFloors = balcony > 0.3 ? 3 : 2;
-    const setbackFloor = floors - topFloors;
-    const shaftHeight = buildingHeight(setbackFloor);
-    const crownScale = balcony > 0.3 ? 0.88 : 0.96;
-    box(width, shaftHeight, towerDepth, x, baseY + shaftHeight / 2, z, concrete);
-    box(width * crownScale, height - shaftHeight, towerDepth * crownScale,
-      x, baseY + (height + shaftHeight) / 2, z, concrete);
-    box(width + 1.9, 0.28, towerDepth + 1.8, x, baseY + 0.14, z, stone);
-    box(width + 1.6, floorBottom(2), towerDepth + 1.4, x, baseY + floorBottom(2) / 2, z, glazing);
-    if (featureLobby) {
-      const lobby = trackMat(new THREE.MeshStandardMaterial({
-        color: '#b58e58', emissive: '#8c5b2c', emissiveIntensity: 0.55, roughness: 0.34,
-      }));
-      box(4.8, 1.9, 0.10, x, baseY + 1.18, z + towerDepth / 2 + 0.75, lobby);
-      box(width * 0.48, 0.65, towerDepth * 0.43, x, baseY + height + 0.85, z, concrete);
-      const plaque = trackMat(new THREE.MeshStandardMaterial({ map: roadSignTexture(['BIỂN ĐÔNG'], '#344b54') }));
-      box(3.5, 0.48, 0.09, x, baseY + 2.65, z + towerDepth / 2 + 0.77, plaque);
-    }
-
-    for (const offset of [-0.42, -0.14, 0.14, 0.42]) {
-      box(0.29, floorBottom(2), towerDepth + 1.54,
-        x + width * offset, baseY + floorBottom(2) / 2, z, concrete);
-    }
-    box(width + 1.65, 0.23, towerDepth + 1.5, x, baseY + floorBottom(2), z, concrete);
-    box(width * 0.67, 1.1, towerDepth * 0.76, x, baseY + height + 0.55, z, concrete);
-    const slabGeometry = trackGeo(new THREE.BoxGeometry(width + 2 * balcony, 0.24, towerDepth + 2 * balcony));
-    const slabs = new THREE.InstancedMesh(slabGeometry, concrete, floors);
-    const matrix = new THREE.Matrix4();
-    for (let floor = 0; floor < floors; floor++) {
-      const scale = floor >= setbackFloor ? crownScale : 1;
-      matrix.makeScale(scale, 1, scale);
-      matrix.setPosition(x, baseY + floorBottom(floor + 1), z);
-      slabs.setMatrixAt(floor, matrix);
-    }
-    slabs.instanceMatrix.needsUpdate = true;
-    root.add(slabs);
-
-    const sideBays = Math.max(3, Math.round(bays * towerDepth / width));
-    const totalPanels = (floors - 2) * 2 * (bays + sideBays);
-    const panels = new THREE.InstancedMesh(panelGeo, panelMaterial, totalPanels);
-    const litPanels = new THREE.InstancedMesh(panelGeo, windowGlow, totalPanels);
-    let litCount = 0;
-    const panel = new THREE.Object3D();
-    const glassColor = new THREE.Color(glass);
-    const alternateGlass = new THREE.Color('#b5c9d2');
-    const tint = new THREE.Color();
-    let index = 0;
-    for (const face of [0, 1, 2, 3]) {
-      const beachfrontFace = face % 2 === 0;
-      const columns = beachfrontFace ? bays : sideBays;
-      const span = beachfrontFace ? width : towerDepth;
-      const sign = face < 2 ? 1 : -1;
-      const bayWidth = span / columns;
-      for (let floor = 2; floor < floors; floor++) {
-        for (let bay = 0; bay < columns; bay++) {
-          const scale = floor >= setbackFloor ? crownScale : 1;
-          const along = ((bay + 0.5) * bayWidth - span / 2) * scale;
-          const y = baseY + floorBottom(floor) + 0.48 * FLOOR_HEIGHT;
-          panel.position.set(
-            x + (beachfrontFace ? along : sign * (width * scale / 2 + 0.025)),
-            y,
-            z + (beachfrontFace ? sign * (towerDepth * scale / 2 + 0.025) : along),
-          );
-          panel.rotation.y = beachfrontFace ? 0 : Math.PI / 2;
-          panel.scale.set(bayWidth * scale * (balcony > 0.3 ? 0.83 : 0.94), FLOOR_HEIGHT * 0.79, 0.08);
-          panel.updateMatrix();
-          const brightness = hash2(bay + face * columns, floor, x + 100);
-          tint.copy(glassColor).lerp(alternateGlass, brightness * 0.42);
-          if (brightness > 0.94) {
-            litPanels.setMatrixAt(litCount++, panel.matrix);
-          } else {
-            panels.setMatrixAt(index, panel.matrix);
-            panels.setColorAt(index++, tint);
-          }
-        }
-      }
-    }
-    panels.count = index;
-    litPanels.count = litCount;
-    root.add(panels, litPanels);
-  }
 
   return [...gardens, monumentCollider];
 }

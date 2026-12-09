@@ -1,6 +1,4 @@
 import { createPalmKit } from './foliage';
-import { registerBuilding } from './buildings/placement';
-import { buildingHeight, FLOOR_HEIGHT, GROUND_FLOOR_HEIGHT, WINDOW_HEIGHT, WINDOW_WIDTH } from './buildings/scale';
 import { disposeOwnedMeshes } from './disposeOwnedMeshes';
 import { EAST_SEA_PARK } from '../data/eastSeaPark';
 import * as THREE from 'three';
@@ -12,61 +10,6 @@ import {
   makeCrispTexture,
   type ProceduralTextureSet,
 } from './textures';
-
-/** Register every promenade-road building footprint (called early so later layers can avoid them). */
-export function registerCoastalFootprints(layout: CoastalLayout) {
-  for (const b of layout.buildings) {
-    registerBuilding({ id: `coastal-${b.side}-${b.variant}-${b.x.toFixed(1)}`, layer: 'frontage', x: b.x, z: b.z, w: b.width, d: b.depth, rotY: b.rotY });
-  }
-}
-
-const SIDE_STREET_HALF_WIDTH = 3.1; // matches the 6.2-wide asphalt in cityBoulevard
-
-export type ShopHouseVariant =
-  | 'seafood'
-  | 'cafe'
-  | 'miniHotel'
-  | 'supBikeRental'
-  | 'homestay'
-  | 'banhMiCart'
-  | 'coconutIceCream'
-  | 'souvenirShower';
-
-export type SignLabelId =
-  | 'QUÁN HẢI SẢN'
-  | 'CÀ PHÊ MUỐI'
-  | 'THUÊ SUP'
-  | 'BÁNH MÌ'
-  | 'DỪA TƯƠI'
-  | 'KHÁCH SẠN';
-
-export const SIGN_LABELS: readonly SignLabelId[] = [
-  'QUÁN HẢI SẢN',
-  'CÀ PHÊ MUỐI',
-  'THUÊ SUP',
-  'BÁNH MÌ',
-  'DỪA TƯƠI',
-  'KHÁCH SẠN',
-] as const;
-
-export interface CoastalBuildingPlacement {
-  x: number;
-  z: number;
-  rotY: number;
-  variant: ShopHouseVariant;
-  side: 'land' | 'seaward';
-  floors: number;
-  width: number;
-  depth: number;
-  height: number;
-  wallColor: string;
-  trimColor: string;
-  awningColor: string;
-  signLabel?: SignLabelId;
-  hasWaterTank: boolean;
-  lowQualityKeep: boolean;
-  chunkIndex: number;
-}
 
 export interface CoastalPropPlacement {
   x: number;
@@ -93,7 +36,6 @@ export interface CoastalSpecialPlacement {
     | 'lifeguardTower'
     | 'volleyball'
     | 'kayakRack'
-    | 'drinkShack'
     | 'woodenBoat'
     | 'dryingNet'
     | 'fishRack'
@@ -105,7 +47,6 @@ export interface CoastalSpecialPlacement {
 }
 
 export interface CoastalLayout {
-  buildings: CoastalBuildingPlacement[];
   props: CoastalPropPlacement[];
   specials: CoastalSpecialPlacement[];
 }
@@ -131,91 +72,10 @@ export function generateCoastalLayout(
   seed = 202604,
 ): CoastalLayout {
   const rand = mulberry32(seed);
-  const buildings: CoastalBuildingPlacement[] = [];
   const props: CoastalPropPlacement[] = [];
   const specials: CoastalSpecialPlacement[] = [];
 
-  const wallPalette = ['#f7efe0', '#f5e3aa', '#cbe3f0', '#eeb49e', '#f5f7f8'];
-  const trimPalette = ['#543a27', '#355c6e', '#754632', '#3c5442'];
-  const awningPalette = ['#d65742', '#2d8885', '#e3a53b', '#3874a6', '#c96a48'];
-
-  const landSequence: ShopHouseVariant[] = [
-    'seafood',
-    'miniHotel',
-    'cafe',
-    'homestay',
-    'supBikeRental',
-    'miniHotel',
-    'seafood',
-    'souvenirShower',
-  ];
-  const seawardSequence: ShopHouseVariant[] = [
-    'coconutIceCream',
-    'banhMiCart',
-    'supBikeRental',
-    'cafe',
-    'souvenirShower',
-    'seafood',
-  ];
-
-  // 1. Landside Vietnamese shop-houses & small hotels along the entire road (x = -70 .. +90)
-  let lx = -69.0;
-  let landIdx = 0;
-  while (lx <= 90.0) {
-    const nearHeadland = lx > 74;
-    const variant = landSequence[landIdx % landSequence.length];
-    const isHotel = variant === 'miniHotel' || variant === 'homestay';
-    const floors =
-      variant === 'miniHotel'
-        ? 4 + Math.floor(rand() * 2)
-        : variant === 'homestay'
-          ? 3
-          : 2 + Math.floor(rand() * 2);
-    const width = variant === 'miniHotel' ? 3.2 + rand() * 0.7 : 2.6 + rand() * 0.8;
-    const depth = variant === 'miniHotel' ? 3.1 : 2.6;
-    // Keep clear of the inland side streets: hop to their east edge (lx only ever increases).
-    for (const sx of EAST_SEA_PARK.sideStreetXs) {
-      if (Math.abs(lx - sx) < SIDE_STREET_HALF_WIDTH + width / 2 + 0.5) lx = sx + SIDE_STREET_HALF_WIDTH + width / 2 + 0.5;
-    }
-    const height = buildingHeight(floors);
-    const setback = 38.4 + rand() * 1.6;
-    const cz = curveOffsetFn(lx);
-    const rotY = -Math.atan(curveSlopeFn(lx));
-
-    let signLabel: SignLabelId | undefined;
-    if (variant === 'seafood') signLabel = 'QUÁN HẢI SẢN';
-    else if (variant === 'cafe') signLabel = 'CÀ PHÊ MUỐI';
-    else if (variant === 'miniHotel') signLabel = 'KHÁCH SẠN';
-    else if (variant === 'supBikeRental') signLabel = 'THUÊ SUP';
-    else if (variant === 'banhMiCart') signLabel = 'BÁNH MÌ';
-    else if (variant === 'coconutIceCream') signLabel = 'DỪA TƯƠI';
-
-    buildings.push({
-      x: lx,
-      z: cz - setback,
-      rotY,
-      variant,
-      side: 'land',
-      floors,
-      width,
-      depth,
-      height,
-      wallColor: wallPalette[(landIdx + Math.floor(rand() * 2)) % wallPalette.length],
-      trimColor: trimPalette[landIdx % trimPalette.length],
-      awningColor: awningPalette[(landIdx + (isHotel ? 1 : 0)) % awningPalette.length],
-      signLabel,
-      hasWaterTank: isHotel || landIdx % 3 === 0,
-      lowQualityKeep: landIdx % 5 !== 4,
-      chunkIndex: getChunkIndexForX(lx),
-    });
-
-    // Irregular spacing, tapering gently near the Sơn Trà headland
-    const step = nearHeadland ? 5.6 + rand() * 2.4 : 4.2 + rand() * 1.9;
-    lx += step;
-    landIdx++;
-  }
-
-  // 2. Seaward sidewalk kiosks, carts, cafés & shower stalls outside playable [-20..20]
+  // 1. Seaward flagpoles outside playable [-20..20]
   const seawardWings: Array<[number, number]> = [
     [-68, -22.5],
     [22.5, 86],
@@ -225,41 +85,8 @@ export function generateCoastalLayout(
     let sx = startX;
     while (sx <= endX) {
       const nearHeadland = sx > 74;
-      const variant = seawardSequence[seaIdx % seawardSequence.length];
-      const isCart = variant === 'banhMiCart' || variant === 'coconutIceCream';
-      const floors = isCart || variant === 'souvenirShower' ? 1 : 2;
-      const width = isCart ? 2.0 : 2.7 + rand() * 0.6;
-      const depth = isCart ? 1.5 : 2.1;
-      const height = isCart ? 1.85 : buildingHeight(floors);
       const cz = curveOffsetFn(sx);
       const rotY = -Math.atan(curveSlopeFn(sx));
-
-      let signLabel: SignLabelId | undefined;
-      if (variant === 'seafood') signLabel = 'QUÁN HẢI SẢN';
-      else if (variant === 'cafe') signLabel = 'CÀ PHÊ MUỐI';
-      else if (variant === 'supBikeRental') signLabel = 'THUÊ SUP';
-      else if (variant === 'banhMiCart') signLabel = 'BÁNH MÌ';
-      else if (variant === 'coconutIceCream') signLabel = 'DỪA TƯƠI';
-
-      buildings.push({
-        x: sx,
-        z: cz - 13.6 - rand() * 1.1,
-        rotY,
-        variant,
-        side: 'seaward',
-        floors,
-        width,
-        depth,
-        height,
-        wallColor: wallPalette[(seaIdx + 2) % wallPalette.length],
-        trimColor: trimPalette[(seaIdx + 1) % trimPalette.length],
-        awningColor: awningPalette[(seaIdx + 2) % awningPalette.length],
-        signLabel,
-        hasWaterTank: false,
-        lowQualityKeep: seaIdx % 2 === 0,
-        chunkIndex: getChunkIndexForX(sx),
-      });
-
       if (seaIdx % 3 === 1) {
         specials.push({
           x: sx + 1.9,
@@ -270,8 +97,7 @@ export function generateCoastalLayout(
           chunkIndex: getChunkIndexForX(sx + 1.9),
         });
       }
-
-      sx += nearHeadland ? 8.2 + rand() * 2.5 : 5.6 + rand() * 2.6;
+      sx += nearHeadland ? 9.4 : 6.9;
       seaIdx++;
     }
   }
@@ -393,7 +219,7 @@ export function generateCoastalLayout(
     });
   }
 
-  // Kayak & SUP racks + small beach drink shacks
+  // Kayak & SUP racks
   for (const kx of [-29, 30.5, 57]) {
     specials.push({
       x: kx,
@@ -402,16 +228,6 @@ export function generateCoastalLayout(
       kind: 'kayakRack',
       lowQualityKeep: kx !== 57,
       chunkIndex: getChunkIndexForX(kx),
-    });
-  }
-  for (const dx of [-41, 43, 68]) {
-    specials.push({
-      x: dx,
-      z: curveOffsetFn(dx) - 4.4,
-      rotY: -Math.atan(curveSlopeFn(dx)),
-      kind: 'drinkShack',
-      lowQualityKeep: dx !== 68,
-      chunkIndex: getChunkIndexForX(dx),
     });
   }
 
@@ -500,15 +316,8 @@ export function generateCoastalLayout(
   // Ensure bounds parameter is acknowledged for shore height references if needed
   void bounds;
 
-  // Leave the avenue and the tower forecourts clear of generated storefronts.
-  const isHotelFrontage = (x: number) => EAST_SEA_PARK.coastalHotels.some(
-    (hotel) => Math.abs(x - hotel.x) < hotel.width / 2 + 2,
-  );
   const isShopRow = (x: number) => x > -50 && x < -19;
   return {
-    buildings: buildings.filter((building) =>
-      building.side === 'land' ? Math.abs(building.x) >= 53 && !isHotelFrontage(building.x) : !isShopRow(building.x),
-    ),
     props: props.filter((prop) => Math.abs(prop.x) >= EAST_SEA_PARK.avenueHalfWidth + 2.8 ||
       prop.z > curveOffsetFn(prop.x) - 34.4),
     specials: specials.filter((prop) => prop.kind !== 'flagpole' || !isShopRow(prop.x)),
@@ -528,7 +337,6 @@ const SPECIAL_HALF_EXTENTS: Partial<Record<CoastalSpecialPlacement['kind'], [num
   lifeguardTower: [0.88, 0.88],
   volleyball: [2.05, 0.12],
   kayakRack: [1.15, 0.25],
-  drinkShack: [1.2, 0.9],
 };
 
 /** Colliders for coastal layout props whose centre lies inside the playable bounds. */
@@ -549,50 +357,10 @@ export function getCoastalLayoutColliders(layout: CoastalLayout, bounds: RegionB
 }
 
 // ============================================================================
-// Cached Pixel-Art Textures (Signboards Atlas + Far NPCs)
+// Cached Pixel-Art Texture (Far NPCs)
 // ============================================================================
 
 const townTexCache = new Map<string, THREE.CanvasTexture>();
-
-/**
- * Generates a crisp pixel-art texture per Vietnamese signboard label.
- * Cached once per label so all matching signs share the exact same GPU texture.
- */
-function getSignboardTexture(label: SignLabelId): THREE.CanvasTexture {
-  const key = `vn-sign-${label}`;
-  const existing = townTexCache.get(key);
-  if (existing) return existing;
-
-  const { canvas, ctx } = createPixelCanvas(96, 28);
-  const bgColors: Record<SignLabelId, { bg: string; border: string; fg: string }> = {
-    'QUÁN HẢI SẢN': { bg: '#9e2b25', border: '#f5d276', fg: '#fff5d6' },
-    'CÀ PHÊ MUỐI': { bg: '#3b2c22', border: '#e3ba76', fg: '#f9ebd2' },
-    'THUÊ SUP': { bg: '#1e6982', border: '#9ce3f5', fg: '#ffffff' },
-    'BÁNH MÌ': { bg: '#d99326', border: '#5c3114', fg: '#fff9e6' },
-    'DỪA TƯƠI': { bg: '#266e46', border: '#b2e89c', fg: '#f4ffe8' },
-    'KHÁCH SẠN': { bg: '#233b66', border: '#f0cb6e', fg: '#fff4d4' },
-  };
-  const pal = bgColors[label];
-
-  ctx.fillStyle = pal.border;
-  ctx.fillRect(0, 0, 96, 28);
-  ctx.fillStyle = pal.bg;
-  ctx.fillRect(2, 2, 92, 24);
-  ctx.fillStyle = '#ffffff';
-  ctx.globalAlpha = 0.14;
-  ctx.fillRect(3, 3, 90, 2);
-  ctx.globalAlpha = 1;
-
-  ctx.fillStyle = pal.fg;
-  ctx.font = 'bold 11px "Courier New", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, 48, 15);
-
-  const tex = makeCrispTexture(canvas);
-  townTexCache.set(key, tex);
-  return tex;
-}
 
 function getFarNpcTexture(variant: 0 | 1 | 2 | 3): THREE.CanvasTexture {
   const key = `far-npc-${variant}`;
@@ -802,22 +570,6 @@ export function buildCoastalTownRig(
       metalness: 0.72,
     }),
   );
-  const darkWindowMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: '#ffe3a3',
-      emissive: new THREE.Color('#ffaa42'),
-      emissiveIntensity: 0.35,
-      roughness: 0.25,
-    }),
-  );
-  const stringBulbMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: '#fff3c4',
-      emissive: new THREE.Color('#ffbd54'),
-      emissiveIntensity: 0.4,
-      roughness: 0.2,
-    }),
-  );
   const lanternMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: '#ffd4a3',
@@ -832,7 +584,6 @@ export function buildCoastalTownRig(
     walls: THREE.BufferGeometry[];
     trims: THREE.BufferGeometry[];
     metals: THREE.BufferGeometry[];
-    windows: THREE.BufferGeometry[];
     extraWalls: THREE.BufferGeometry[]; // omitted on Low quality
     extraTrims: THREE.BufferGeometry[];
   }
@@ -840,172 +591,14 @@ export function buildCoastalTownRig(
     walls: [],
     trims: [],
     metals: [],
-    windows: [],
     extraWalls: [],
     extraTrims: [],
   }));
 
-  const signInstances: Record<SignLabelId, Array<{ x: number; y: number; z: number; rotY: number; w: number; lowKeep: boolean }>> = {
-    'QUÁN HẢI SẢN': [],
-    'CÀ PHÊ MUỐI': [],
-    'THUÊ SUP': [],
-    'BÁNH MÌ': [],
-    'DỪA TƯƠI': [],
-    'KHÁCH SẠN': [],
-  };
-  const stringLightCoords: Array<[number, number, number]> = [];
   const lanternCoords: Array<[number, number, number]> = [];
-  const terraceLightPoolCoords: Array<[number, number, number]> = [];
   const flagMeshes: THREE.Mesh[] = [];
 
-  // 1. Build Vietnamese shop-houses & sidewalk modules into per-chunk merged buckets
-  for (const b of layout.buildings) {
-    const bucket = chunkBuckets[b.chunkIndex];
-    const wTarget = b.lowQualityKeep ? bucket.walls : bucket.extraWalls;
-    const tTarget = b.lowQualityKeep ? bucket.trims : bucket.extraTrims;
-
-    const localWalls: THREE.BufferGeometry[] = [];
-    const localTrims: THREE.BufferGeometry[] = [];
-    const localMetals: THREE.BufferGeometry[] = [];
-    const localWins: THREE.BufferGeometry[] = [];
-
-    const w = b.width;
-    const d = b.depth;
-    const h = b.height;
-    const isCart = b.variant === 'banhMiCart' || b.variant === 'coconutIceCream';
-
-    if (isCart) {
-      // Street food / coconut / ice-cream cart + canopy + tiny plastic stools
-      localWalls.push(bakeColoredBox(w * 0.72, 0.95, d * 0.65, 0, 0.48, 0, b.wallColor));
-      localTrims.push(bakeColoredBox(w * 0.78, 0.1, d * 0.72, 0, 0.98, 0, b.trimColor));
-      // Striped canopy + poles
-      localTrims.push(bakeColoredBox(w, 0.12, d * 1.15, 0, 1.95, 0.15, b.awningColor, 0.12, 0));
-      localMetals.push(bakeColoredCyl(0.03, 0.03, 1.0, 5, -w * 0.34, 1.45, -d * 0.25, '#8d99a6'));
-      localMetals.push(bakeColoredCyl(0.03, 0.03, 1.0, 5, w * 0.34, 1.45, -d * 0.25, '#8d99a6'));
-      if (b.variant === 'banhMiCart') {
-        // Glass display top + two red plastic stools
-        localWins.push(bakeColoredBox(w * 0.55, 0.45, d * 0.45, 0, 1.22, 0));
-        localTrims.push(bakeColoredBox(0.32, 0.28, 0.32, -0.55, 0.14, d * 0.65, '#d6453a'));
-        localTrims.push(bakeColoredBox(0.32, 0.28, 0.32, 0.55, 0.14, d * 0.65, '#d6453a'));
-      } else {
-        // Coconut pile + colorful ice-cream chest
-        localTrims.push(bakeColoredBox(0.75, 0.45, 0.55, 0.35, 1.2, 0.1, '#4ca3d9'));
-        localTrims.push(bakeColoredCone(0.28, 0.3, 6, -0.35, 1.15, 0.1, '#4d8c3e'));
-      }
-      stringLightCoords.push([b.x, 1.92, b.z + 0.5]);
-    } else if (b.variant === 'souvenirShower') {
-      // Compact tiled coastal kiosk / public shower & restroom block
-      localWalls.push(bakeColoredBox(w, h, d, 0, h * 0.5, 0, b.wallColor));
-      localTrims.push(bakeColoredBox(w + 0.28, 0.18, d + 0.28, 0, h + 0.09, 0, '#3e7d94'));
-      localWins.push(bakeColoredBox(w * 0.52, 0.8, 0.12, 0, h * 0.58, d * 0.5 + 0.03));
-      // Outdoor beach shower pipes on side
-      localMetals.push(bakeColoredCyl(0.035, 0.035, 1.85, 5, w * 0.58, 0.92, 0.2, '#b8c4cf'));
-      localMetals.push(bakeColoredBox(0.24, 0.06, 0.16, w * 0.66, 1.82, 0.2, '#d6e0e8'));
-    } else {
-      // Multi-story Vietnamese coastal shop-house / mini-hotel / café / seafood / SUP rental
-      localWalls.push(bakeColoredBox(w, h, d, 0, h * 0.5, 0, b.wallColor));
-      // Ground-floor shopfront doorway + awning
-      localTrims.push(bakeColoredBox(0.95, 2.3, 0.1, -w * 0.22, 1.15, d * 0.5 + 0.03, b.trimColor));
-      localTrims.push(
-        bakeColoredBox(w * 0.92, 0.12, 1.05, 0, 2.55, d * 0.5 + 0.48, b.awningColor, 0.22, 0),
-      );
-      localWins.push(bakeColoredBox(w * 0.4, 1.1, 0.1, w * 0.22, 1.35, d * 0.5 + 0.03));
-
-      // Upper floor balconies, window shutters & hanging plants
-      for (let f = 1; f < b.floors; f++) {
-        const fy = GROUND_FLOOR_HEIGHT + (f - 1) * FLOOR_HEIGHT;
-        const winY = fy + FLOOR_HEIGHT * 0.5;
-        // Balcony slab + dark iron/wood rail
-        localTrims.push(bakeColoredBox(w * 0.88, 0.1, 0.48, 0, fy, d * 0.5 + 0.22, '#e3dcd0'));
-        localMetals.push(bakeColoredBox(w * 0.88, 0.06, 0.06, 0, fy + 0.9, d * 0.5 + 0.44, '#343f4a'));
-        // Lit window + louvered shutters
-        const shutterX = WINDOW_WIDTH / 2 + 0.1;
-        localWins.push(bakeColoredBox(WINDOW_WIDTH, WINDOW_HEIGHT, 0.1, 0, winY, d * 0.5 + 0.03));
-        localTrims.push(bakeColoredBox(0.2, WINDOW_HEIGHT, 0.08, -shutterX, winY, d * 0.5 + 0.04, '#2f5d50'));
-        localTrims.push(bakeColoredBox(0.2, WINDOW_HEIGHT, 0.08, shutterX, winY, d * 0.5 + 0.04, '#2f5d50'));
-        if (f === 1 && (b.variant === 'cafe' || b.variant === 'homestay')) {
-          // Hanging plant greenery along balcony edge
-          localTrims.push(bakeColoredBox(w * 0.6, 0.22, 0.22, 0, fy + 0.7, d * 0.5 + 0.38, '#4d8a47'));
-        }
-      }
-
-      // Roof cornice or terracotta cap
-      if (b.variant === 'miniHotel') {
-        localTrims.push(bakeColoredBox(w + 0.22, 0.22, d + 0.22, 0, h + 0.11, 0, '#dce2e8'));
-      } else {
-        localTrims.push(bakeColoredCone(w * 0.66, 0.85, 4, 0, h + 0.42, 0, '#b54f38', Math.PI / 4));
-      }
-
-      // Stainless steel rooftop water tank (bồn nước inox)
-      if (b.hasWaterTank) {
-        const tankY = b.variant === 'miniHotel' ? h + 0.55 : h + 0.35;
-        localMetals.push(
-          bakeColoredCyl(0.26, 0.26, 0.62, 6, -w * 0.22, tankY, -d * 0.15, '#cfd8e0', 0, Math.PI / 2),
-        );
-      }
-
-      // Variant-specific front terrace details
-      if (b.variant === 'seafood') {
-        // Open wooden deck + plastic blue/red tables & stools + terrace lanterns
-        localTrims.push(bakeColoredBox(w * 1.04, 0.14, 1.5, 0, 0.07, d * 0.5 + 0.85, '#996a42'));
-        for (const tx of [-0.65, 0.65]) {
-          localTrims.push(bakeColoredBox(0.55, 0.36, 0.55, tx, 0.32, d * 0.5 + 0.95, '#3b7bb8'));
-          localTrims.push(bakeColoredBox(0.22, 0.2, 0.22, tx - 0.38, 0.24, d * 0.5 + 0.95, '#cf453a'));
-          localTrims.push(bakeColoredBox(0.22, 0.2, 0.22, tx + 0.38, 0.24, d * 0.5 + 0.95, '#cf453a'));
-        }
-        const cosR = Math.cos(b.rotY);
-        const sinR = Math.sin(b.rotY);
-        const lzOff = d * 0.5 + 1.05;
-        lanternCoords.push([b.x + sinR * lzOff, 0.25 + 2.3, b.z + cosR * lzOff]);
-        terraceLightPoolCoords.push([b.x + sinR * lzOff, 0.33, b.z + cosR * lzOff]);
-      } else if (b.variant === 'supBikeRental') {
-        // Bright surfboards & bicycles leaning outside
-        localTrims.push(bakeColoredBox(0.26, 1.25, 0.08, -w * 0.38, 0.65, d * 0.5 + 0.32, '#f2b838', -0.18, 0));
-        localTrims.push(bakeColoredBox(0.26, 1.15, 0.08, -w * 0.25, 0.6, d * 0.5 + 0.34, '#36a8b8', -0.18, 0));
-        localMetals.push(bakeColoredBox(0.85, 0.45, 0.14, w * 0.28, 0.25, d * 0.5 + 0.4, '#4c5763'));
-      }
-
-      // Warm string lights under the ground-floor awning
-      const cosR = Math.cos(b.rotY);
-      const sinR = Math.sin(b.rotY);
-      for (const sxOff of [-w * 0.32, 0, w * 0.32]) {
-        const fz = d * 0.5 + 0.85;
-        stringLightCoords.push([
-          b.x + cosR * sxOff + sinR * fz,
-          0.25 + 2.4,
-          b.z - sinR * sxOff + cosR * fz,
-        ]);
-      }
-    }
-
-    const baseGroundY = b.side === 'land' ? 0.22 : 0.24;
-    transformGeoList(localWalls, b.x, baseGroundY, b.z, b.rotY);
-    transformGeoList(localTrims, b.x, baseGroundY, b.z, b.rotY);
-    transformGeoList(localMetals, b.x, baseGroundY, b.z, b.rotY);
-    transformGeoList(localWins, b.x, baseGroundY, b.z, b.rotY);
-
-    wTarget.push(...localWalls);
-    tTarget.push(...localTrims);
-    bucket.metals.push(...localMetals);
-    bucket.windows.push(...localWins);
-
-    if (b.signLabel) {
-      const cosR = Math.cos(b.rotY);
-      const sinR = Math.sin(b.rotY);
-      const signZ = d * 0.5 + (isCart ? 0.68 : 0.92);
-      const signY = baseGroundY + (isCart ? 2.02 : 3.0);
-      signInstances[b.signLabel].push({
-        x: b.x + sinR * signZ,
-        y: signY,
-        z: b.z + cosR * signZ,
-        rotY: b.rotY,
-        w: isCart ? 1.55 : Math.min(2.3, w * 0.72),
-        lowKeep: b.lowQualityKeep,
-      });
-    }
-  }
-
-  // 2. Build coastal special structures (lifeguard towers, volleyball, kayak racks, drink shacks, fishing village, shrine, climb path)
+  // 1. Build coastal special structures (lifeguard towers, volleyball, kayak racks, fishing village, shrine, climb path)
   const flagGeo = trackGeo(new THREE.PlaneGeometry(0.75, 0.42));
   flagGeo.translate(0.37, 0, 0);
   const flagMat = trackMat(new THREE.MeshBasicMaterial({ color: '#e63e35', side: THREE.DoubleSide }));
@@ -1017,7 +610,6 @@ export function buildCoastalTownRig(
     const localWalls: THREE.BufferGeometry[] = [];
     const localTrims: THREE.BufferGeometry[] = [];
     const localMetals: THREE.BufferGeometry[] = [];
-    const localWins: THREE.BufferGeometry[] = [];
     let groundY = 0.06;
 
     if (sp.kind === 'lifeguardTower') {
@@ -1049,12 +641,6 @@ export function buildCoastalTownRig(
       localTrims.push(bakeColoredBox(2.2, 0.12, 0.45, 0, 0.45, 0, '#f2b138')); // yellow SUP
       localTrims.push(bakeColoredBox(2.3, 0.14, 0.5, 0, 0.92, 0, '#2ea8a8')); // teal kayak
       localTrims.push(bakeColoredBox(2.1, 0.11, 0.42, 0, 1.28, 0, '#e36446')); // coral board
-    } else if (sp.kind === 'drinkShack') {
-      localWalls.push(bakeColoredBox(2.4, 1.75, 1.8, 0, 0.87, 0, '#f2e4c9'));
-      localTrims.push(bakeColoredCone(1.95, 0.72, 4, 0, 2.1, 0, '#a67b3e', Math.PI / 4));
-      localTrims.push(bakeColoredBox(2.2, 0.1, 0.9, 0, 1.4, 1.2, '#3282a8', 0.25, 0));
-      localWins.push(bakeColoredBox(1.5, 0.55, 0.1, 0, 1.05, 0.92));
-      lanternCoords.push([sp.x, 1.55, sp.z + 1.0]);
     } else if (sp.kind === 'woodenBoat') {
       groundY = 0.04;
       localTrims.push(bakeColoredBox(2.6, 0.48, 0.95, 0, 0.24, 0, '#3e6e94'));
@@ -1079,7 +665,6 @@ export function buildCoastalTownRig(
       localTrims.push(bakeColoredCone(0.85, 0.36, 4, 0, 2.15, 0, '#c94c38', Math.PI / 4));
       lanternCoords.push([sp.x - 0.55, 1.65, sp.z + 0.65]);
       lanternCoords.push([sp.x + 0.55, 1.65, sp.z + 0.65]);
-      terraceLightPoolCoords.push([sp.x, 0.24, sp.z + 0.85]);
     } else if (sp.kind === 'flagpole') {
       groundY = 0.24;
       localMetals.push(bakeColoredCyl(0.04, 0.05, 3.1, 5, 0, 1.55, 0, '#cfd8e0'));
@@ -1096,12 +681,10 @@ export function buildCoastalTownRig(
     transformGeoList(localWalls, sp.x, groundY, sp.z, sp.rotY);
     transformGeoList(localTrims, sp.x, groundY, sp.z, sp.rotY);
     transformGeoList(localMetals, sp.x, groundY, sp.z, sp.rotY);
-    transformGeoList(localWins, sp.x, groundY, sp.z, sp.rotY);
 
     wTarget.push(...localWalls);
     tTarget.push(...localTrims);
     bucket.metals.push(...localMetals);
-    bucket.windows.push(...localWins);
   }
 
   // Finalize 6 Spatial Chunks with merged per-material draw calls + bounding spheres for culling
@@ -1124,7 +707,6 @@ export function buildCoastalTownRig(
     addMerged(b.walls, wallMat, false);
     addMerged(b.trims, trimMat, false);
     addMerged(b.metals, metalMat, false);
-    addMerged(b.windows, darkWindowMat, false);
     addMerged(b.extraWalls, wallMat, true);
     addMerged(b.extraTrims, trimMat, true);
 
@@ -1136,63 +718,8 @@ export function buildCoastalTownRig(
     chunks.push({ group: cGroup, sphere, highDetailOnlyMeshes: highOnly });
   }
 
-  // 3. Instanced Vietnamese Pixel-Text Signboards (1 InstancedMesh per label, shared textures)
-  const signPlaneGeo = trackGeo(new THREE.PlaneGeometry(1, 0.38));
-  const signMats: THREE.MeshStandardMaterial[] = [];
-  const signInsts: THREE.InstancedMesh[] = [];
-  for (const label of SIGN_LABELS) {
-    const list = signInstances[label];
-    if (list.length === 0) continue;
-    list.sort((a, b) => Number(b.lowKeep) - Number(a.lowKeep));
-    const lowCount = list.filter((s) => s.lowKeep).length;
-    const tex = getSignboardTexture(label);
-    const sMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: tex,
-        emissiveMap: tex,
-        emissive: new THREE.Color('#fff2d6'),
-        emissiveIntensity: 0.25,
-        roughness: 0.45,
-        side: THREE.DoubleSide,
-      }),
-    );
-    signMats.push(sMat);
-    const inst = new THREE.InstancedMesh(signPlaneGeo, sMat, list.length);
-    const dummy = new THREE.Object3D();
-    list.forEach((s, idx) => {
-      dummy.position.set(s.x, s.y, s.z);
-      dummy.rotation.set(0, s.rotY, 0);
-      dummy.scale.set(s.w, 1, 1);
-      dummy.updateMatrix();
-      inst.setMatrixAt(idx, dummy.matrix);
-    });
-    inst.instanceMatrix.needsUpdate = true;
-    inst.computeBoundingSphere();
-    inst.userData = { fullCount: list.length, lowCount };
-    signInsts.push(inst);
-    group.add(inst);
-  }
-
-  // 4. Instanced String Lights, Lanterns & Dusk/Night Light Pools
+  // 2. Instanced Shrine Lanterns
   const dummy = new THREE.Object3D();
-  const bulbGeo = trackGeo(new THREE.SphereGeometry(0.08, 5, 4));
-  const stringBulbInst = new THREE.InstancedMesh(
-    bulbGeo,
-    stringBulbMat,
-    Math.max(1, stringLightCoords.length),
-  );
-  stringLightCoords.forEach(([sx, sy, sz], idx) => {
-    dummy.position.set(sx, sy, sz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    stringBulbInst.setMatrixAt(idx, dummy.matrix);
-  });
-  stringBulbInst.count = stringLightCoords.length;
-  stringBulbInst.instanceMatrix.needsUpdate = true;
-  stringBulbInst.computeBoundingSphere();
-  group.add(stringBulbInst);
-
   const lanternGeo = trackGeo(new THREE.SphereGeometry(0.16, 6, 5));
   lanternGeo.scale(1, 1.25, 1);
   const lanternInst = new THREE.InstancedMesh(
@@ -1211,44 +738,6 @@ export function buildCoastalTownRig(
   lanternInst.instanceMatrix.needsUpdate = true;
   lanternInst.computeBoundingSphere();
   group.add(lanternInst);
-
-  const lightPoolCanvas = (() => {
-    const { canvas, ctx } = createPixelCanvas(32, 32);
-    const g = ctx.createRadialGradient(16, 16, 2, 16, 16, 15);
-    g.addColorStop(0, 'rgba(255, 200, 110, 0.75)');
-    g.addColorStop(0.55, 'rgba(255, 168, 70, 0.30)');
-    g.addColorStop(1, 'rgba(255, 150, 50, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 32, 32);
-    return makeCrispTexture(canvas);
-  })();
-  const terracePoolGeo = trackGeo(new THREE.PlaneGeometry(4.4, 4.4));
-  terracePoolGeo.rotateX(-Math.PI / 2);
-  const terracePoolMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      map: lightPoolCanvas,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  const terracePoolInst = new THREE.InstancedMesh(
-    terracePoolGeo,
-    terracePoolMat,
-    Math.max(1, terraceLightPoolCoords.length),
-  );
-  terraceLightPoolCoords.forEach(([px, py, pz], idx) => {
-    dummy.position.set(px, py, pz);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.setScalar(1);
-    dummy.updateMatrix();
-    terracePoolInst.setMatrixAt(idx, dummy.matrix);
-  });
-  terracePoolInst.count = terraceLightPoolCoords.length;
-  terracePoolInst.instanceMatrix.needsUpdate = true;
-  terracePoolInst.computeBoundingSphere();
-  group.add(terracePoolInst);
 
   // 5. Instanced Beach Furniture, Landscaped Shrubs/Flower Beds/Palms, Benches & Headland Props
   const tentTopGeo = trackGeo(new THREE.ConeGeometry(1.6, 0.9, 4));
@@ -1501,23 +990,9 @@ export function buildCoastalTownRig(
         inst.count = isLow ? lowCount : fullCount;
       }
 
-      // Dusk & night lighting for signboards, string lights, terrace lanterns, windows & light pools
-      const warmNight = Math.max(nightFactor, duskFactor * 0.78);
+      // Dusk & night lighting for shrine lanterns
       const glowPulse = Math.max(0, (nightFactor - 0.08) / 0.92 + goldenFactor * 0.35 + duskFactor * 0.45);
-
-      darkWindowMat.emissiveIntensity = 0.22 + warmNight * 1.45;
-      stringBulbMat.emissiveIntensity = 0.25 + glowPulse * 2.4;
       lanternMat.emissiveIntensity = 0.3 + glowPulse * 2.6;
-      terracePoolInst.visible = warmNight > 0.03;
-      terracePoolMat.opacity = Math.min(0.58, warmNight * 0.52);
-
-      for (let i = 0; i < signMats.length; i++) {
-        signMats[i].emissiveIntensity = 0.18 + warmNight * 1.15;
-      }
-      for (let i = 0; i < signInsts.length; i++) {
-        const ud = signInsts[i].userData as { fullCount: number; lowCount: number };
-        signInsts[i].count = isLow ? ud.lowCount : ud.fullCount;
-      }
 
       // Fluttering flags
       for (let i = 0; i < flagMeshes.length; i++) {
@@ -1531,7 +1006,6 @@ export function buildCoastalTownRig(
     },
     dispose: () => {
       disposeOwnedMeshes(group, geos, mats);
-      lightPoolCanvas.dispose();
       tentTexBlue.dispose();
       tentTexGreen.dispose();
       strawTex.dispose();

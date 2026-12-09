@@ -34,9 +34,7 @@ import {
   setSandWorldUVs,
   type ProceduralTextureSet,
 } from './textures';
-import { buildDistantSkylineRig } from './skyline';
-import { buildCoastalTownRig, registerCoastalFootprints, type CoastalLayout } from './coastalTown';
-import { registerEastSeaParkFootprints } from './eastSeaPark';
+import { buildCoastalTownRig, type CoastalLayout } from './coastalTown';
 import { buildTubeHouseRig, planAvenueTubeHouses } from './buildings/tubeHouse';
 import type { OcclusionUniforms } from './shaders';
 import { buildFarHorizonRig } from './farHorizon';
@@ -112,9 +110,6 @@ export function buildCoastalSceneryRig(
   occlusionUniforms: OcclusionUniforms,
   pedestrians: PedestrianTraffic,
 ): CoastalSceneryRig {
-  // Footprints of the hard-coded layers go in first so the lot placement and far houses can avoid them.
-  registerCoastalFootprints(layout);
-  registerEastSeaParkFootprints(getBayCurveOffsetZ);
   const group = new THREE.Group();
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -141,11 +136,6 @@ export function buildCoastalSceneryRig(
   // ==========================================================================
   // Built after the near-field boulevard below so far tube-houses can avoid it via the placement registry.
   let farHorizon!: ReturnType<typeof buildFarHorizonRig>;
-
-  // ==========================================================================
-  // 2. ĐÀ NẴNG DISTANT CITY SKYLINE (Delegated to skyline.ts)
-  // ==========================================================================
-  let distantSkyline!: ReturnType<typeof buildDistantSkylineRig>; // built after the mid-ground lots (see below)
 
   // ==========================================================================
   // 3. VÕ NGUYÊN GIÁP COASTAL ROAD, SIDEWALKS, PALM MEDIAN, LAMPS & TRAFFIC
@@ -330,8 +320,6 @@ export function buildCoastalSceneryRig(
   // Mid-ground tube-houses fill the avenue lots the near field left free; far houses then avoid them too.
   const tubeHouses = buildTubeHouseRig(BUILDINGS_ENABLED ? planAvenueTubeHouses() : [], occlusionUniforms, trackGeo, trackMat);
   group.add(tubeHouses.group);
-  distantSkyline = buildDistantSkylineRig(getBayCurveOffsetZ);
-  group.add(distantSkyline.group);
   farHorizon = buildFarHorizonRig(getBayCurveOffsetZ, textures);
   group.add(farHorizon.group);
 
@@ -604,7 +592,7 @@ export function buildCoastalSceneryRig(
       ...roadside.colliders,
       ...benchColliders,
     ],
-    localMapHidden: [farHorizon.group, distantSkyline.group, ambientPeople.group, vehicleGroup],
+    localMapHidden: [farHorizon.group, ambientPeople.group, vehicleGroup],
     setCamera: (camera: THREE.Camera) => {
       activeCamera = camera;
     },
@@ -613,12 +601,11 @@ export function buildCoastalSceneryRig(
       const duskFactor = computeDuskFactor(sample.hour24);
       const isLow = quality === 'low';
 
-      // Update 360° far terrain & horizon ring (Sơn Trà, tube-house city, Hàn river, Bà Nà, Ngũ Hành Sơn)
+      // Update 360° far terrain & horizon ring (Sơn Trà, Hàn river, Bà Nà, Ngũ Hành Sơn)
       farHorizon.update(dt, elapsed, cameraYaw, quality, sample, horizonColor, duskFactor);
       tubeHouses.update(nightFactor, duskFactor, horizonColor, quality);
 
-      // Update distant hazy skyline & coastal beachfront town
-      distantSkyline.update(elapsed, quality, sample, horizonColor, duskFactor);
+      // Update coastal beachfront props, fishing village & pooled NPCs
       if (activeCamera) {
         coastalTown.update(dt, elapsed, activeCamera, cameraYaw, quality, sample, duskFactor);
       }
@@ -722,11 +709,10 @@ export function buildCoastalSceneryRig(
       );
     },
     dispose: () => {
-      group.remove(tubeHouses.group, farHorizon.group, distantSkyline.group, coastalTown.group, ambientPeople.group, vehicleGroup);
+      group.remove(tubeHouses.group, farHorizon.group, coastalTown.group, ambientPeople.group, vehicleGroup);
       boulevard.dispose();
       tubeHouses.dispose();
       farHorizon.dispose();
-      distantSkyline.dispose();
       coastalTown.dispose();
       ambientPeople.dispose();
       vehicleLib.dispose();

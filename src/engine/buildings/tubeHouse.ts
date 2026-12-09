@@ -5,12 +5,157 @@ import * as THREE from 'three';
 import { AVENUE_JUNCTION_DISTANCE } from '../../data/avenueRoute';
 import { AVENUE_SIDEWALK_WIDTH, EAST_SEA_PARK } from '../../data/eastSeaPark';
 import type { QualityLevel } from '../../types/game';
-import { applyTubeHouseShader, getTubeHouseAtlas } from '../farHorizon';
-import { avenueFrameAt, mulberry32 } from '../math';
+import { avenueFrameAt, hash2, mulberry32 } from '../math';
 import { applyCameraOcclusionFade, type OcclusionUniforms } from '../shaders';
+import { createPixelCanvas, makeCrispTexture } from '../textures';
 import { splitIntoLots } from './lots';
 import { footprintOf, placement, type PlacementLayer } from './placement';
 import { buildingHeight, FLOOR_HEIGHT } from './scale';
+
+const tubeHouseAtlasCache = new Map<string, THREE.CanvasTexture>();
+
+/** Compact pixel facade atlas (4 Vietnamese nhà ống palettes) for instanced tube-houses. */
+export function getTubeHouseAtlas(kind: 'day' | 'night'): THREE.CanvasTexture {
+  const key = `nha-ong-atlas-${kind}-v1`;
+  const existing = tubeHouseAtlasCache.get(key);
+  if (existing) return existing;
+
+  const pw = 32;
+  const ph = 64;
+  const { canvas, ctx } = createPixelCanvas(pw * 4, ph);
+
+  const pals = [
+    { wall: '#e8e0cf', band: '#d4cab6', win: '#5b6f80' }, // warm cream
+    { wall: '#e8d8a8', band: '#d1bf8c', win: '#5a6b78' }, // pale yellow
+    { wall: '#e3c7b8', band: '#ccb0a1', win: '#5f6f7d' }, // dusty coral-peach
+    { wall: '#dce2e6', band: '#c4cdd4', win: '#5c7285' }, // cool white-gray
+  ];
+
+  for (let p = 0; p < 4; p++) {
+    const ox = p * pw;
+    const pal = pals[p];
+    ctx.fillStyle = kind === 'day' ? pal.wall : '#000000';
+    ctx.fillRect(ox, 0, pw, ph);
+
+    for (let fl = 0; fl < 8; fl++) {
+      const fy = fl * 8;
+      if (kind === 'day') {
+        ctx.fillStyle = pal.band;
+        ctx.fillRect(ox, fy, pw, 2);
+      }
+      for (let col = 0; col < 4; col++) {
+        const cx = ox + col * 8;
+        if (kind === 'day') {
+          ctx.fillStyle = pal.win;
+          ctx.fillRect(cx + 2, fy + 3, 4, 3);
+        } else {
+          const r = hash2(col + p * 7, fl, 31 + p * 11);
+          if (r > 0.74) {
+            ctx.fillStyle = r > 0.91 ? '#a8d0ff' : '#ffd285';
+            ctx.fillRect(cx + 2, fy + 3, 4, 3);
+          }
+        }
+      }
+    }
+  }
+
+  const tex = makeCrispTexture(canvas);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tubeHouseAtlasCache.set(key, tex);
+  return tex;
+}
+
+export function applyTubeHouseShader(
+  mat: THREE.MeshStandardMaterial,
+  dayTex: THREE.Texture,
+  nightTex: THREE.Texture,
+  nightUniform: { value: number },
+  duskUniform: { value: number },
+  hazeUniform: { value: THREE.Color },
+  /** Stretches the texture/window/haze distance ramps; > 1 for houses nearer than the far layer. */
+  distScale = 1,
+) {
+  const f = (v: number) => (v * distScale).toFixed(1);
+  mat.fog = false;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uThDay = { value: dayTex };
+    shader.uniforms.uThNight = { value: nightTex };
+    shader.uniforms.uThNightF = nightUniform;
+    shader.uniforms.uThDuskF = duskUniform;
+    shader.uniforms.uThHaze = hazeUniform;
+
+    shader.vertexShader =
+      `attribute vec4 aHouseStyle;\nvarying vec4 vHouseStyle;\nvarying vec3 vLocalBox;\nvarying vec3 vWorldP;\n` +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+        #include <begin_vertex>
+        vHouseStyle = aHouseStyle;
+        vLocalBox = position + 0.5;
+        vec4 wp = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          wp = instanceMatrix * wp;
+        #endif
+        wp = modelMatrix * wp;
+        vWorldP = wp.xyz;
+        `,
+      );
+
+    shader.fragmentShader =
+      `uniform sampler2D uThDay;\nuniform sampler2D uThNight;\nuniform float uThNightF;\nuniform float uThDuskF;\nuniform vec3 uThHaze;\nvarying vec4 vHouseStyle;\nvarying vec3 vLocalBox;\nvarying vec3 vWorldP;\n` +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `
+        #include <color_fragment>
+        // vHouseStyle: x = palette (0..3), y = seed, z = repeatY, w = flatRoofTone (0..1)
+        float isRoof = step(0.98, vLocalBox.y);
+        float wallU = abs(vLocalBox.x - 0.5) > abs(vLocalBox.z - 0.5) ? vLocalBox.z : vLocalBox.x;
+        float pIdx = clamp(floor(vHouseStyle.x + 0.5), 0.0, 3.0);
+        float atlasU = (pIdx + clamp(fract(wallU + vHouseStyle.y * 0.25), 0.03, 0.97)) * 0.25;
+        float atlasV = fract(vLocalBox.y * vHouseStyle.z);
+
+        float camDist = length(cameraPosition - vWorldP);
+        float texKeep = 1.0 - smoothstep(${f(78)}, ${f(128)}, camDist);
+
+        vec3 texCol = texture2D(uThDay, vec2(atlasU, atlasV)).rgb;
+        vec3 flatCol = pIdx < 0.5
+          ? vec3(0.84, 0.81, 0.75)
+          : (pIdx < 1.5 ? vec3(0.85, 0.80, 0.66) : (pIdx < 2.5 ? vec3(0.83, 0.74, 0.70) : vec3(0.81, 0.84, 0.87)));
+        vec3 wallDay = mix(flatCol, texCol, texKeep);
+        vec3 roofCol = mix(vec3(0.56, 0.58, 0.60), vec3(0.68, 0.36, 0.28), step(0.58, vHouseStyle.w));
+        vec3 dayC = mix(wallDay, roofCol, isRoof);
+
+        vec3 nightC = dayC * vec3(0.24, 0.28, 0.42);
+        vec3 baseC = mix(dayC, nightC, clamp(uThNightF * 0.88 + uThDuskF * 0.35, 0.0, 0.92));
+
+        // Progressive atmospheric haze matching mountain & horizon palette
+        float haze = clamp((camDist - ${f(52)}) / ${f(118)}, 0.06, 0.84);
+        vec3 hazeTarget = mix(uThHaze, vec3(0.74, 0.83, 0.93), 0.18 * (1.0 - uThNightF));
+        diffuseColor.rgb = mix(baseC, hazeTarget, haze);
+        `,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `
+        #include <emissivemap_fragment>
+        float isRoofE = step(0.98, vLocalBox.y);
+        float glowAmt = clamp(uThNightF + uThDuskF * 0.6, 0.0, 1.0);
+        if (isRoofE < 0.5 && glowAmt > 0.05) {
+          float wallUE = abs(vLocalBox.x - 0.5) > abs(vLocalBox.z - 0.5) ? vLocalBox.z : vLocalBox.x;
+          float pIdxE = clamp(floor(vHouseStyle.x + 0.5), 0.0, 3.0);
+          float atlasUE = (pIdxE + clamp(fract(wallUE + vHouseStyle.y * 0.25), 0.03, 0.97)) * 0.25;
+          float atlasVE = fract(vLocalBox.y * vHouseStyle.z);
+          float camDistE = length(cameraPosition - vWorldP);
+          float fadeE = 1.0 - smoothstep(${f(95)}, ${f(158)}, camDistE);
+          vec3 winE = texture2D(uThNight, vec2(atlasUE, atlasVE)).rgb;
+          totalEmissiveRadiance += winE * glowAmt * fadeE * 0.82;
+        }
+        `,
+      );
+  };
+  mat.customProgramCacheKey = () => 'danang-tube-house-v1';
+}
 
 export interface TubeHouse {
   x: number;
