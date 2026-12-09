@@ -100,14 +100,14 @@ export const PREVIEW_CAMERA_PRESETS: Record<PreviewCameraId, PreviewCameraPreset
   podium: {
     id: 'podium',
     label: 'Chân đế',
-    position: [26, 15, 50],
-    target: [0, 9.5, 6],
+    position: [28, 17, 54],
+    target: [0, 10.5, 7],
   },
   crown: {
     id: 'crown',
     label: 'Đỉnh tháp',
-    position: [38, TOWER_TOTAL_HEIGHT + 10, 44],
-    target: [0, TOWER_TOTAL_HEIGHT - 12, -3],
+    position: [40, TOWER_TOTAL_HEIGHT + 8, 46],
+    target: [0, TOWER_TOTAL_HEIGHT - 10, -2],
   },
 };
 
