@@ -20,7 +20,8 @@ import { AVENUE_HALF_WIDTH } from '../data/roadDimensions';
 import { AVENUE_CORNER_OUTER_X } from '../data/eastSeaPark';
 import {
   COASTAL_LAND_SIDEWALK_RUNS, COASTAL_MARKING_RUNS, COASTAL_MEDIAN_RUNS, COASTAL_MIDBLOCK_CROSSINGS,
-  COASTAL_NEAR_CURB_RUNS, COASTAL_ROAD_END, COASTAL_ROAD_PROFILE, COASTAL_ROAD_START,
+  COASTAL_MIDBLOCK_CROSSING_CLEARANCE, COASTAL_NEAR_CURB_RUNS, COASTAL_ROAD_END, COASTAL_ROAD_PROFILE,
+  COASTAL_ROAD_START,
 } from '../data/roadProfiles';
 import { buildRoadStrip, type RoadStripPoint } from './street/roadStrip';
 import { buildCurbFace } from './street/curb';
@@ -224,6 +225,9 @@ export function buildCoastalSceneryRig(
 
   // Inland ground extending beneath the distant city skyline towers along the curved boulevard
   const farLandGeo = trackGeo(buildCoastalSceneryStrip(roadXMin, roadXMax + 14, roadSegs, -34.0, -126.0, 0.22, 16));
+  // Headland grass & continuing coastal road past the east turnaround (x = 94..124) toward Sơn Trà
+  const eastHeadlandGrassGeo = trackGeo(buildCoastalSceneryStrip(roadXMax - 0.2, roadXMax + 30, 12, -35.5, -5.0, 0.21, 5));
+  const eastRoadContinueGeo = trackGeo(buildCoastalSceneryStrip(roadXMax, roadXMax + 30, 12, -32.4, -19.2, 0.275, 4));
   // Curved eastern continuation of promenade walkway & curb (x = 22..98)
   const farPromMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -267,8 +271,26 @@ export function buildCoastalSceneryRig(
     roadMesh.receiveShadow = true;
     group.add(roadMesh);
   }
+  for (const cx of COASTAL_MIDBLOCK_CROSSINGS) {
+    const gapGeo = trackGeo(
+      buildCoastalSceneryStrip(
+        cx - COASTAL_MIDBLOCK_CROSSING_CLEARANCE - 0.1,
+        cx + COASTAL_MIDBLOCK_CROSSING_CLEARANCE + 0.1,
+        2,
+        bands.median.edges[1] - 0.05,
+        bands.median.edges[0] + 0.05,
+        bands.seaRoad.height,
+      ),
+    );
+    mapAsphaltUVs(gapGeo);
+    const gapMesh = new THREE.Mesh(gapGeo, asphaltMat);
+    gapMesh.receiveShadow = true;
+    group.add(gapMesh);
+  }
 
   applyGrassWorldUVs(farLandGeo, GRASS_TILE_METERS, getBayCurveOffsetZ);
+  applyGrassWorldUVs(eastHeadlandGrassGeo, GRASS_TILE_METERS, getBayCurveOffsetZ);
+  mapAsphaltUVs(eastRoadContinueGeo);
   const nearWalkMesh = new THREE.Mesh(nearWalkGeo, sidewalkMat);
   nearWalkMesh.receiveShadow = true;
   const farWalkWestMesh = new THREE.Mesh(farWalkWestGeo, sidewalkMat);
@@ -277,11 +299,17 @@ export function buildCoastalSceneryRig(
   farWalkEastMesh.receiveShadow = true;
   const farLandMesh = new THREE.Mesh(farLandGeo, lawnGrassMat);
   farLandMesh.receiveShadow = true;
+  const eastHeadlandGrassMesh = new THREE.Mesh(eastHeadlandGrassGeo, lawnGrassMat);
+  eastHeadlandGrassMesh.receiveShadow = true;
+  const eastRoadContinueMesh = new THREE.Mesh(eastRoadContinueGeo, asphaltMat);
+  eastRoadContinueMesh.receiveShadow = true;
   group.add(
     nearWalkMesh,
     farWalkWestMesh,
     farWalkEastMesh,
     farLandMesh,
+    eastHeadlandGrassMesh,
+    eastRoadContinueMesh,
     new THREE.Mesh(farPromGeo, farPromMat),
     new THREE.Mesh(farCurbGeo, curbMat),
   );
@@ -307,13 +335,24 @@ export function buildCoastalSceneryRig(
   farHorizon = buildFarHorizonRig(getBayCurveOffsetZ, textures);
   group.add(farHorizon.group);
 
-  // Leave the channelized T-junction and median-nose zones open; coastalMedianNose renders |x| ∈ [19.4, 28.5].
-  const renderedMedianRuns: Array<readonly [number, number]> = COASTAL_MEDIAN_RUNS.flatMap(([from, to]) => {
+  // Leave the channelized T-junction, median noses, and midblock crosswalks open; coastalMedianNose renders |x| ∈ [19.4, 28.5].
+  let renderedMedianRuns: Array<readonly [number, number]> = COASTAL_MEDIAN_RUNS.flatMap(([from, to]) => {
     if (to <= -COASTAL_NOSE_JOIN_ABS_X || from >= COASTAL_NOSE_JOIN_ABS_X) return [[from, to] as const];
     const clippedFrom = from < 0 && to <= 0 ? from : Math.max(from, COASTAL_NOSE_JOIN_ABS_X);
     const clippedTo = from < 0 && to <= 0 ? Math.min(to, -COASTAL_NOSE_JOIN_ABS_X) : to;
     return clippedTo - clippedFrom > 0.2 ? [[clippedFrom, clippedTo] as const] : [];
   });
+  for (const cx of COASTAL_MIDBLOCK_CROSSINGS) {
+    const cutA = cx - COASTAL_MIDBLOCK_CROSSING_CLEARANCE;
+    const cutB = cx + COASTAL_MIDBLOCK_CROSSING_CLEARANCE;
+    renderedMedianRuns = renderedMedianRuns.flatMap(([from, to]) => {
+      if (cutB <= from || cutA >= to) return [[from, to] as const];
+      const parts: Array<readonly [number, number]> = [];
+      if (cutA - from > 0.2) parts.push([from, cutA] as const);
+      if (to - cutB > 0.2) parts.push([cutB, to] as const);
+      return parts;
+    });
+  }
 
   for (const [from, to] of renderedMedianRuns) {
     const medianGeo = road.createBand('median', sampleCoastalStripRange(from, to, roadSegs, 24));
@@ -352,6 +391,10 @@ export function buildCoastalSceneryRig(
       }
       const jitterX = (hash2(tuftIdx, 5, 613) - 0.5) * 1.1;
       const wx = tx + jitterX;
+      if (COASTAL_MIDBLOCK_CROSSINGS.some((cx) => Math.abs(wx - cx) <= COASTAL_MIDBLOCK_CROSSING_CLEARANCE + 0.2)) {
+        tuftIdx++;
+        continue;
+      }
       const wz = getBayCurveOffsetZ(wx) - 25.4 + (hash2(tuftIdx, 7, 613) - 0.5) * 1.15;
       tuftMounts.push({
         x: wx,
@@ -430,7 +473,24 @@ export function buildCoastalSceneryRig(
   });
   buildCoastalCrosswalks(group, crossings, trackGeo, trackMat);
 
-  const roadside = buildCoastalRoadside(group, textures, trackGeo, trackMat);
+  const roadside = buildCoastalRoadside(
+    group,
+    textures,
+    { curb: curbMat, foliage: medianGrassMat },
+    trackGeo,
+    trackMat,
+  );
+  const benchColliders: ColliderAABB[] = layout.props
+    .filter((p) => p.kind === 'bench')
+    .map((p, idx) => ({
+      id: `coastal-sidewalk-bench-${idx}`,
+      minX: p.x - 0.68,
+      maxX: p.x + 0.68,
+      minZ: p.z - 0.25,
+      maxZ: p.z + 0.25,
+      yaw: p.rotY,
+      tag: 'prop',
+    }));
 
   // Ambient pooled 3D low-poly traffic (true yaw along the curving coastal road)
   const vehicleLib = new VehicleAssetLibrary();
@@ -538,7 +598,12 @@ export function buildCoastalSceneryRig(
 
   return {
     group,
-    colliders: [...boulevard.colliders, ...coastalMedianNoses.colliders],
+    colliders: [
+      ...boulevard.colliders,
+      ...coastalMedianNoses.colliders,
+      ...roadside.colliders,
+      ...benchColliders,
+    ],
     localMapHidden: [farHorizon.group, distantSkyline.group, ambientPeople.group, vehicleGroup],
     setCamera: (camera: THREE.Camera) => {
       activeCamera = camera;
@@ -620,11 +685,13 @@ export function buildCoastalSceneryRig(
           braking = true;
         }
         v.x += v.dir * travel;
-        if (v.x > roadXMax - 2 || v.x < roadXMin + 2) {
-          const spawnX = v.dir === 1 ? roadXMin + 2 : roadXMax - 2;
+        const wrapMinX = roadXMin - 8;
+        const wrapMaxX = roadXMax + 8;
+        if (v.x > wrapMaxX || v.x < wrapMinX) {
+          const spawnX = v.dir === 1 ? wrapMinX : wrapMaxX;
           sampleCoastal(v, (spawnX - v.x) * v.dir, coastalPose);
           if (pedestrians.isClear(v.instance, coastalPose.x, coastalPose.z, coastalPose.yaw, 1)) v.x = spawnX;
-          else v.x = v.dir === 1 ? roadXMax - 2 : roadXMin + 2;
+          else v.x = v.dir === 1 ? wrapMaxX : wrapMinX;
         }
 
         const wz = getBayCurveOffsetZ(v.x) + v.laneZ;

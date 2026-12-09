@@ -1,6 +1,13 @@
 import { AVENUE_WALK_MAX_X, AVENUE_WALK_MIN_Z } from './avenueWalk';
-import { AVENUE_APPROACH, EAST_SEA_PARK } from './eastSeaPark';
+import {
+  COASTAL_LAND_OUTER_Z,
+  COASTAL_SEA_OUTER_Z,
+  COASTAL_WALK_END,
+  COASTAL_WALK_START,
+} from './coastalWalk';
+import { EAST_SEA_PARK } from './eastSeaPark';
 import { MY_KHE_BEACH_REGION } from './regions/myKheBeach';
+import { getBayCurveOffsetZ } from '../engine/bayCurve';
 
 export type ZonePeriod = 'dawn' | 'morning' | 'afternoon' | 'sunset' | 'night';
 
@@ -19,11 +26,11 @@ interface ZoneDefinition {
   mapLabel: string;
   ambience: 'beach' | 'street';
   bounds: ZoneBounds;
+  curveOffsetZ?: (x: number) => number;
   wording: Record<ZonePeriod, string>;
 }
 
 const coast = MY_KHE_BEACH_REGION.bounds;
-const junctionBoundary = AVENUE_APPROACH.maxZ;
 const avenueOuterEdge = Math.max(...EAST_SEA_PARK.sideStreetXs.map(Math.abs));
 
 export const ZONES = [
@@ -37,7 +44,7 @@ export const ZONES = [
     bounds: {
       minX: coast.playableMinX,
       maxX: coast.playableMaxX,
-      minZ: junctionBoundary,
+      minZ: COASTAL_SEA_OUTER_Z,
       maxZ: coast.swimMaxZ ?? coast.playableMaxZ,
     },
     wording: {
@@ -46,6 +53,28 @@ export const ZONES = [
       afternoon: 'Chiều',
       sunset: 'Hoàng hôn',
       night: 'Đêm biển',
+    },
+  },
+  {
+    id: 'vo-nguyen-giap',
+    regionId: MY_KHE_BEACH_REGION.id,
+    name: 'Đường Võ Nguyên Giáp',
+    subtitle: 'Đại lộ ven biển Mỹ Khê',
+    mapLabel: 'Đường Võ Nguyên Giáp',
+    ambience: 'street',
+    bounds: {
+      minX: COASTAL_WALK_START,
+      maxX: COASTAL_WALK_END,
+      minZ: COASTAL_LAND_OUTER_Z,
+      maxZ: COASTAL_SEA_OUTER_Z,
+    },
+    curveOffsetZ: getBayCurveOffsetZ,
+    wording: {
+      dawn: 'Sáng biển',
+      morning: 'Sáng phố',
+      afternoon: 'Chiều gió biển',
+      sunset: 'Hoàng hôn biển',
+      night: 'Đêm ven biển',
     },
   },
   {
@@ -59,7 +88,7 @@ export const ZONES = [
       minX: -avenueOuterEdge,
       maxX: Math.max(avenueOuterEdge, AVENUE_WALK_MAX_X),
       minZ: AVENUE_WALK_MIN_Z,
-      maxZ: junctionBoundary,
+      maxZ: COASTAL_LAND_OUTER_Z,
     },
     wording: {
       dawn: 'Sáng phố',

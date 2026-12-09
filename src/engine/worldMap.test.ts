@@ -5,6 +5,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getZoneById } from '../data/zones';
 import { AVENUE_SIDEWALK_START_Z, AVENUE_WALK_END_Z, EAST_SEA_PARK } from '../data/eastSeaPark';
+import { COASTAL_WALK_END, COASTAL_WALK_START, coastalTurnaround } from '../data/coastalWalk';
+import { getBayCurveOffsetZ } from './bayCurve';
 import { MY_KHE_BEACH_REGION } from '../data/regions/myKheBeach';
 import { isPlayableMapPoint, mapDistanceMeters, mapHeading, mapToWorld, mapToWorldXZ, worldToMap, worldXZToMap } from '../data/worldMap';
 import {
@@ -30,7 +32,9 @@ test('Mỹ Khê map projects north and east consistently across land, roads and 
     assert.equal(isPlayableMapPoint(point), true);
   }
   assert.equal(isPlayableMapPoint(project(0, 32)), false);
-  assert.equal(isPlayableMapPoint(project(8, -25)), false);
+  assert.equal(isPlayableMapPoint(project(8, -25)), true);
+  assert.equal(isPlayableMapPoint(project(40, -10)), false);
+  assert.equal(isPlayableMapPoint(project(-40, -50)), false);
 });
 
 test('map heading is location independent and follows world east and west', () => {
@@ -131,4 +135,24 @@ test('the new road and both turnarounds round-trip through the map while the Ng�
     assert.equal(isPlayableMapPoint(project(x, NGO_QUYEN_JUNCTION.z)), false);
   }
   assert.equal(isPlayableMapPoint(worldXZToMap(junction.x, -265)), false);
+});
+
+test('Võ Nguyên Giáp unlocks full west-to-east curved corridor while excluding medians and planters', () => {
+  for (const x of [COASTAL_WALK_START + 2.5, -44, 0, 24, 60, COASTAL_WALK_END - 2.5]) {
+    const curveZ = getBayCurveOffsetZ(x);
+    assert.equal(isPlayableMapPoint(project(x, curveZ - 33.9)), true, `land sidewalk x=${x}`);
+    assert.equal(isPlayableMapPoint(project(x, curveZ - 29.4)), true, `land road x=${x}`);
+    assert.equal(isPlayableMapPoint(project(x, curveZ - 21.4)), true, `sea road x=${x}`);
+    assert.equal(isPlayableMapPoint(project(x, curveZ - 17.3)), true, `sea sidewalk x=${x}`);
+  }
+  assert.equal(isPlayableMapPoint(project(-50, -25.4)), false);
+  assert.equal(isPlayableMapPoint(project(60, getBayCurveOffsetZ(60) - 25.4)), false);
+  for (const end of ['west', 'east'] as const) {
+    for (const side of ['land', 'sea'] as const) {
+      const { x, z } = coastalTurnaround(end, side).planter;
+      assert.equal(isPlayableMapPoint(project(x, z)), false, `planter ${end}-${side}`);
+    }
+  }
+  assert.equal(isPlayableMapPoint(project(COASTAL_WALK_START - 2, -25)), false);
+  assert.equal(isPlayableMapPoint(project(COASTAL_WALK_END + 2, getBayCurveOffsetZ(COASTAL_WALK_END + 2) - 25)), false);
 });

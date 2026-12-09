@@ -67,6 +67,7 @@ export interface SignboardSpec {
   id: string;
   x: number;
   z: number;
+  rotationY?: number;
   title: string;
   lines: string[];
 }

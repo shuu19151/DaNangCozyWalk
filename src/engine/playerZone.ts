@@ -5,8 +5,9 @@ const BORDER_MARGIN = 0.65;
 
 function contains(zone: Zone, x: number, z: number, margin = 0): boolean {
   const { minX, maxX, minZ, maxZ } = zone.bounds;
+  const offsetZ = 'curveOffsetZ' in zone && zone.curveOffsetZ ? zone.curveOffsetZ(x) : 0;
   return x >= minX - margin && x <= maxX + margin &&
-    z >= minZ - margin && z <= maxZ + margin;
+    z >= minZ + offsetZ - margin && z <= maxZ + offsetZ + margin;
 }
 
 export function resolvePlayerZone(

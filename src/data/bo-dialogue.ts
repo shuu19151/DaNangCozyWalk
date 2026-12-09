@@ -70,6 +70,33 @@ export const BO_DIALOGUE_ENTRIES: ReadonlyArray<BoDialogueEntry> = [
       { text: 'Mình thong thả đi thôi, bên mấy mái hiên còn sáng đèn kìa.', expression: 'smile' },
     ],
   },
+  {
+    id: 'coastal-road-morning',
+    zoneId: 'vo-nguyen-giap',
+    tags: ['morning', 'midday', 'promenade'],
+    lines: [
+      { text: 'Đi dọc đường Võ Nguyên Giáp một bên là hàng dừa, một bên là biển xanh đã mắt ghê.', expression: 'smile' },
+      { text: 'Đoạn đường uốn cong ôm theo vịnh nhìn xa tới tận chân núi Sơn Trà luôn đó!', expression: 'laugh' },
+    ],
+  },
+  {
+    id: 'coastal-road-afternoon',
+    zoneId: 'vo-nguyen-giap',
+    tags: ['afternoon', 'sunset', 'promenade'],
+    lines: [
+      { text: 'Chiều mát đi bộ trên vỉa hè Võ Nguyên Giáp nghe gió biển lùa qua rặng dừa thích thật.', expression: 'smile' },
+      { text: 'Nhớ qua đường đúng vạch kẻ trắng nha, xe cộ chiều nay chạy cũng đông đó!', expression: 'thoughtful' },
+    ],
+  },
+  {
+    id: 'coastal-road-night',
+    zoneId: 'vo-nguyen-giap',
+    tags: ['night', 'promenade'],
+    lines: [
+      { text: 'Tối lên đèn, cả cung đường ven biển sáng rực soi xuống mặt đường đẹp xỉu.', expression: 'surprised' },
+      { text: 'Tụi mình ghé trạm xe buýt hay dạo tiếp về phía Sơn Trà đây?', expression: 'smile' },
+    ],
+  },
   // Morning / Sunrise
   {
     id: 'morning-shore',

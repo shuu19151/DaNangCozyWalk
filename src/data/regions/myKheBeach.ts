@@ -1,4 +1,10 @@
-import { AVENUE_STREET_OBSTACLES, AVENUE_STREET_WALK, avenueStreetHeight, avenueTurnaround } from '../avenueWalk';
+import { AVENUE_STREET_OBSTACLES, AVENUE_STREET_WALK, avenueTurnaround } from '../avenueWalk';
+import {
+  COASTAL_STREET_OBSTACLES,
+  COASTAL_STREET_WALK,
+  coastalTurnaround,
+  myKheStreetHeight,
+} from '../coastalWalk';
 import { AVENUE_WALK_PATHS } from '../eastSeaPark';
 import type { RegionDefinition } from '../../types/game';
 
@@ -17,9 +23,9 @@ export const MY_KHE_BEACH_REGION: RegionDefinition = {
     swimMaxZ: 24.0,
     waterLevel: 0.02,
     pedestrianPaths: AVENUE_WALK_PATHS,
-    streetWalkSurfaces: AVENUE_STREET_WALK,
-    streetHeight: avenueStreetHeight,
-    streetObstacles: AVENUE_STREET_OBSTACLES,
+    streetWalkSurfaces: [...AVENUE_STREET_WALK, ...COASTAL_STREET_WALK],
+    streetHeight: myKheStreetHeight,
+    streetObstacles: [...AVENUE_STREET_OBSTACLES, ...COASTAL_STREET_OBSTACLES],
     shoreZ: 7.8,
     promenadeZStart: -15.0,
     promenadeZEnd: -5.5,
@@ -309,6 +315,18 @@ export const MY_KHE_BEACH_REGION: RegionDefinition = {
       title: 'Điểm quay lại',
       lines: ['Lối dạo kết thúc tại đây. Theo vỉa hè để quay lại Công viên Biển Đông.'],
     })),
+    ...(['west', 'east'] as const).flatMap((end) =>
+      (['land', 'sea'] as const).map((side) => ({
+        id: `het-duong-vo-nguyen-giap-${end}-${side}`,
+        ...coastalTurnaround(end, side).sign,
+        title: end === 'west' ? 'Hướng Ngũ Hành Sơn · Điểm quay lại' : 'Hướng Sơn Trà · Điểm quay lại',
+        lines: [
+          end === 'west'
+            ? 'Đoạn đường Võ Nguyên Giáp kết thúc tại đây. Theo vỉa hè quay lại Công viên Biển Đông.'
+            : 'Đoạn đường Võ Nguyên Giáp hướng bán đảo Sơn Trà kết thúc tại đây. Mời bạn quay đầu dạo tiếp.',
+        ],
+      })),
+    ),
     {
       id: 'bang-my-khe',
       x: 14.3,

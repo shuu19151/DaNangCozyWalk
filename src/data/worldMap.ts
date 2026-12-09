@@ -1,6 +1,7 @@
 import { MAP_HEIGHT, MAP_WIDTH, mapRegions, type MapPoint } from './mapRegions';
 import { projectMapPoint, REGIONAL_MAP_VIEW, unprojectMapPoint } from './mapProjection';
 import { AVENUE_STREET_OUTLINE } from './avenueWalk';
+import { COASTAL_STREET_OUTLINE } from './coastalWalk';
 import { AVENUE_SIDEWALK_START_Z, AVENUE_WALK_END_Z } from './eastSeaPark';
 import { obstacleContains, walkSurfaceContains } from '../engine/walkSurfaces';
 import { MY_KHE_BEACH_REGION } from './regions/myKheBeach';
@@ -76,6 +77,7 @@ export const playableMapAreas = Object.keys(mapRegions).flatMap((id) => {
     ]);
   if (id === MY_KHE_BEACH_REGION.id) {
     areas.push(AVENUE_STREET_OUTLINE.map(({ x, z }) => worldToMap(id, x, z)!));
+    areas.push(COASTAL_STREET_OUTLINE.map(({ x, z }) => worldToMap(id, x, z)!));
   }
   return areas;
 });

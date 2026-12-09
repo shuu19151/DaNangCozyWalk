@@ -80,9 +80,11 @@ function buildSignboardProp(
   z: number,
   groundY: number,
   textures: ProceduralTextureSet,
+  rotationY = 0,
 ): THREE.Group {
   const group = new THREE.Group();
   group.position.set(x, groundY, z);
+  group.rotation.y = rotationY;
 
   const woodMat = new THREE.MeshStandardMaterial({
     map: textures.woodPlank,
@@ -321,7 +323,7 @@ export function buildRegionWorld(
   // 7. Interactive Signboards
   for (const sign of region.signboards) {
     const gy = groundHeightAt(sign.x, sign.z, region.bounds);
-    const signGroup = buildSignboardProp(sign.x, sign.z, gy, textures);
+    const signGroup = buildSignboardProp(sign.x, sign.z, gy, textures, sign.rotationY ?? 0);
     root.add(signGroup);
     colliders.push({
       id: sign.id,
@@ -329,6 +331,7 @@ export function buildRegionWorld(
       maxX: sign.x + 0.72,
       minZ: sign.z - 0.25,
       maxZ: sign.z + 0.25,
+      yaw: sign.rotationY,
       tag: 'prop',
     });
     aoBlobs.push({ x: sign.x, y: gy + 0.015, z: sign.z, sx: 1.9, sz: 1.0 });

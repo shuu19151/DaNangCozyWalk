@@ -32,6 +32,9 @@ export const SWIM_SPEED_FACTOR = 0.6;
  * sits flush on the ground without floating or sinking.
  */
 export function groundHeightAt(x: number, z: number, bounds: RegionBounds): number {
+  if (bounds.streetHeight && bounds.streetWalkSurfaces?.some((surface) => walkSurfaceContains(surface, x, z))) {
+    return bounds.streetHeight(x, z);
+  }
   // Promenade raised stone curb (-15..-5.5)
   if (z <= bounds.promenadeZEnd) {
     let height = 0.24;
@@ -49,9 +52,6 @@ export function groundHeightAt(x: number, z: number, bounds: RegionBounds): numb
         const t = clamp((Math.abs(x) - 13.42) / 0.93, 0, 1);
         height = lerp(0.34, 0.38, t);
       }
-    }
-    if (bounds.streetHeight && bounds.streetWalkSurfaces?.some((surface) => walkSurfaceContains(surface, x, z))) {
-      return bounds.streetHeight(x, z);
     }
     return height;
   }

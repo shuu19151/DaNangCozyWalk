@@ -1,4 +1,5 @@
 import { AVENUE_WALK_END_STATION, avenueTurnaround } from '../data/avenueWalk';
+import { COASTAL_WALK_END, COASTAL_WALK_START, coastalTurnaround } from '../data/coastalWalk';
 import {
   AVENUE_BEND_END, AVENUE_BEND_RADIUS, AVENUE_BEND_START, AVENUE_JUNCTION_DISTANCE,
   AVENUE_START_Z, NGO_QUYEN_JUNCTION,
@@ -6,6 +7,8 @@ import {
 import { AVENUE_WALK_ANCHOR } from '../data/eastSeaPark';
 import { MY_KHE_BEACH_REGION } from '../data/regions/myKheBeach';
 import { playableRegionAt, worldToMap } from '../data/worldMap';
+import { getBayCurveOffsetZ } from './bayCurve';
+import { resolvePlayerZone } from './playerZone';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -345,5 +348,95 @@ test('road elevations change at the curb and solid landscaping is excluded', () 
   for (const { x, z } of [{ x: 0, z: -108 }, { x: 0, z: -70 }, avenueTurnaround(1).planter]) {
     const resolved = resolveMovementWithCollisions(x, z, 0, 0, 0.42, [], bounds);
     assert.ok(Math.hypot(resolved.x - x, resolved.z - z) >= 1);
+  }
+});
+
+test('Võ Nguyên Giáp allows continuous west-to-east walking on sidewalks and lanes at walk and run speeds', () => {
+  const { bounds } = MY_KHE_BEACH_REGION;
+  for (const step of [0.14, 0.32]) {
+    const radius = step === 0.14 ? 0.38 : 0.42;
+    for (const dz of [-33.9, -29.4, -21.4, -17.3]) {
+      let x = 0;
+      let z = dz;
+      for (const targetX of [COASTAL_WALK_START + 3.5, COASTAL_WALK_END - 3.5]) {
+        const dir = Math.sign(targetX - x);
+        while (dir * (targetX - x) > step) {
+          const nextX = x + dir * step;
+          const nextZ = getBayCurveOffsetZ(nextX) + dz;
+          const actual = resolveMovementWithCollisions(x, z, nextX - x, nextZ - z, radius, [], bounds);
+          assert.ok(
+            Math.hypot(actual.x - nextX, actual.z - nextZ) < 0.04,
+            `blocked at dz=${dz}, x=${nextX.toFixed(2)}, got (${actual.x.toFixed(2)}, ${actual.z.toFixed(2)})`,
+          );
+          x = actual.x;
+          z = actual.z;
+        }
+      }
+    }
+  }
+});
+
+test('eastern curved Võ Nguyên Giáp keeps street elevation above water and blocks medians and turnarounds', () => {
+  const { bounds } = MY_KHE_BEACH_REGION;
+  for (const x of [76, 82, 90, COASTAL_WALK_END - 0.5]) {
+    const curveZ = getBayCurveOffsetZ(x);
+    assert.ok(curveZ - 17.3 > bounds.promenadeZEnd, `expected east curveZ-17.3 > ${bounds.promenadeZEnd}`);
+    assert.equal(groundHeightAt(x, curveZ - 33.9, bounds), 0.38);
+    assert.equal(groundHeightAt(x, curveZ - 21.4, bounds), 0.28);
+    assert.equal(groundHeightAt(x, curveZ - 17.3, bounds), 0.24);
+    assert.equal(waterDepthAt(x, curveZ - 17.3, bounds), 0);
+  }
+
+  for (const obstacle of [
+    { x: -50, z: -25.4 },
+    { x: 65, z: getBayCurveOffsetZ(65) - 25.4 },
+    coastalTurnaround('west', 'land').planter,
+    coastalTurnaround('east', 'sea').planter,
+  ]) {
+    const resolved = resolveMovementWithCollisions(obstacle.x, obstacle.z, 0, 0, 0.42, [], bounds);
+    assert.ok(Math.hypot(resolved.x - obstacle.x, resolved.z - obstacle.z) >= 0.9);
+  }
+
+  const westClamp = resolveMovementWithCollisions(COASTAL_WALK_START + 0.5, -21.4, -3, 0, 0.42, [], bounds);
+  assert.ok(westClamp.x >= COASTAL_WALK_START + 0.41);
+  const eastClamp = resolveMovementWithCollisions(
+    COASTAL_WALK_END - 0.5,
+    getBayCurveOffsetZ(COASTAL_WALK_END - 0.5) - 21.4,
+    3,
+    0,
+    0.42,
+    [],
+    bounds,
+  );
+  assert.ok(eastClamp.x <= COASTAL_WALK_END - 0.41);
+});
+
+test('resolvePlayerZone distinguishes Mỹ Khê beach, curved Võ Nguyên Giáp, and Phạm Văn Đồng', () => {
+  const regionId = MY_KHE_BEACH_REGION.id;
+  assert.equal(resolvePlayerZone(regionId, 0, -4).id, 'my-khe-beach');
+  assert.equal(resolvePlayerZone(regionId, 0, -25).id, 'vo-nguyen-giap');
+  assert.equal(resolvePlayerZone(regionId, -60, -30).id, 'vo-nguyen-giap');
+  assert.equal(resolvePlayerZone(regionId, 90, getBayCurveOffsetZ(90) - 18).id, 'vo-nguyen-giap');
+  assert.equal(resolvePlayerZone(regionId, 0, -45).id, 'pham-van-dong');
+  // Hysteresis keeps my-khe-beach until crossing the border margin, then switches cleanly
+  assert.equal(resolvePlayerZone(regionId, 0, -17.3, 'my-khe-beach').id, 'vo-nguyen-giap');
+  assert.equal(resolvePlayerZone(regionId, 0, 2.0, 'vo-nguyen-giap').id, 'my-khe-beach');
+});
+
+test('midblock crosswalks at x=-44 and x=48 cross cleanly between seaward and landward sidewalks', () => {
+  const { bounds } = MY_KHE_BEACH_REGION;
+  for (const crossX of [-44, 48]) {
+    const curveZ = getBayCurveOffsetZ(crossX);
+    assert.equal(groundHeightAt(crossX, curveZ - 25.4, bounds), 0.28);
+    let x = crossX;
+    let z = curveZ - 17.5;
+    const targetZ = curveZ - 34.0;
+    for (let step = 0; step < 30 && z > targetZ; step++) {
+      const actual = resolveMovementWithCollisions(x, z, 0, -0.6, 0.42, [], bounds);
+      assert.ok(actual.z < z - 0.3, `blocked crossing at x=${crossX} z=${z}`);
+      x = actual.x;
+      z = actual.z;
+    }
+    assert.ok(z <= targetZ, `did not reach land sidewalk at x=${crossX}: z=${z}`);
   }
 });

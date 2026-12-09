@@ -11,6 +11,7 @@ export function createZoneDebugOverlay(region: RegionDefinition) {
     const { minX, maxX, minZ, maxZ } = zone.bounds;
     const corners = [[minX, minZ], [maxX, minZ], [maxX, maxZ], [minX, maxZ], [minX, minZ]];
     const color = new THREE.Color(zone.ambience === 'beach' ? '#64f1ff' : '#ffbf62');
+    const curveOffsetZ = 'curveOffsetZ' in zone && zone.curveOffsetZ ? zone.curveOffsetZ : undefined;
     for (let edge = 1; edge < corners.length; edge++) {
       const [ax, az] = corners[edge - 1];
       const [bx, bz] = corners[edge];
@@ -18,7 +19,7 @@ export function createZoneDebugOverlay(region: RegionDefinition) {
       for (let step = 0; step < steps; step++) {
         for (const index of [step, step + 1]) {
           const x = THREE.MathUtils.lerp(ax, bx, index / steps);
-          const z = THREE.MathUtils.lerp(az, bz, index / steps);
+          const z = THREE.MathUtils.lerp(az, bz, index / steps) + (curveOffsetZ ? curveOffsetZ(x) : 0);
           positions.push(x, Math.max(region.bounds.waterLevel ?? 0, groundHeightAt(x, z, region.bounds)) + 0.18, z);
           colors.push(color.r, color.g, color.b);
         }
