@@ -7,7 +7,7 @@ import { applyGrassWorldUVs, GRASS_TILE_METERS } from './foliage';
 import { buildCrosswalkMarks, type CrosswalkMark } from './street/crosswalk';
 import { addJunctionArm, type JunctionArmSpec, type LaneArrowKind } from './street/junctionArm';
 import { buildBoulevardFurniture, buildBoulevardLamps, buildBoulevardPalms } from './street/boulevardRoadside';
-import { buildMedianNose, shouldSkipCrosswalkStripe } from './street/medianNose';
+import { buildMedianNose, MEDIAN_NOSE_SPEC, shouldSkipCrosswalkStripe } from './street/medianNose';
 import { shouldSkipCoastalCrosswalkStripe } from './street/coastalMedianNose';
 import { createShrubBlossomTexture, createShrubLeafTexture } from './foliage/textures';
 import * as THREE from 'three';
@@ -452,7 +452,7 @@ export function buildCityBoulevard(
     );
 
     // Solid white road edge line & inner yellow median edge line (between stop lines)
-    const markingStartZ = -38.8;
+    const markingStartZ = MEDIAN_NOSE_SPEC.markingCutoff;
     const markingEndZ = secondJunctionZ + 10.5;
     const lineLen = markingStartZ - markingEndZ;
     const lineMidZ = (markingStartZ + markingEndZ) * 0.5;
@@ -532,7 +532,7 @@ export function buildCityBoulevard(
     if (shouldSkipCrosswalkStripe(x)) continue;
     mark(x, AVENUE_INLAND_CROSSING_Z, 0.48, 2.6, 0.352);
   }
-  mark(-7.6, -38.8, 10.6, 0.42, 0.353);
+  mark(-7.6, MEDIAN_NOSE_SPEC.markingCutoff, 10.6, 0.42, 0.353);
 
   // 2) T-junction coastal arms (x = -22.5 and x = +22.5) + stop lines
   for (const cwX of [AVENUE_COAST_CROSSING_X, 22.5]) {
