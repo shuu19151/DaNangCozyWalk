@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { STRAIGHT_MEDIAN } from '../data/avenueWalk';
-import { AVENUE_INLAND_CROSSING_Z } from '../data/eastSeaPark';
-import { MY_KHE_BEACH_REGION } from '../data/regions/myKheBeach';
-import { AVENUE_HALF_WIDTH, AVENUE_MEDIAN_HALF_WIDTH } from '../data/roadDimensions';
-import type { ColliderAABB } from '../types/game';
-import { resolveMovementWithCollisions } from './math';
+import { STRAIGHT_MEDIAN } from '../../data/avenueWalk';
+import { AVENUE_INLAND_CROSSING_Z } from '../../data/eastSeaPark';
+import { MY_KHE_BEACH_REGION } from '../../data/regions/myKheBeach';
+import { AVENUE_HALF_WIDTH, AVENUE_MEDIAN_HALF_WIDTH } from '../../data/roadDimensions';
+import type { ColliderAABB } from '../../types/game';
+import { resolveMovementWithCollisions } from '../math';
 import {
   MEDIAN_CROSSWALK_NORTH_Z,
   MEDIAN_CROSSWALK_SOUTH_Z,
@@ -14,7 +14,7 @@ import {
   MEDIAN_NOSE_SPEC,
   MEDIAN_NOSE_TIP_Z,
   shouldSkipCrosswalkStripe,
-} from './street/medianNose';
+} from './medianNose';
 
 test('median nose extends from -33 to STRAIGHT_MEDIAN start without altering STRAIGHT_MEDIAN', () => {
   assert.equal(MEDIAN_NOSE_TIP_Z, -33.0);

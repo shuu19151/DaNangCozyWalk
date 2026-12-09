@@ -1,5 +1,5 @@
-import { createCharacterSpriteSheet, CLIP_OFFSETS } from '../src/engine/sprites';
-import { createBoSpriteSheet, BO_CLIP_MAP } from '../src/engine/bo-sprite';
+import { createCharacterSpriteSheet, CLIP_OFFSETS } from '../src/engine/characters/sprites';
+import { createBoSpriteSheet, BO_CLIP_MAP } from '../src/engine/characters/bo-sprite';
 
 const player = createCharacterSpriteSheet('player');
 const bo = createBoSpriteSheet();

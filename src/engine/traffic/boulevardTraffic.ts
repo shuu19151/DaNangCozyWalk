@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import type { QualityLevel } from '../types/game';
+import type { QualityLevel } from '../../types/game';
 import {
   AVENUE_JUNCTION_DISTANCE, AVENUE_ROUTE_LENGTH, AVENUE_START_Z, NGO_QUYEN_ARM_LENGTH,
   NGO_QUYEN_JUNCTION, NGO_QUYEN_SIGNAL_OFFSET, NGO_QUYEN_STOP_DISTANCE,
-} from '../data/avenueRoute';
-import { avenueFrameAt, hash2 } from './math';
+} from '../../data/avenueRoute';
+import { avenueFrameAt, hash2 } from '../math';
 import type { PedestrianTraffic } from './pedestrianTraffic';
 import {
   VehicleAssetLibrary,
@@ -12,7 +12,7 @@ import {
   type VehicleType,
 } from './vehicles';
 
-import { sampleSignalState, type SignalState } from './street/trafficSignals';
+import { sampleSignalState, type SignalState } from '../street/trafficSignals';
 
 interface PooledVehicle {
   instance: VehicleInstance;

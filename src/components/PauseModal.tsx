@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { getBoFriendshipLabel } from '../data/bo-dialogue';
-import { BO_PALETTE, createBoPortraitDataUrl } from '../engine/bo-sprite';
+import { BO_PALETTE, createBoPortraitDataUrl } from '../engine/characters/bo-sprite';
 import type { QualityLevel } from '../types/game';
 
 interface PauseModalProps {

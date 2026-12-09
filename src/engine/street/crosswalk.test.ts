@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { crosswalkStripes } from './street/crosswalk';
+import { crosswalkStripes } from './crosswalk';
 
 test('slip-lane stripes stay centered and retain their yaw on either side', () => {
   for (const side of [-1, 1]) {

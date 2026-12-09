@@ -29,7 +29,7 @@ import {
   DEFAULT_PLAYER_APPEARANCE,
   PLAYER_HAIR_OPTIONS,
   PLAYER_OUTFIT_OPTIONS,
-} from './engine/sprites';
+} from './engine/characters/sprites';
 import type {
   CameraTuning,
   DialogueState,

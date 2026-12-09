@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Group, MeshBasicMaterial } from 'three';
-import { AVENUE_BEND_START, AVENUE_BEND_END } from '../data/avenueRoute';
-import { AVENUE_STREET_WALK } from '../data/avenueWalk';
-import { AVENUE_COAST_CROSSING_HALF_WIDTH, AVENUE_COAST_CROSSING_X, AVENUE_CORNER_OUTER_X } from '../data/eastSeaPark';
+import { AVENUE_BEND_START, AVENUE_BEND_END } from '../../data/avenueRoute';
+import { AVENUE_STREET_WALK } from '../../data/avenueWalk';
+import { AVENUE_COAST_CROSSING_HALF_WIDTH, AVENUE_COAST_CROSSING_X, AVENUE_CORNER_OUTER_X } from '../../data/eastSeaPark';
 import {
   AVENUE_ROAD_PROFILE, COASTAL_LAND_SIDEWALK_RUNS, COASTAL_MARKING_CLEARANCE, COASTAL_MARKING_RUNS,
   COASTAL_MEDIAN_RUNS, COASTAL_MIDBLOCK_CROSSINGS, COASTAL_MIDBLOCK_CROSSING_CLEARANCE,
   COASTAL_NEAR_CURB_RUNS, COASTAL_JUNCTION_CLEARANCE, COASTAL_ROAD_END, COASTAL_ROAD_PROFILE,
   COASTAL_ROAD_START,
-} from '../data/roadProfiles';
-import { avenueFrameAt } from './math';
-import { buildRoad } from './street/road';
-import { walkSurfaceContains } from './walkSurfaces';
+} from '../../data/roadProfiles';
+import { avenueFrameAt } from '../math';
+import { buildRoad } from './road';
+import { walkSurfaceContains } from '../walkSurfaces';
 
 test('the seaward carriageway keeps its reversed texture edges and upward faces', () => {
   const material = new MeshBasicMaterial();

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BoExpression, SpriteDirection } from '../types/game';
+import type { BoExpression, SpriteDirection } from '../../types/game';
 import {
   finalizeFrameWithOutlineAndRim,
   setSpriteCell,

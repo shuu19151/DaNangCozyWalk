@@ -1,4 +1,4 @@
-import type { PedestrianTraffic } from './pedestrianTraffic';
+import type { PedestrianTraffic } from './traffic/pedestrianTraffic';
 import { AVENUE_ROAD_Y, AVENUE_SIDEWALK_Y, STRAIGHT_MEDIAN } from '../data/avenueWalk';
 import { createStaticBoxBatch } from './mergeStatic';
 import { reserveArea } from './buildings/placement';
@@ -28,7 +28,7 @@ import {
 } from '../data/avenueRoute';
 import type { ColliderAABB, QualityLevel } from '../types/game';
 import { buildInlandAvenue } from './inlandAvenue';
-import { buildBoulevardTraffic } from './boulevardTraffic';
+import { buildBoulevardTraffic } from './traffic/boulevardTraffic';
 import { buildTrafficSignals, type SignalState } from './street/trafficSignals';
 import { buildAvenueStreetscape } from './streetscape';
 import { createCurbRampBatch } from './street/curb';

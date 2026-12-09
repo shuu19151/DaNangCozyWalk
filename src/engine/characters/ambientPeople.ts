@@ -1,6 +1,6 @@
-import { disposeOwnedMeshes } from './disposeOwnedMeshes';
+import { disposeOwnedMeshes } from '../disposeOwnedMeshes';
 import * as THREE from 'three';
-import type { QualityLevel, SpriteDirection } from '../types/game';
+import type { QualityLevel, SpriteDirection } from '../../types/game';
 import {
   createCustomCharacterSpriteSheet,
   setSpriteCell,
@@ -8,7 +8,7 @@ import {
   type CustomFrameOverlay,
   type ShadeRamp,
 } from './sprites';
-import type { SignalState } from './street/trafficSignals';
+import type { SignalState } from '../street/trafficSignals';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;

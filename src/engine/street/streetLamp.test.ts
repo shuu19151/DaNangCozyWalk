@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { streetLampPartPosition } from './street/streetLamp';
+import { streetLampPartPosition } from './streetLamp';
 
 test('lamp parts follow the mount yaw and preserve either arm direction', () => {
   assert.deepEqual(streetLampPartPosition({ x: 4, z: -12 }, -1.45), { x: 2.55, z: -12 });

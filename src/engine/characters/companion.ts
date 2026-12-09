@@ -5,7 +5,7 @@ import type {
   RegionBounds,
   PlayerMovementState,
   SpriteDirection,
-} from '../types/game';
+} from '../../types/game';
 import {
   BO_CLIP_MAP,
   BO_CELL_H,
@@ -23,9 +23,9 @@ import {
   computeWaterMoveSpeed,
   resolveMovementWithCollisions,
   worldVelocityToScreenDirection,
-} from './math';
+} from '../math';
 import { setSpriteCell, type SpriteSheetAsset } from './sprites';
-import type { ProceduralTextureSet } from './textures';
+import type { ProceduralTextureSet } from '../textures';
 
 interface Breadcrumb {
   x: number;

@@ -9,7 +9,7 @@ import type {
   PlayerMovementState,
   RegionBounds,
   SpriteDirection,
-} from '../types/game';
+} from '../../types/game';
 import {
   cameraRelativeMove,
   clamp,
@@ -23,7 +23,7 @@ import {
   waterDepthAt,
   waterSurfaceYAt,
   worldVelocityToScreenDirection,
-} from './math';
+} from '../math';
 import {
   CLIP_OFFSETS,
   createCatTexture,
@@ -36,7 +36,7 @@ import {
   setSpriteCell,
   type SpriteSheetAsset,
 } from './sprites';
-import type { ProceduralTextureSet } from './textures';
+import type { ProceduralTextureSet } from '../textures';
 
 function applyCameraDistanceFade(
   mesh: THREE.Mesh,

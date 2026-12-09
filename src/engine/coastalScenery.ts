@@ -1,4 +1,4 @@
-import type { PedestrianTraffic } from './pedestrianTraffic';
+import type { PedestrianTraffic } from './traffic/pedestrianTraffic';
 import { reserveCurvedStrip } from './buildings/placement';
 import { buildCoastalCrosswalks } from './street/crosswalk';
 import {
@@ -43,8 +43,8 @@ import {
   VehicleAssetLibrary,
   type VehicleInstance,
   type VehicleType,
-} from './vehicles';
-import { buildAmbientPeopleRig } from './ambientPeople';
+} from './traffic/vehicles';
+import { buildAmbientPeopleRig } from './characters/ambientPeople';
 
 // ============================================================================
 // Ribbon Mesh Helper Along Bay Curve
@@ -320,6 +320,7 @@ export function buildCoastalSceneryRig(
   // Mid-ground tube-houses fill the avenue lots the near field left free; far houses then avoid them too.
   const tubeHouses = buildTubeHouseRig(BUILDINGS_ENABLED ? planAvenueTubeHouses() : [], occlusionUniforms, trackGeo, trackMat);
   group.add(tubeHouses.group);
+
   farHorizon = buildFarHorizonRig(getBayCurveOffsetZ, textures);
   group.add(farHorizon.group);
 

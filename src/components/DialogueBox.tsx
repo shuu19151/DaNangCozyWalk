@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { DialogueState } from '../types/game';
-import { createPortraitDataUrl } from '../engine/sprites';
+import { createPortraitDataUrl } from '../engine/characters/sprites';
 
 interface DialogueBoxProps {
   dialogue: DialogueState;

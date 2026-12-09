@@ -5,7 +5,7 @@ import type {
   PlayerOutfitColor,
   SpriteDirection,
   SpriteRole,
-} from '../types/game';
+} from '../../types/game';
 
 /**
  * 5-tone pixel art ramp with hue-shifted shadows (cooler) and highlights (warmer).

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { palmCanopyPosition } from './street/palm';
+import { palmCanopyPosition } from './palm';
 
 test('crown height and lean follow each palm mount', () => {
   const mount = { x: 4, z: -12, ground: 0.5, yaw: 0, scale: 2 };

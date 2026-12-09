@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Material, MeshBasicMaterial } from 'three';
-import { AVENUE_SECOND_JUNCTION_Z } from '../data/avenueRoute';
-import { AVENUE_HALF_WIDTH } from '../data/roadDimensions';
-import type { CrosswalkMark } from './street/crosswalk';
-import { addJunctionArm, type LaneArrowKind } from './street/junctionArm';
+import { AVENUE_SECOND_JUNCTION_Z } from '../../data/avenueRoute';
+import { AVENUE_HALF_WIDTH } from '../../data/roadDimensions';
+import type { CrosswalkMark } from './crosswalk';
+import { addJunctionArm, type LaneArrowKind } from './junctionArm';
 
 test('addJunctionArm reproduces the exact second-junction stripes, stop lines, and arrows', () => {
   const halfW = AVENUE_HALF_WIDTH;

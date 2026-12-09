@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AVENUE_COAST_CROSSING_HALF_WIDTH, AVENUE_COAST_CROSSING_X } from '../data/eastSeaPark';
-import { MY_KHE_BEACH_REGION } from '../data/regions/myKheBeach';
-import { COASTAL_ROAD_EDGES } from '../data/roadDimensions';
-import { COASTAL_JUNCTION_CLEARANCE, COASTAL_MEDIAN_RUNS } from '../data/roadProfiles';
-import type { ColliderAABB } from '../types/game';
-import { getBayCurveOffsetZ } from './bayCurve';
-import { resolveMovementWithCollisions } from './math';
+import { AVENUE_COAST_CROSSING_HALF_WIDTH, AVENUE_COAST_CROSSING_X } from '../../data/eastSeaPark';
+import { MY_KHE_BEACH_REGION } from '../../data/regions/myKheBeach';
+import { COASTAL_ROAD_EDGES } from '../../data/roadDimensions';
+import { COASTAL_JUNCTION_CLEARANCE, COASTAL_MEDIAN_RUNS } from '../../data/roadProfiles';
+import type { ColliderAABB } from '../../types/game';
+import { getBayCurveOffsetZ } from '../bayCurve';
+import { resolveMovementWithCollisions } from '../math';
 import {
   COASTAL_MEDIAN_CENTER_Z,
   COASTAL_MEDIAN_HALF_WIDTH,
@@ -15,7 +15,7 @@ import {
   COASTAL_NOSE_JOIN_ABS_X,
   COASTAL_NOSE_TIP_ABS_X,
   shouldSkipCoastalCrosswalkStripe,
-} from './street/coastalMedianNose';
+} from './coastalMedianNose';
 
 test('coastal median noses span ±19.4 to ±28.5 on both arms without altering COASTAL_MEDIAN_RUNS', () => {
   assert.equal(COASTAL_MEDIAN_CENTER_Z, (COASTAL_ROAD_EDGES.landMedianZ + COASTAL_ROAD_EDGES.seaMedianZ) * 0.5);

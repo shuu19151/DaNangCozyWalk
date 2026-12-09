@@ -15,9 +15,9 @@ import {
   COASTAL_YELLOW_STRIPE_PIXEL_HEIGHT,
   COASTAL_YELLOW_STRIPE_PIXEL_Y,
   T_JUNCTION_GUIDE_ARC_SPECS,
-} from '../data/roadProfiles';
-import { getBayCurveOffsetZ } from './bayCurve';
-import { buildGuideArcGeometryData, intersectTangentLines } from './street/guideArc';
+} from '../../data/roadProfiles';
+import { getBayCurveOffsetZ } from '../bayCurve';
+import { buildGuideArcGeometryData, intersectTangentLines } from './guideArc';
 
 function edgeMidpoint(positions: number[], vertexIndex: number): [number, number, number] {
   const a = vertexIndex * 3;

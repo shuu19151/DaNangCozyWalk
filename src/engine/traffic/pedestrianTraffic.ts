@@ -1,4 +1,4 @@
-import type { ColliderAABB } from '../types/game';
+import type { ColliderAABB } from '../../types/game';
 import type { VehicleInstance } from './vehicles';
 
 interface Pedestrian {

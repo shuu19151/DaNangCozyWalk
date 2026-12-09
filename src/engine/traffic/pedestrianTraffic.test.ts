@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PedestrianTraffic } from './pedestrianTraffic';
-import { avenueFrameAt } from './math';
+import { avenueFrameAt } from '../math';
 
 const car = { width: 1.9, length: 4.2 };
 const motorbike = { width: 0.7, length: 1.8 };

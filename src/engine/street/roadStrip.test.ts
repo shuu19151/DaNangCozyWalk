@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AVENUE_LANE_DIVIDERS } from '../data/roadDimensions';
-import { buildRoadStrip } from './street/roadStrip';
+import { AVENUE_LANE_DIVIDERS } from '../../data/roadDimensions';
+import { buildRoadStrip } from './roadStrip';
 
 test('a road strip samples both edges and keeps the requested UVs and upward winding', () => {
   const geometry = buildRoadStrip([0, 2, 5], (station, offset, point) => {

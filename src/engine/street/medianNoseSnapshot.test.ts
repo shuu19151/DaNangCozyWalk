@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { buildMedianNose } from './street/medianNose';
-import { buildCoastalMedianNoses } from './street/coastalMedianNose';
+import { buildMedianNose } from './medianNose';
+import { buildCoastalMedianNoses } from './coastalMedianNose';
 
 function installMockDocument(t: test.TestContext) {
   const noop = () => {};
@@ -424,14 +424,14 @@ test('Võ Nguyên Giáp West and East median noses match frozen geometric snapsh
 
 test('median nose kit supports all 4 orthogonal directions and tracks marking cutoffs cleanly', async (t) => {
   installMockDocument(t);
-  const { buildMedianNoseArms } = await import('./street/medianNoseKit');
-  const { MEDIAN_NOSE_ARM_SPEC, MEDIAN_NOSE_SPEC } = await import('./street/medianNose');
+  const { buildMedianNoseArms } = await import('./medianNoseKit');
+  const { MEDIAN_NOSE_ARM_SPEC, MEDIAN_NOSE_SPEC } = await import('./medianNose');
   const {
     COASTAL_EAST_NOSE_ARM_SPEC,
     COASTAL_NOSE_JOIN_ABS_X,
     COASTAL_WEST_NOSE_ARM_SPEC,
-  } = await import('./street/coastalMedianNose');
-  const { COASTAL_MARKING_CLEARANCE, COASTAL_MARKING_RUNS } = await import('../data/roadProfiles');
+  } = await import('./coastalMedianNose');
+  const { COASTAL_MARKING_CLEARANCE, COASTAL_MARKING_RUNS } = await import('../../data/roadProfiles');
 
   assert.equal(MEDIAN_NOSE_ARM_SPEC.markingCutoff, MEDIAN_NOSE_SPEC.markingCutoff);
   assert.equal(MEDIAN_NOSE_SPEC.markingCutoff, -38.8);
