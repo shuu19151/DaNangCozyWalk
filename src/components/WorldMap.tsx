@@ -22,6 +22,7 @@ import { fromLocalMapPoint, LOCAL_MAP_VIEW, projectMapPoint, toLocalMapPoint } f
 import { mapDistanceMeters, playableMapAreas, type MapPoint } from '../data/worldMap';
 import { getMapWaypoint, type WorldMapPlayer, type WorldMapProgress } from '../data/worldMapState';
 import { decodeDiscoveryMask, drawDiscoveryFogCanvas } from '../map/discovery';
+import { formatMapClipboardCoords, formatMapSceneCoords } from '../map/mapDevCoords';
 import {
   buildMapMarkers,
   MARKER_CATEGORY_META,
@@ -239,6 +240,10 @@ export function WorldMap({
   const pinchStart = useRef<{ dist: number; zoom: number; midX: number; midY: number } | null>(null);
   const dragState = useRef<{ id: number; x: number; y: number; moved: boolean } | null>(null);
   const ignoreClickRef = useRef(false);
+  const devCoordsRef = useRef<HTMLDivElement>(null);
+  const devCoordsTextRef = useRef('');
+  const devCopyTimerRef = useRef<number | null>(null);
+  const devPointerRef = useRef({ active: false, x: 0, y: 0, raf: 0 });
 
   const customMarkers = progress.customMarkers ?? [];
   const hiddenCategories = useMemo(
@@ -295,8 +300,13 @@ export function WorldMap({
   }, []);
 
   useEffect(() => {
+    const devPointer = devPointerRef.current;
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (import.meta.env.DEV) {
+        if (devPointer.raf) cancelAnimationFrame(devPointer.raf);
+        if (devCopyTimerRef.current !== null) window.clearTimeout(devCopyTimerRef.current);
+      }
     };
   }, []);
 
@@ -389,10 +399,49 @@ export function WorldMap({
       const u = (localX - view.x) / (fitSize.width * view.zoom);
       const v = (localY - view.y) / (fitSize.height * view.zoom);
       if (u < 0 || u > 1 || v < 0 || v > 1) return null;
-      return { u, v };
+      return fromLocalMapPoint({ u, v });
     },
     [fitSize.height, fitSize.width, view.x, view.y, view.zoom],
   );
+  const clientToMapUVRef = useRef(clientToMapUV);
+  clientToMapUVRef.current = clientToMapUV;
+
+  const flushDevCoords = () => {
+    const state = devPointerRef.current;
+    state.raf = 0;
+    const el = devCoordsRef.current;
+    if (!state.active) {
+      devCoordsTextRef.current = '';
+      if (el && devCopyTimerRef.current === null && !el.hidden) el.hidden = true;
+      return;
+    }
+    const pt = clientToMapUVRef.current(state.x, state.y);
+    if (!pt) {
+      devCoordsTextRef.current = '';
+      if (el && devCopyTimerRef.current === null && !el.hidden) el.hidden = true;
+      return;
+    }
+    const text = formatMapSceneCoords(pt);
+    devCoordsTextRef.current = text;
+    if (el && devCopyTimerRef.current === null) {
+      if (el.textContent !== text) el.textContent = text;
+      if (el.hidden) el.hidden = false;
+    }
+  };
+
+  const handleDevPointerLeave = () => {
+    const state = devPointerRef.current;
+    state.active = false;
+    if (state.raf) {
+      cancelAnimationFrame(state.raf);
+      state.raf = 0;
+    }
+    devCoordsTextRef.current = '';
+    const el = devCoordsRef.current;
+    if (el && devCopyTimerRef.current === null && !el.hidden) {
+      el.hidden = true;
+    }
+  };
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
@@ -419,6 +468,16 @@ export function WorldMap({
   };
 
   const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (import.meta.env.DEV) {
+      const devPtr = devPointerRef.current;
+      devPtr.active = true;
+      devPtr.x = event.clientX;
+      devPtr.y = event.clientY;
+      if (!devPtr.raf) {
+        devPtr.raf = requestAnimationFrame(flushDevCoords);
+      }
+    }
+
     if (activePointers.current.has(event.pointerId)) {
       activePointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     }
@@ -484,6 +543,42 @@ export function WorldMap({
       ignoreClickRef.current = false;
       return;
     }
+    if (import.meta.env.DEV && event.altKey) {
+      const pt = clientToMapUV(event.clientX, event.clientY);
+      if (!pt) return;
+      const text = formatMapClipboardCoords(pt);
+      const showCopied = () => {
+        const el = devCoordsRef.current;
+        if (!el) return;
+        if (devCopyTimerRef.current !== null) {
+          window.clearTimeout(devCopyTimerRef.current);
+        }
+        el.textContent = 'Đã copy';
+        el.hidden = false;
+        devCopyTimerRef.current = window.setTimeout(() => {
+          devCopyTimerRef.current = null;
+          const node = devCoordsRef.current;
+          if (!node) return;
+          if (devCoordsTextRef.current) {
+            node.textContent = devCoordsTextRef.current;
+            node.hidden = false;
+          } else {
+            node.hidden = true;
+          }
+        }, 1000);
+      };
+      try {
+        const write = navigator.clipboard?.writeText?.(text);
+        if (write) {
+          void write.then(showCopied, () => {
+            // Ignore clipboard rejection in restricted contexts
+          });
+        }
+      } catch {
+        // Ignore clipboard errors when API is unavailable
+      }
+      return;
+    }
     if (!placing) return;
     const pt = clientToMapUV(event.clientX, event.clientY);
     if (!pt) return;
@@ -547,6 +642,7 @@ export function WorldMap({
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerEnd}
               onPointerCancel={handlePointerEnd}
+              onPointerLeave={import.meta.env.DEV ? handleDevPointerLeave : undefined}
               onClick={handleStageClick}
               onDoubleClick={handleDoubleClick}
             >
@@ -618,6 +714,7 @@ export function WorldMap({
                         aria-label={m.name}
                         aria-pressed={isSelected}
                         onClick={(e) => {
+                          if (import.meta.env.DEV && e.altKey) return;
                           if (placing || ignoreClickRef.current) return;
                           e.stopPropagation();
                           setSelectedId(m.id);
@@ -798,6 +895,15 @@ export function WorldMap({
                 <Crosshair size={18} />
               </button>
             </div>
+
+            {import.meta.env.DEV && (
+              <div
+                ref={devCoordsRef}
+                className="world-map-dev-coords"
+                aria-live="off"
+                hidden
+              />
+            )}
           </div>
 
           <aside className="world-map-details">
