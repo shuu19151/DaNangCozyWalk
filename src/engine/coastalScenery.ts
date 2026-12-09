@@ -36,6 +36,8 @@ import {
 } from './textures';
 import { buildCoastalTownRig, type CoastalLayout } from './coastalTown';
 import { buildTubeHouseRig, planAvenueTubeHouses } from './buildings/tubeHouse';
+import { buildMuongThanhTower, MUONG_THANH_TOWER } from './buildings/muongThanhTower';
+import { footprintOf, placement } from './buildings/placement';
 import type { OcclusionUniforms } from './shaders';
 import { buildFarHorizonRig } from './farHorizon';
 import { BUILDINGS_ENABLED } from './buildings/toggle';
@@ -317,9 +319,20 @@ export function buildCoastalSceneryRig(
     { leaf: textures.shrubLeaf, blossom: textures.shrubBlossom },
   );
 
+  // 150 m hotel tower on the grass lot between the x = -59 side street and the boulevard hotel. It reserves its
+  // footprint first so the procedural tube-house row skips the lots it covers.
+  const towerSpot = { x: -47.25, z: -55, y: 0.22 };
+  const towerFits = BUILDINGS_ENABLED && placement.tryPlace(footprintOf({
+    id: 'muong-thanh-tower', layer: 'tower', x: towerSpot.x, z: towerSpot.z,
+    w: MUONG_THANH_TOWER.podiumW, d: MUONG_THANH_TOWER.podiumD,
+  }));
+
   // Mid-ground tube-houses fill the avenue lots the near field left free; far houses then avoid them too.
   const tubeHouses = buildTubeHouseRig(BUILDINGS_ENABLED ? planAvenueTubeHouses() : [], occlusionUniforms, trackGeo, trackMat);
   group.add(tubeHouses.group);
+
+  const muongThanhTower = towerFits ? buildMuongThanhTower(towerSpot, trackGeo, trackMat, trackTex) : null;
+  if (muongThanhTower) group.add(muongThanhTower.group);
 
   farHorizon = buildFarHorizonRig(getBayCurveOffsetZ, textures);
   group.add(farHorizon.group);
@@ -592,6 +605,7 @@ export function buildCoastalSceneryRig(
       ...coastalMedianNoses.colliders,
       ...roadside.colliders,
       ...benchColliders,
+      ...(muongThanhTower?.colliders ?? []),
     ],
     localMapHidden: [farHorizon.group, ambientPeople.group, vehicleGroup],
     setCamera: (camera: THREE.Camera) => {
@@ -617,6 +631,7 @@ export function buildCoastalSceneryRig(
       grassDetails.setDayNight(nightFactor);
       grassDetails.setQuality(quality);
       curbMat.emissiveIntensity = 0.04 + nightFactor * 0.24;
+      for (const m of muongThanhTower?.litMats ?? []) m.emissiveIntensity = nightFactor * 0.9;
 
       // Road lamps & asphalt light pools at dusk/night
       const lampGlow = Math.max(0, (nightFactor - 0.1) / 0.9 + goldenFactor * 0.35 + duskFactor * 0.35);
