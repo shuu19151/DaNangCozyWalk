@@ -21,5 +21,5 @@ test('camera presets stay well outside tower geometry and focus within tower hei
     assert.ok(dist > 30, `${preset.id} distance ${dist} too close`);
     assert.ok(ty >= 0 && ty <= TOWER_TOTAL_HEIGHT, `${preset.id} target Y ${ty} out of bounds`);
   }
-  assert.match(formatTowerSpecText(), /15\.5 × 30 m/);
+  assert.match(formatTowerSpecText(), /28 × 30 m/);
 });

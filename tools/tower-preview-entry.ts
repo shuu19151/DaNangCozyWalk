@@ -66,7 +66,7 @@ camera.position.set(...initialCam.position);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = !isSoftwareGl;
 controls.dampingFactor = 0.08;
-controls.maxPolarAngle = Math.PI * 0.495;
+controls.maxPolarAngle = Math.PI * 0.72;
 controls.minDistance = 18;
 controls.maxDistance = 480;
 controls.target.set(...initialCam.target);

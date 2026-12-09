@@ -319,9 +319,9 @@ export function buildCoastalSceneryRig(
     { leaf: textures.shrubLeaf, blossom: textures.shrubBlossom },
   );
 
-  // 150 m hotel tower on the grass lot between the x = -59 side street and the boulevard hotel. It reserves its
-  // footprint first so the procedural tube-house row skips the lots it covers.
-  const towerSpot = { x: -47.25, z: -55, y: 0.22 };
+  // 150 m hotel tower on the grass lot centered at (-42, -55) between the x = -59 side street and the boulevard hotel.
+  // It reserves its 28 × 30 m footprint first so the procedural tube-house row skips the lots it covers.
+  const towerSpot = { x: -42, z: -55, y: 0.22 };
   const towerFits = BUILDINGS_ENABLED && placement.tryPlace(footprintOf({
     id: 'muong-thanh-tower', layer: 'tower', x: towerSpot.x, z: towerSpot.z,
     w: MUONG_THANH_TOWER.podiumW, d: MUONG_THANH_TOWER.podiumD,

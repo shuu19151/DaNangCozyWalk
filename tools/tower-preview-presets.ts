@@ -1,7 +1,7 @@
 import { MUONG_THANH_TOWER, muongThanhTowerHeight } from '../src/engine/buildings/muongThanhTower';
 
 export type PreviewTimeId = 'day' | 'sunset' | 'night';
-export type PreviewCameraId = 'overview' | 'front' | 'podium' | 'crown';
+export type PreviewCameraId = 'overview' | 'north' | 'front' | 'streetUp' | 'podium' | 'crown';
 
 export interface PreviewLightingPreset {
   id: PreviewTimeId;
@@ -88,26 +88,38 @@ export const PREVIEW_CAMERA_PRESETS: Record<PreviewCameraId, PreviewCameraPreset
   overview: {
     id: 'overview',
     label: 'Toàn cảnh',
-    position: [180, TOWER_TOTAL_HEIGHT * 0.68, 235],
-    target: [0, TOWER_TOTAL_HEIGHT * 0.43, -2],
+    position: [155, TOWER_TOTAL_HEIGHT * 0.56, 215],
+    target: [0, TOWER_TOTAL_HEIGHT * 0.43, 0],
+  },
+  north: {
+    id: 'north',
+    label: 'Từ phía bắc',
+    position: [248, TOWER_TOTAL_HEIGHT * 0.46, 110],
+    target: [0, TOWER_TOTAL_HEIGHT * 0.43, 0],
   },
   front: {
     id: 'front',
     label: 'Mặt tiền',
-    position: [0, TOWER_TOTAL_HEIGHT * 0.56, 295],
-    target: [0, TOWER_TOTAL_HEIGHT * 0.43, 0],
+    position: [0, TOWER_TOTAL_HEIGHT * 0.48, 285],
+    target: [0, TOWER_TOTAL_HEIGHT * 0.44, 0],
+  },
+  streetUp: {
+    id: 'streetUp',
+    label: 'Từ dưới lên mặt tiền',
+    position: [0, 1.8, 92],
+    target: [0, 30, 8],
   },
   podium: {
     id: 'podium',
     label: 'Chân đế',
-    position: [28, 17, 54],
-    target: [0, 10.5, 7],
+    position: [11, 2.2, 41],
+    target: [0, 8.2, 11.5],
   },
   crown: {
     id: 'crown',
     label: 'Đỉnh tháp',
-    position: [40, TOWER_TOTAL_HEIGHT + 8, 46],
-    target: [0, TOWER_TOTAL_HEIGHT - 10, -2],
+    position: [32, TOWER_TOTAL_HEIGHT + 4, 68],
+    target: [0, TOWER_TOTAL_HEIGHT - 8, 0],
   },
 };
 
