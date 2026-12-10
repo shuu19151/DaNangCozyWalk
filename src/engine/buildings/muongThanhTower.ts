@@ -2,18 +2,20 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ColliderAABB } from '../../types/game';
 import { buildingHeight, FLOOR_HEIGHT } from './scale';
+import type { BuildingModule, BuildingSpec } from './module';
 
 type TrackGeo = <T extends THREE.BufferGeometry>(geometry: T) => T;
 type TrackMat = <T extends THREE.Material>(material: T) => T;
 type TrackTex = <T extends THREE.Texture>(texture: T) => T;
 
 /**
- * Metres. The podium occupies 28 (X) × 30 (Z) with its main street facade facing +Z (Võ Nguyên Giáp).
+ * Metres, in the module's local frame (origin = footprint centre on the ground, facade toward local +Z).
+ * The podium occupies 28 (X) × 25.5 (Z) with its main street facade facing +Z (Võ Nguyên Giáp).
  * The tapered shaft (~26 m wide along X × ~17.6 m deep along Z) rises continuously inside the podium footprint.
  */
 export const MUONG_THANH_TOWER = {
   podiumW: 28,
-  podiumD: 30,
+  podiumD: 25.5,
   podiumFloors: 6,
   shaftBaseW: 26.0,
   shaftBaseD: 17.6,
@@ -28,19 +30,20 @@ export function muongThanhTowerHeight(): number {
   return buildingHeight(podiumFloors) + shaftFloors * FLOOR_HEIGHT + crownH;
 }
 
-export interface MuongThanhTowerPlacement {
-  x: number;
-  z: number;
-  /** Ground height. Front street facade faces +Z (Võ Nguyên Giáp); width runs along X. */
-  y: number;
-}
+export const MUONG_THANH_TOWER_SPEC: BuildingSpec = {
+  footprint: { w: MUONG_THANH_TOWER.podiumW, d: MUONG_THANH_TOWER.podiumD },
+  height: muongThanhTowerHeight(),
+};
 
-export interface MuongThanhTower {
-  group: THREE.Group;
-  /** Emissive materials brightened at night (windows, sign, canopy ceiling, LED ribs/bands, crown, beacon). */
-  litMats: THREE.MeshStandardMaterial[];
-  colliders: ColliderAABB[];
-}
+/** litMats cover windows, sign, canopy ceiling, LED ribs/bands, crown and beacon. */
+export type MuongThanhTower = BuildingModule;
+
+/**
+ * The tower was designed against a 30 m deep podium whose front edge sits at z = +15. Its parts are authored in
+ * that "design frame" and the whole body is slid back so the front edge lands on the footprint's front (+D/2);
+ * only the podium's rear mass is shortened to the new depth.
+ */
+const DESIGN_FRONT_Z = 15;
 
 // World-metre tiling: 24 floor pitch per tile reduces night LED staircase repetition while keeping spandrels dense (~55 bands).
 const TOWER_TILE = { u: 26, v: 24 * FLOOR_HEIGHT };
@@ -700,16 +703,22 @@ function buildSpreadWingsGeometry(span: number, height: number, thickness: numbe
 }
 
 export function buildMuongThanhTower(
-  placement: MuongThanhTowerPlacement,
+  _opts: Record<string, never> = {},
   trackGeo: TrackGeo,
   trackMat: TrackMat,
   trackTex: TrackTex,
 ): MuongThanhTower {
   const { podiumW, podiumD, podiumFloors, shaftBaseW, shaftBaseD, shaftTopW, shaftTopD, shaftFloors, crownH } =
     MUONG_THANH_TOWER;
+  const root = new THREE.Group();
+  root.name = 'muong-thanh-tower';
+  // Parts below are authored in the design frame (front edge at z = +15); `group` slides it into the footprint.
   const group = new THREE.Group();
-  group.name = 'muong-thanh-tower';
-  group.position.set(placement.x, placement.y, placement.z);
+  const frameShiftZ = podiumD / 2 - DESIGN_FRONT_Z;
+  group.position.z = frameShiftZ;
+  root.add(group);
+  /** Rear edge of the podium in the design frame. */
+  const rearZ = -podiumD / 2 - frameShiftZ;
   const litMats: THREE.MeshStandardMaterial[] = [];
 
   const litMat = (day: THREE.Texture, night: THREE.Texture, extra: THREE.MeshStandardMaterialParameters = {}) => {
@@ -772,7 +781,7 @@ export function buildMuongThanhTower(
     }),
   );
 
-  // 1. PODIUM (28 × 30 m, 6 floors = 17.6 m): strict containment inside [-14..14] × [-15..15]
+  // 1. PODIUM (28 × 25.5 m, 6 floors = 17.6 m): strict containment inside [-14..14] × [-12.75..12.75] after the frame shift
   const podiumH = buildingHeight(podiumFloors);
   const lobbyFloorY = 0.38;
   const canopyBottomY = 5.46;
@@ -784,8 +793,8 @@ export function buildMuongThanhTower(
 
   // Lower podium masonry core stops at z = +11.02 so the ground-floor lobby curtain glass at z = +11.15 sits cleanly exposed
   const groundCoreFrontZ = 11.02;
-  const groundCoreD = groundCoreFrontZ + podiumD / 2; // 26.02 m
-  const groundCoreCenterZ = (-podiumD / 2 + groundCoreFrontZ) / 2; // -1.99 m
+  const groundCoreD = groundCoreFrontZ - rearZ;
+  const groundCoreCenterZ = (rearZ + groundCoreFrontZ) / 2;
   const groundCoreH = canopyTopY - lobbyFloorY;
   const podiumLowerCore = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(podiumW - 0.1, groundCoreH, groundCoreD)),
@@ -796,8 +805,8 @@ export function buildMuongThanhTower(
 
   // Upper podium masonry mass (from y = canopyTopY to podiumH, z = -15 to z = +11.85)
   const coreFrontZ = 11.85;
-  const coreD = coreFrontZ + podiumD / 2; // 26.85 m
-  const coreCenterZ = (-podiumD / 2 + coreFrontZ) / 2; // -1.575 m
+  const coreD = coreFrontZ - rearZ;
+  const coreCenterZ = (rearZ + coreFrontZ) / 2;
   const upperCoreH = podiumH - canopyTopY;
   const podiumCore = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(podiumW - 0.1, upperCoreH, coreD)),
@@ -808,7 +817,7 @@ export function buildMuongThanhTower(
 
   // Granite ground plinth, front portico cheek piers, upper frieze band, and stepped cornice (merged 1 mesh)
   const masonryParts: THREE.BufferGeometry[] = [];
-  masonryParts.push(new THREE.BoxGeometry(podiumW, lobbyFloorY, podiumD).translate(0, lobbyFloorY / 2, 0));
+  masonryParts.push(new THREE.BoxGeometry(podiumW, lobbyFloorY, DESIGN_FRONT_Z - rearZ).translate(0, lobbyFloorY / 2, (DESIGN_FRONT_Z + rearZ) / 2));
   for (const sx of [-1, 1] as const) {
     masonryParts.push(
       new THREE.BoxGeometry(0.68, groundCoreH, 0.92).translate(sx * (podiumW / 2 - 0.34), lobbyFloorY + groundCoreH / 2, 11.44),
@@ -819,8 +828,9 @@ export function buildMuongThanhTower(
   // Two-stepped sandy-beige cornice lip above signage casting crisp shadow band
   masonryParts.push(new THREE.BoxGeometry(podiumW, 0.38, 1.56).translate(0, podiumH - 0.14, 12.24));
   masonryParts.push(new THREE.BoxGeometry(podiumW, 0.22, 1.66).translate(0, podiumH - 0.04, 12.30));
-  masonryParts.push(new THREE.BoxGeometry(0.42, 0.44, podiumD - 2.3).translate(-podiumW / 2 + 0.21, podiumH - 0.14, -1.15));
-  masonryParts.push(new THREE.BoxGeometry(0.42, 0.44, podiumD - 2.3).translate(podiumW / 2 - 0.21, podiumH - 0.14, -1.15));
+  const sideLipFrontZ = 12.7;
+  masonryParts.push(new THREE.BoxGeometry(0.42, 0.44, sideLipFrontZ - rearZ).translate(-podiumW / 2 + 0.21, podiumH - 0.14, (sideLipFrontZ + rearZ) / 2));
+  masonryParts.push(new THREE.BoxGeometry(0.42, 0.44, sideLipFrontZ - rearZ).translate(podiumW / 2 - 0.21, podiumH - 0.14, (sideLipFrontZ + rearZ) / 2));
   // Rooftop podium deck coping slab on front terrace
   masonryParts.push(new THREE.BoxGeometry(podiumW - 0.2, 0.24, 3.6).translate(0, podiumH + 0.12, 10.65));
   group.add(new THREE.Mesh(mergeTrackedParts(masonryParts, trackGeo), sandyBeigeMat));
@@ -855,7 +865,7 @@ export function buildMuongThanhTower(
   lobbyFrameParts.push(new THREE.BoxGeometry(5.6, 0.24, 0.42).translate(0, lobbyFloorY + 3.62, lobbyWallZ + 0.18));
   group.add(new THREE.Mesh(mergeTrackedParts(lobbyFrameParts, trackGeo), darkMetalMat));
 
-  // 4 large round light-grey veined stone columns supporting the bronze porte-cochère canopy (strictly inside 28 × 30)
+  // 4 large round light-grey veined stone columns supporting the bronze porte-cochère canopy (strictly inside the 28 × 25.5 footprint)
   const columnTex = marbleColumnTexture(trackTex);
   const stoneColumnMat = trackMat(new THREE.MeshStandardMaterial({ map: columnTex, color: '#ffffff', roughness: 0.64, metalness: 0.05 }));
   const colPositionsX = [-11.4, -3.85, 3.85, 11.4];
@@ -1092,17 +1102,19 @@ export function buildMuongThanhTower(
   beacon.position.set(0, shaftTopY + crownH + 0.25, 0);
   group.add(beacon);
 
-  const pad = 0.35;
   return {
-    group,
+    group: root,
+    spec: MUONG_THANH_TOWER_SPEC,
     litMats,
+    landmarkId: 'muong-thanh-da-nang',
+    // Local AABB, exactly the footprint (the caller converts to world space).
     colliders: [
       {
         id: 'muong-thanh-tower',
-        minX: placement.x - podiumW / 2 - pad,
-        maxX: placement.x + podiumW / 2 + pad,
-        minZ: placement.z - podiumD / 2 - pad,
-        maxZ: placement.z + podiumD / 2 + pad,
+        minX: -podiumW / 2,
+        maxX: podiumW / 2,
+        minZ: -podiumD / 2,
+        maxZ: podiumD / 2,
         tag: 'building',
       },
     ],

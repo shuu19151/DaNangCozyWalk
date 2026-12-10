@@ -69,6 +69,51 @@ export function footprintOf(r: OrientedRect): Footprint {
   };
 }
 
+/** Where a building module stands: its footprint centre on the ground plane and yaw about Y (three.js rotation.y). */
+export interface BuildingPose {
+  x: number;
+  z: number;
+  /** Radians. Turns the module's local +Z (facade) toward world (x, z) = (sin yaw, cos yaw). */
+  yaw: number;
+}
+
+/** Local → world for a point on the ground plane (matches three.js rotation.y = yaw plus translation). */
+export function localToWorldXZ(pose: BuildingPose, lx: number, lz: number): { x: number; z: number } {
+  const c = Math.cos(pose.yaw);
+  const s = Math.sin(pose.yaw);
+  return { x: pose.x + c * lx + s * lz, z: pose.z - s * lx + c * lz };
+}
+
+/** Placement footprint of a module with local size `spec.footprint` at `pose` (exact OBB, AABB pre-check). */
+export function footprintAt(id: string, layer: PlacementLayer, spec: { footprint: { w: number; d: number } }, pose: BuildingPose, margin = 0): Footprint {
+  return footprintOf({ id, layer, x: pose.x, z: pose.z, w: spec.footprint.w, d: spec.footprint.d, rotY: pose.yaw, margin });
+}
+
+/**
+ * World-space AABBs for local colliders. A yawed box becomes the AABB of its rotated corners, so
+ * quarter turns (0/90/180/270°) are exact and other angles are conservative.
+ */
+export function collidersAt<T extends { minX: number; maxX: number; minZ: number; maxZ: number }>(
+  colliders: readonly T[],
+  pose: BuildingPose,
+): T[] {
+  return colliders.map((col) => {
+    const pts = [
+      localToWorldXZ(pose, col.minX, col.minZ),
+      localToWorldXZ(pose, col.maxX, col.minZ),
+      localToWorldXZ(pose, col.minX, col.maxZ),
+      localToWorldXZ(pose, col.maxX, col.maxZ),
+    ];
+    return {
+      ...col,
+      minX: Math.min(...pts.map((p) => p.x)),
+      maxX: Math.max(...pts.map((p) => p.x)),
+      minZ: Math.min(...pts.map((p) => p.z)),
+      maxZ: Math.max(...pts.map((p) => p.z)),
+    };
+  });
+}
+
 function obbOf(b: Box): Obb {
   return b.obb ?? { x: (b.minX + b.maxX) / 2, z: (b.minZ + b.maxZ) / 2, hw: (b.maxX - b.minX) / 2, hd: (b.maxZ - b.minZ) / 2, rotY: 0 };
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PlacementRegistry, footprintOf, placement, reserveCurvedStrip, reserveOriented, type OrientedRect } from './placement';
+import { PlacementRegistry, collidersAt, footprintAt, footprintOf, localToWorldXZ, placement, reserveCurvedStrip, reserveOriented, type OrientedRect } from './placement';
 
 const rect = (id: string, x: number, z: number, w = 4, d = 4, extra: Partial<OrientedRect> = {}) =>
   footprintOf({ id, layer: 'frontage', x, z, w, d, ...extra });
@@ -89,4 +89,31 @@ test('reserved oriented strips block only along their yaw', () => {
   assert.equal(at(5, 5), 1);
   assert.equal(at(5, -5), 0);
   placement.reset();
+});
+
+const SPEC = { footprint: { w: 28, d: 25.5 } };
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} !== ${b}`);
+
+test('pose yaw 0: facade +Z, footprint AABB and colliders are plain translations', () => {
+  const pose = { x: -38.9, z: -52.75, yaw: 0 };
+  const fp = footprintAt('t', 'tower', SPEC, pose);
+  near(fp.minX, -52.9); near(fp.maxX, -24.9); near(fp.minZ, -65.5); near(fp.maxZ, -40);
+  const [c] = collidersAt([{ id: 'c', minX: -14, maxX: 14, minZ: -12.75, maxZ: 12.75 }], pose);
+  near(c.minX, -52.9); near(c.maxX, -24.9); near(c.minZ, -65.5); near(c.maxZ, -40);
+  const front = localToWorldXZ(pose, 0, 12.75);
+  near(front.x, -38.9); near(front.z, -40);
+});
+
+test('pose yaw 90°: facade turns to +X, footprint swaps (w, d)', () => {
+  const pose = { x: 10, z: 20, yaw: Math.PI / 2 };
+  const front = localToWorldXZ(pose, 0, 1); // local +Z -> (sin, cos) = (1, 0)
+  near(front.x, 11); near(front.z, 20);
+  const fp = footprintAt('t', 'tower', SPEC, pose);
+  near(fp.maxX - fp.minX, 25.5); near(fp.maxZ - fp.minZ, 28);
+  // A collider sitting at the local front edge ends up on the +X side.
+  const [c] = collidersAt([{ id: 'c', minX: -14, maxX: 14, minZ: 10, maxZ: 12.75 }], pose);
+  near(c.minX, 20); near(c.maxX, 22.75); near(c.minZ, 6); near(c.maxZ, 34);
+  // 270°: facade toward -X
+  const f270 = localToWorldXZ({ x: 0, z: 0, yaw: (3 * Math.PI) / 2 }, 0, 1);
+  near(f270.x, -1); near(f270.z, 0);
 });

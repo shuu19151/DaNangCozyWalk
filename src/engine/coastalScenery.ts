@@ -36,8 +36,8 @@ import {
 } from './textures';
 import { buildCoastalTownRig, type CoastalLayout } from './coastalTown';
 import { buildTubeHouseRig, planAvenueTubeHouses } from './buildings/tubeHouse';
-import { buildMuongThanhTower, MUONG_THANH_TOWER } from './buildings/muongThanhTower';
-import { footprintOf, placement } from './buildings/placement';
+import { buildMuongThanhTower, MUONG_THANH_TOWER_SPEC } from './buildings/muongThanhTower';
+import { collidersAt, footprintAt, placement } from './buildings/placement';
 import type { OcclusionUniforms } from './shaders';
 import { buildFarHorizonRig } from './farHorizon';
 import { BUILDINGS_ENABLED } from './buildings/toggle';
@@ -319,20 +319,27 @@ export function buildCoastalSceneryRig(
     { leaf: textures.shrubLeaf, blossom: textures.shrubBlossom },
   );
 
-  // 150 m hotel tower on the grass lot centered at (-42, -55) between the x = -59 side street and the boulevard hotel.
-  // It reserves its 28 × 30 m footprint first so the procedural tube-house row skips the lots it covers.
-  const towerSpot = { x: -42, z: -55, y: 0.22 };
-  const towerFits = BUILDINGS_ENABLED && placement.tryPlace(footprintOf({
-    id: 'muong-thanh-tower', layer: 'tower', x: towerSpot.x, z: towerSpot.z,
-    w: MUONG_THANH_TOWER.podiumW, d: MUONG_THANH_TOWER.podiumD,
-  }));
+  // 150 m Mường Thanh tower (replaces the old blvd-hotel). Facade faces +Z toward the avenue.
+  // It reserves its 28 × 25.5 m footprint first so the procedural tube-house row skips the lots it covers.
+  const towerPose = { x: -38.9, z: -52.75, yaw: 0 };
+  const towerGroundY = 0.22;
+  const towerFootprint = footprintAt('muong-thanh-tower', 'tower', MUONG_THANH_TOWER_SPEC, towerPose);
+  const towerFits = BUILDINGS_ENABLED && placement.tryPlace(towerFootprint);
+  if (BUILDINGS_ENABLED && !towerFits) {
+    console.warn('[placement] muong-thanh-tower refused:', placement.conflictsOf(towerFootprint).map((c) => `${placement.describe(c.a)} ✕ ${placement.describe(c.b)} (${c.with})`));
+  }
 
   // Mid-ground tube-houses fill the avenue lots the near field left free; far houses then avoid them too.
   const tubeHouses = buildTubeHouseRig(BUILDINGS_ENABLED ? planAvenueTubeHouses() : [], occlusionUniforms, trackGeo, trackMat);
   group.add(tubeHouses.group);
 
-  const muongThanhTower = towerFits ? buildMuongThanhTower(towerSpot, trackGeo, trackMat, trackTex) : null;
-  if (muongThanhTower) group.add(muongThanhTower.group);
+  const muongThanhTower = towerFits ? buildMuongThanhTower({}, trackGeo, trackMat, trackTex) : null;
+  if (muongThanhTower) {
+    muongThanhTower.group.position.set(towerPose.x, towerGroundY, towerPose.z);
+    muongThanhTower.group.rotation.y = towerPose.yaw;
+    group.add(muongThanhTower.group);
+  }
+  const muongThanhColliders = muongThanhTower ? collidersAt(muongThanhTower.colliders, towerPose) : [];
 
   farHorizon = buildFarHorizonRig(getBayCurveOffsetZ, textures);
   group.add(farHorizon.group);
@@ -605,7 +612,7 @@ export function buildCoastalSceneryRig(
       ...coastalMedianNoses.colliders,
       ...roadside.colliders,
       ...benchColliders,
-      ...(muongThanhTower?.colliders ?? []),
+      ...muongThanhColliders,
     ],
     localMapHidden: [farHorizon.group, ambientPeople.group, vehicleGroup],
     setCamera: (camera: THREE.Camera) => {

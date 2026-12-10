@@ -138,24 +138,6 @@ export function buildBoulevardBuildings(
   const craneJibGroup = new THREE.Group();
   if (BUILDINGS_ENABLED) {
     // --- SOUTH SIDE NEAR JUNCTION (x <= -23, set back 6.5–10 tiles behind sidewalk) ---
-    // 1) 6-floor boutique hotel with wide glass lobby & driveway (z = -50)
-    const hotelX = -31.5;
-    const hotelZ = -51;
-    strip(-23.5, hotelZ, 14, 18, 0.35, setbackConcreteMat); // Paved forecourt & driveway
-    // Driveway grass planter & awning canopy
-    addBox(3.2, 0.25, 6.2, -21.2, 0.48, hotelZ, grass);
-    addBox(14.0, GROUND_FLOOR_HEIGHT, 16.0, hotelX, 0.35 + GROUND_FLOOR_HEIGHT / 2, hotelZ, glassTintMat, true);
-    addBox(0.08, 2.4, 4.4, hotelX + 7.06, 1.55, hotelZ, lobbyGlowMat); // Wide lobby podium
-    addBox(4.8, 0.32, 8.6, hotelX + 8.5, 3.05, hotelZ, curbMat, true); // Porte-cochère canopy
-    addBox(0.28, 2.6, 0.28, hotelX + 10.4, 1.65, hotelZ - 3.6, curbMat);
-    addBox(0.28, 2.6, 0.28, hotelX + 10.4, 1.65, hotelZ + 3.6, curbMat);
-    const hotelMat = makeBuildingMat(6, 5, '#e6dcc8', '#c9bfa8', '#4f7185', 101);
-    registerBuilding({ id: 'blvd-hotel', layer: 'frontage', x: hotelX, z: hotelZ, w: 14, d: 16 });
-    const hotelBodyH = 5 * FLOOR_HEIGHT;
-    const hotelBodyY = 0.35 + GROUND_FLOOR_HEIGHT; // 6 floors total
-    addBox(12.2, hotelBodyH, 14.0, hotelX - 0.6, hotelBodyY + hotelBodyH / 2, hotelZ, hotelMat, true);
-    addBox(12.6, 0.5, 14.4, hotelX - 0.6, hotelBodyY + hotelBodyH + 0.2, hotelZ, darkRoofMat);
-
     // 2) Row of 3-4 floor Vietnamese shop-houses set back behind parking aprons (z = -69..-91)
     const shophouses = [
       { z: -69, floors: 4, w: 8.5, d: 6.2, wall: '#e2c4a8', roof: '#b55640', seed: 111 },

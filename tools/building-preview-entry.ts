@@ -1,22 +1,64 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildingHeight } from '../src/engine/buildings/scale';
-import { buildMuongThanhTower, MUONG_THANH_TOWER } from '../src/engine/buildings/muongThanhTower';
 import {
-  formatTowerSpecText,
-  PREVIEW_CAMERA_PRESETS,
+  cameraPresetsFor,
+  formatSpecText,
   PREVIEW_LIGHTING_PRESETS,
-  TOWER_TOTAL_HEIGHT,
+  sizeOf,
   type PreviewCameraId,
   type PreviewTimeId,
-} from './tower-preview-presets';
+} from './building-preview-presets';
+import { findPreviewBuilding, PREVIEW_BUILDINGS } from './building-registry';
 
 const stage = document.getElementById('preview-stage');
 if (!stage) throw new Error('Missing #preview-stage');
 
+// Tracked procedural assets for clean disposal
+const geometries: THREE.BufferGeometry[] = [];
+const materials: THREE.Material[] = [];
+const textures: THREE.Texture[] = [];
+const trackGeo = <T extends THREE.BufferGeometry>(g: T) => {
+  geometries.push(g);
+  return g;
+};
+const trackMat = <T extends THREE.Material>(m: T) => {
+  materials.push(m);
+  return m;
+};
+const trackTex = <T extends THREE.Texture>(t: T) => {
+  textures.push(t);
+  return t;
+};
+
+// The building under test, chosen with ?b=<id> (see building-registry.ts). It lives in its own local frame.
+const entry = findPreviewBuilding(new URLSearchParams(location.search).get('b'));
+const building = entry.build(trackGeo, trackMat, trackTex);
+const spec = building.spec;
+const { w: footW, d: footD } = spec.footprint;
+const SIZE = sizeOf(spec);
+const SCALE = Math.max(SIZE, 40) / 150; // the sun/shadow rig was tuned on the 150 m tower
+const cameraPresets = cameraPresetsFor(spec);
+
+document.title = `Xem trước ${entry.name}`;
+const nameEl = document.getElementById('building-name');
+if (nameEl) nameEl.textContent = entry.name;
 const specSizeEl = document.getElementById('spec-size');
-if (specSizeEl) specSizeEl.textContent = formatTowerSpecText();
+if (specSizeEl) specSizeEl.textContent = formatSpecText(spec);
+const buildingBtns = document.getElementById('building-buttons');
+if (buildingBtns) {
+  for (const b of PREVIEW_BUILDINGS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'pill-btn';
+    btn.textContent = b.name;
+    btn.setAttribute('aria-pressed', String(b === entry));
+    btn.addEventListener('click', () => {
+      location.search = `?b=${encodeURIComponent(b.id)}`;
+    });
+    buildingBtns.appendChild(btn);
+  }
+}
 
 const isSoftwareGl = (() => {
   const probe = document.createElement('canvas');
@@ -44,7 +86,7 @@ stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(PREVIEW_LIGHTING_PRESETS.day.skyColor);
-scene.fog = new THREE.Fog(PREVIEW_LIGHTING_PRESETS.day.fogColor, 260, 680);
+scene.fog = new THREE.Fog(PREVIEW_LIGHTING_PRESETS.day.fogColor, SIZE * 1.7, SIZE * 4.5);
 
 const pmrem = new THREE.PMREMGenerator(renderer);
 const room = new RoomEnvironment();
@@ -60,34 +102,17 @@ const camera = new THREE.PerspectiveCamera(
   1,
   1400,
 );
-const initialCam = PREVIEW_CAMERA_PRESETS.overview;
+const initialCam = cameraPresets.overview;
 camera.position.set(...initialCam.position);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = !isSoftwareGl;
 controls.dampingFactor = 0.08;
 controls.maxPolarAngle = Math.PI * 0.72;
-controls.minDistance = 18;
-controls.maxDistance = 480;
+controls.minDistance = Math.max(5, SIZE * 0.12);
+controls.maxDistance = SIZE * 3.2;
 controls.target.set(...initialCam.target);
 controls.update();
-
-// Tracked procedural assets for clean disposal
-const geometries: THREE.BufferGeometry[] = [];
-const materials: THREE.Material[] = [];
-const textures: THREE.Texture[] = [];
-const trackGeo = <T extends THREE.BufferGeometry>(g: T) => {
-  geometries.push(g);
-  return g;
-};
-const trackMat = <T extends THREE.Material>(m: T) => {
-  materials.push(m);
-  return m;
-};
-const trackTex = <T extends THREE.Texture>(t: T) => {
-  textures.push(t);
-  return t;
-};
 
 // Studio 3-point lighting rig
 const hemiLight = new THREE.HemisphereLight('#bfe0ff', '#8d7b60', 0.72);
@@ -96,15 +121,15 @@ scene.add(hemiLight);
 const sunLight = new THREE.DirectionalLight('#fff5e0', 1.9);
 sunLight.castShadow = !isSoftwareGl;
 sunLight.shadow.mapSize.set(2048, 2048);
-sunLight.shadow.camera.left = -95;
-sunLight.shadow.camera.right = 95;
-sunLight.shadow.camera.top = 185;
-sunLight.shadow.camera.bottom = -45;
-sunLight.shadow.camera.near = 10;
-sunLight.shadow.camera.far = 420;
+sunLight.shadow.camera.left = -Math.max(footW, footD) * 3.4;
+sunLight.shadow.camera.right = Math.max(footW, footD) * 3.4;
+sunLight.shadow.camera.top = spec.height * 1.24 + 10;
+sunLight.shadow.camera.bottom = -spec.height * 0.3 - 5;
+sunLight.shadow.camera.near = 1;
+sunLight.shadow.camera.far = 500 * SCALE + 60;
 sunLight.shadow.bias = -0.0005;
 sunLight.shadow.normalBias = 0.02;
-sunLight.target.position.set(0, TOWER_TOTAL_HEIGHT * 0.42, -2);
+sunLight.target.position.set(0, spec.height * 0.42, 0);
 scene.add(sunLight);
 scene.add(sunLight.target);
 
@@ -130,29 +155,29 @@ cCtx.fillStyle = grad;
 cCtx.fillRect(0, 0, 128, 128);
 const contactTex = trackTex(new THREE.CanvasTexture(contactCanvas));
 const contactShadow = new THREE.Mesh(
-  trackGeo(new THREE.PlaneGeometry(42, 54)).rotateX(-Math.PI / 2),
+  trackGeo(new THREE.PlaneGeometry(footW * 1.5, footD * 1.96)).rotateX(-Math.PI / 2),
   trackMat(new THREE.MeshBasicMaterial({ map: contactTex, transparent: true, depthWrite: false })),
 );
 contactShadow.position.y = 0.02;
 scene.add(contactShadow);
 
-// Build the Muong Thanh Tower under test
-const tower = buildMuongThanhTower({ x: 0, y: 0, z: 0 }, trackGeo, trackMat, trackTex);
+// The building was built at the top of the file; add it to the scene
 const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 for (const tex of textures) {
   if (tex !== contactTex) tex.anisotropy = maxAniso;
 }
-tower.group.traverse((obj) => {
+building.group.traverse((obj) => {
   if (obj instanceof THREE.Mesh) {
     obj.castShadow = !isSoftwareGl;
     obj.receiveShadow = true;
   }
 });
-scene.add(tower.group);
+scene.add(building.group);
 
 // Toggleable scale grid & collider wireframe
 const helpersGroup = new THREE.Group();
-const grid = new THREE.GridHelper(120, 24, '#bda36a', '#55686b');
+const gridSize = Math.max(40, Math.ceil((SIZE * 0.8) / 10) * 10);
+const grid = new THREE.GridHelper(gridSize, gridSize / 5, '#bda36a', '#55686b');
 grid.position.y = 0.04;
 const gridMats = Array.isArray(grid.material) ? grid.material : [grid.material];
 for (const gm of gridMats) {
@@ -164,20 +189,23 @@ for (const gm of gridMats) {
 }
 helpersGroup.add(grid);
 
-const col = tower.colliders[0];
-if (col) {
+// Collider AABBs (yellow, 4 m tall: colliders are 2D) and the declared footprint (cyan, on the ground)
+const colliderMat = trackMat(new THREE.LineBasicMaterial({ color: '#ffd36b' }));
+for (const col of building.colliders) {
   const cw = col.maxX - col.minX;
   const cd = col.maxZ - col.minZ;
-  const ch = buildingHeight(MUONG_THANH_TOWER.podiumFloors);
-  const boxGeo = trackGeo(new THREE.BoxGeometry(cw, ch, cd));
-  const edgesGeo = trackGeo(new THREE.EdgesGeometry(boxGeo));
-  const colliderBox = new THREE.LineSegments(
-    edgesGeo,
-    trackMat(new THREE.LineBasicMaterial({ color: '#ffd36b' })),
-  );
+  const ch = 4;
+  const edgesGeo = trackGeo(new THREE.EdgesGeometry(trackGeo(new THREE.BoxGeometry(cw, ch, cd))));
+  const colliderBox = new THREE.LineSegments(edgesGeo, colliderMat);
   colliderBox.position.set((col.minX + col.maxX) / 2, ch / 2, (col.minZ + col.maxZ) / 2);
   helpersGroup.add(colliderBox);
 }
+const footprintLine = new THREE.LineSegments(
+  trackGeo(new THREE.EdgesGeometry(trackGeo(new THREE.BoxGeometry(footW, 0.02, footD)))),
+  trackMat(new THREE.LineBasicMaterial({ color: '#6fe3ff' })),
+);
+footprintLine.position.y = 0.06;
+helpersGroup.add(footprintLine);
 scene.add(helpersGroup);
 
 // Pre-allocated camera transition & render pacing
@@ -268,7 +296,7 @@ function applyLighting(id: PreviewTimeId) {
   groundMat.color.set(preset.groundColor);
   sunLight.color.set(preset.sunColor);
   sunLight.intensity = preset.sunIntensity;
-  sunLight.position.set(...preset.sunPosition);
+  sunLight.position.set(preset.sunPosition[0] * SCALE, preset.sunPosition[1] * SCALE, preset.sunPosition[2] * SCALE);
   hemiLight.color.set(preset.hemiSkyColor);
   hemiLight.groundColor.set(preset.hemiGroundColor);
   hemiLight.intensity = preset.hemiIntensity;
@@ -276,14 +304,14 @@ function applyLighting(id: PreviewTimeId) {
   rimLight.intensity = preset.rimIntensity;
   renderer.toneMappingExposure = preset.exposure;
   scene.environmentIntensity = Math.max(0.14, 0.42 - preset.nightFactor * 0.26);
-  for (const mat of tower.litMats) {
+  for (const mat of building.litMats) {
     mat.emissiveIntensity = preset.nightFactor * 0.9;
   }
   requestRender();
 }
 
 function applyCameraPreset(id: PreviewCameraId) {
-  const preset = PREVIEW_CAMERA_PRESETS[id];
+  const preset = cameraPresets[id];
   _camGoalPos.set(...preset.position);
   _camGoalTarget.set(...preset.target);
   if (isSoftwareGl) {

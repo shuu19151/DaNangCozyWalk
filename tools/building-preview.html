@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Xem trước tháp Mường Thanh Đà Nẵng</title>
+    <title>Xem trước building</title>
     <style>
       * {
         box-sizing: border-box;
@@ -136,10 +136,10 @@
     </style>
   </head>
   <body>
-    <div id="preview-stage" aria-label="Khung xem trước 3D tháp Mường Thanh Đà Nẵng"></div>
+    <div id="preview-stage" aria-label="Khung xem trước 3D của building"></div>
 
     <aside class="spec-badge">
-      <h1>Mường Thanh Đà Nẵng</h1>
+      <h1 id="building-name"></h1>
       <p id="spec-size"></p>
     </aside>
 
@@ -155,6 +155,8 @@
       </button>
 
       <div id="dock-panel" class="dock-panel" role="toolbar" aria-label="Điều khiển xem trước 3D">
+        <div id="building-buttons" class="control-group" role="group" aria-label="Công trình"><span class="group-label">Công trình</span></div>
+
         <div class="control-group" role="group" aria-label="Thời điểm ánh sáng">
           <span class="group-label">Thời điểm</span>
           <button type="button" class="pill-btn" data-time="day" aria-pressed="true">Ban ngày</button>
@@ -165,11 +167,11 @@
         <div class="control-group" role="group" aria-label="Góc nhìn camera">
           <span class="group-label">Góc nhìn</span>
           <button type="button" class="pill-btn" data-cam="overview" aria-pressed="true">Toàn cảnh</button>
-          <button type="button" class="pill-btn" data-cam="north" aria-pressed="false">Từ phía bắc</button>
+          <button type="button" class="pill-btn" data-cam="side" aria-pressed="false">Từ phía bắc (+X)</button>
           <button type="button" class="pill-btn" data-cam="front" aria-pressed="false">Mặt tiền</button>
           <button type="button" class="pill-btn" data-cam="streetUp" aria-pressed="false">Từ dưới lên mặt tiền</button>
-          <button type="button" class="pill-btn" data-cam="podium" aria-pressed="false">Chân đế</button>
-          <button type="button" class="pill-btn" data-cam="crown" aria-pressed="false">Đỉnh tháp</button>
+          <button type="button" class="pill-btn" data-cam="base" aria-pressed="false">Chân đế</button>
+          <button type="button" class="pill-btn" data-cam="top" aria-pressed="false">Đỉnh</button>
         </div>
 
         <div class="control-group">
@@ -181,6 +183,6 @@
       </div>
     </div>
 
-    <script type="module" src="./tower-preview-entry.ts"></script>
+    <script type="module" src="./building-preview-entry.ts"></script>
   </body>
 </html>
